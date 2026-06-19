@@ -41,8 +41,21 @@ async function bootstrap() {
 
 const app = express();
 
-app.use(helmet({ crossOriginResourcePolicy: false, contentSecurityPolicy: false }));
+app.use(helmet({
+  crossOriginResourcePolicy: false,
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc:["'self'"],
+      scriptSrc:["'self'","'unsafe-inline'","'unsafe-eval'","https://cdn.jsdelivr.net","https://cdnjs.cloudflare.com"],
+      styleSrc:["'self'","'unsafe-inline'","https://fonts.googleapis.com"],
+      fontSrc:["'self'","https://fonts.gstatic.com","data:"],
+      imgSrc:["'self'","data:","blob:","*"],
+      connectSrc:["'self'","*"]
+    }
+  }
+}));
 app.use(express.json({ limit: config.DATA_LIMIT }));
+app.use('/api/images', express.json({ limit: '50mb' }));
 app.use(sanitizeBody);
 
 app.use((req, res, next) => {
@@ -77,6 +90,7 @@ app.use('/api/ai', require('./routes/ai'));
 app.use('/api/ai/agent', require('./routes/ai-agent'));
 app.use('/api/pdf', require('./routes/pdf'));
 app.use('/api/odoo', require('./routes/odoo'));
+app.use('/api/images', require('./routes/images'));
 
 // Inline handlers take priority over the router for these specific paths
 app.post('/api/woocommerce/sync/products/import', requireAuth, async (req, res) => {

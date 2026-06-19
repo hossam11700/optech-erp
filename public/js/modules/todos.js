@@ -1,0 +1,282 @@
+// ═══════════════════════════════════════════
+// TODO LIST — operations task management
+// ═══════════════════════════════════════════
+
+const TODO_CATEGORIES = ['Installation','Support','Admin','Client','Supply'];
+const TODO_CAT_COLORS = {Installation:'#6a1b9a',Support:'#1565C0',Admin:'#2E7D32',Client:'#e65100',Supply:'#00897B'};
+const TODO_PRI_COLORS = {high:'#c62828',medium:'#e65100',low:'#888'};
+const TODO_MAX = 200;
+
+let _todoFilter = 'all';
+
+function _todosTrim() {
+    if (db.todos.length > TODO_MAX) {
+        const done = db.todos.filter(t => t.done);
+        const toRemove = db.todos.length - TODO_MAX;
+        if (done.length >= toRemove) {
+            done.sort((a, b) => (a.created || '') < (b.created || '') ? -1 : 1);
+            const removeIds = new Set(done.slice(0, toRemove).map(t => t.id));
+            db.todos = db.todos.filter(t => !removeIds.has(t.id));
+        }
+    }
+}
+
+function _addTodo() {
+    const titleEl = document.getElementById('todo-add-title');
+    const catEl = document.getElementById('todo-add-cat');
+    const priEl = document.getElementById('todo-add-pri');
+    const dueEl = document.getElementById('todo-add-due');
+    if (!titleEl) return;
+    const title = titleEl.value.trim();
+    if (!title) { toast('Enter a task title', 'warn'); return; }
+    db.todos.unshift({
+        id: Date.now().toString(),
+        title: title,
+        done: false,
+        category: catEl ? catEl.value : 'Admin',
+        priority: priEl ? priEl.value : 'medium',
+        dueDate: dueEl ? dueEl.value : '',
+        assignee: '',
+        notes: '',
+        created: _isoToday()
+    });
+    _todosTrim();
+    saveDB('todos');
+    logActivity('todo', 'Added task: ' + title);
+    titleEl.value = '';
+    if (dueEl) dueEl.value = '';
+    _renderTodoList();
+}
+
+function _toggleTodo(id) {
+    const t = db.todos.find(x => x.id === id);
+    if (!t) return;
+    t.done = !t.done;
+    saveDB('todos');
+    _renderTodoList();
+}
+
+function _deleteTodo(id) {
+    const idx = db.todos.findIndex(x => x.id === id);
+    if (idx === -1) return;
+    const removed = db.todos.splice(idx, 1)[0];
+    saveDB('todos');
+    logActivity('todo', 'Deleted task: ' + removed.title, {action:'delete',collection:'todos',data:JSON.stringify(removed)});
+    toast('Task deleted', 'info');
+    _renderTodoList();
+}
+
+function _editField(id, field, value) {
+    const t = db.todos.find(x => x.id === id);
+    if (!t) return;
+    t[field] = value;
+    saveDB('todos');
+    _renderTodoList();
+}
+
+function _todoGroups() {
+    const today = _isoToday();
+    const weekEnd = new Date();
+    weekEnd.setDate(weekEnd.getDate() + 7);
+    const weekEndStr = weekEnd.toISOString().slice(0, 10);
+    const groups = { overdue: [], today: [], week: [], later: [], done: [] };
+    (db.todos || []).forEach(t => {
+        if (t.done) { groups.done.push(t); return; }
+        if (!t.dueDate) { groups.later.push(t); return; }
+        if (t.dueDate < today) { groups.overdue.push(t); return; }
+        if (t.dueDate === today) { groups.today.push(t); return; }
+        if (t.dueDate <= weekEndStr) { groups.week.push(t); return; }
+        groups.later.push(t);
+    });
+    const sortByDue = (a, b) => (a.dueDate || '').localeCompare(b.dueDate || '');
+    groups.overdue.sort(sortByDue);
+    groups.today.sort(sortByDue);
+    groups.week.sort(sortByDue);
+    groups.later.sort(sortByDue);
+    groups.done.sort((a, b) => (b.updated || b.created || '') < (a.updated || a.created || '') ? -1 : 1);
+    return groups;
+}
+
+function _todoRowHTML(t) {
+    const catColor = TODO_CAT_COLORS[t.category] || '#888';
+    const priColor = TODO_PRI_COLORS[t.priority] || '#888';
+    const priLabel = t.priority ? t.priority.charAt(0).toUpperCase() + t.priority.slice(1) : 'Med';
+    const isOverdue = t.dueDate && t.dueDate < _isoToday() && !t.done;
+    return `<div class="todo-row" data-id="${t.id}" style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border-color,#eee);${t.done?'opacity:.55;':''}${isOverdue?'border-left:3px solid #c62828;padding-left:5px;':''}">
+        <input type="checkbox" ${t.done?'checked':''} onchange="_toggleTodo('${t.id}')" style="cursor:pointer;width:16px;height:16px;accent-color:#2E7D32;flex-shrink:0;">
+        <div style="flex:1;min-width:0;cursor:pointer;" onclick="_inlineEditShow(this,'${t.id}','title')">
+            <span style="font-size:13px;font-weight:600;${t.done?'text-decoration:line-through;color:var(--text-muted);':''}">${escapeHtml(t.title)}</span>
+        </div>
+        <span style="font-size:10px;background:${catColor}22;color:${catColor};padding:1px 8px;border-radius:8px;font-weight:600;white-space:nowrap;cursor:pointer;" onclick="_inlineEditShow(this,'${t.id}','category')">${t.category||'Admin'}</span>
+        <span style="font-size:10px;color:${priColor};font-weight:700;white-space:nowrap;cursor:pointer;width:32px;text-align:center;" onclick="_inlineEditShow(this,'${t.id}','priority')" title="${priLabel}">${t.priority==='high'?'⬆':t.priority==='low'?'⬇':'–'}</span>
+        <span style="font-size:11px;color:var(--text-muted,#888);white-space:nowrap;cursor:pointer;min-width:70px;text-align:center;" onclick="_inlineEditShow(this,'${t.id}','dueDate')">${t.dueDate || '—'}</span>
+        <span style="font-size:11px;color:var(--text-muted,#888);white-space:nowrap;cursor:pointer;min-width:60px;text-align:center;" onclick="_inlineEditShow(this,'${t.id}','assignee')">${escapeHtml(t.assignee) || '—'}</span>
+        <button onclick="_deleteTodo('${t.id}')" style="background:none;border:none;cursor:pointer;color:#c62828;font-size:14px;padding:2px;line-height:1;" title="Delete">${_S.x}</button>
+    </div>
+    ${t.notes ? `<div style="font-size:11px;color:var(--text-muted,#888);padding:0 0 4px 24px;font-style:italic;">${escapeHtml(t.notes)}</div>` : ''}`;
+}
+
+function _inlineEditShow(el, id, field) {
+    if (el.querySelector('input,select')) return;
+    const t = db.todos.find(x => x.id === id);
+    if (!t) return;
+    const current = t[field] || '';
+    if (field === 'category') {
+        const sel = document.createElement('select');
+        sel.style.cssText = 'font-size:11px;padding:1px 4px;border:1px solid #1565C0;border-radius:4px;outline:none;background:var(--card-bg,white);';
+        TODO_CATEGORIES.forEach(c => {
+            const o = document.createElement('option');
+            o.value = c; o.textContent = c;
+            if (c === current) o.selected = true;
+            sel.appendChild(o);
+        });
+        sel.onchange = () => { _editField(id, field, sel.value); };
+        sel.onblur = () => { _editField(id, field, sel.value); };
+        el.textContent = '';
+        el.appendChild(sel);
+        sel.focus();
+    } else if (field === 'priority') {
+        const sel = document.createElement('select');
+        sel.style.cssText = 'font-size:11px;padding:1px 4px;border:1px solid #1565C0;border-radius:4px;outline:none;background:var(--card-bg,white);';
+        ['low','medium','high'].forEach(p => {
+            const o = document.createElement('option');
+            o.value = p; o.textContent = p.charAt(0).toUpperCase() + p.slice(1);
+            if (p === current) o.selected = true;
+            sel.appendChild(o);
+        });
+        sel.onchange = () => { _editField(id, field, sel.value); };
+        sel.onblur = () => { _editField(id, field, sel.value); };
+        el.textContent = '';
+        el.appendChild(sel);
+        sel.focus();
+    } else if (field === 'dueDate') {
+        const inp = document.createElement('input');
+        inp.type = 'date';
+        inp.value = current;
+        inp.style.cssText = 'font-size:11px;padding:1px 4px;border:1px solid #1565C0;border-radius:4px;outline:none;width:100px;background:var(--card-bg,white);';
+        inp.onchange = () => { _editField(id, field, inp.value); };
+        inp.onblur = () => { _editField(id, field, inp.value); };
+        el.textContent = '';
+        el.appendChild(inp);
+        inp.focus();
+    } else {
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.value = current;
+        inp.style.cssText = 'font-size:13px;padding:1px 4px;border:1px solid #1565C0;border-radius:4px;outline:none;width:80%;background:var(--card-bg,white);font-family:inherit;';
+        inp.onkeydown = (e) => {
+            if (e.key === 'Enter') { _editField(id, field, inp.value); }
+            if (e.key === 'Escape') { _editField(id, field, current); }
+        };
+        inp.onblur = () => { _editField(id, field, inp.value); };
+        el.textContent = '';
+        el.appendChild(inp);
+        inp.focus();
+        inp.select();
+    }
+}
+
+function _todoStats() {
+    const todos = db.todos || [];
+    const total = todos.length;
+    const done = todos.filter(t => t.done).length;
+    const active = total - done;
+    const overdue = todos.filter(t => !t.done && t.dueDate && t.dueDate < _isoToday()).length;
+    const byCat = {};
+    TODO_CATEGORIES.forEach(c => { byCat[c] = todos.filter(t => !t.done && t.category === c).length; });
+    return { total, done, active, overdue, byCat };
+}
+
+function _renderTodoList() {
+    const listEl = document.getElementById('todo-list-area');
+    const summaryEl = document.getElementById('todo-summary-area');
+    if (!listEl) return;
+    const groups = _todoGroups();
+    const groupLabels = {
+        overdue: { label: 'Overdue', color: '#c62828' },
+        today: { label: 'Today', color: '#e65100' },
+        week: { label: 'This Week', color: '#1565C0' },
+        later: { label: 'Later', color: '#888' },
+        done: { label: 'Completed', color: '#2E7D32' }
+    };
+
+    let html = '';
+    for (const [key, label] of Object.entries(groupLabels)) {
+        const items = groups[key];
+        if (!items || !items.length) continue;
+        if (_todoFilter === 'active' && key === 'done') continue;
+        if (_todoFilter === 'done' && key !== 'done') continue;
+        html += `<div style="margin-bottom:4px;"><div style="display:flex;align-items:center;gap:6px;padding:4px 0;font-size:11px;font-weight:700;color:${label.color};text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border-color,#eee);margin-bottom:2px;">${label.label} <span style="font-size:10px;color:var(--text-muted);font-weight:400;">(${items.length})</span></div>`;
+        html += items.map(t => _todoRowHTML(t)).join('');
+        html += '</div>';
+    }
+    if (!html) {
+        html = '<div style="text-align:center;padding:28px 20px;color:var(--text-muted,#888);font-size:13px;"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:0 auto 10px;"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>No tasks yet — add your first one above.</div>';
+    }
+    listEl.innerHTML = html;
+
+    if (summaryEl) {
+        const stats = _todoStats();
+        let catHtml = '';
+        TODO_CATEGORIES.forEach(c => {
+            if (stats.byCat[c] > 0) {
+                catHtml += `<div style="display:flex;justify-content:space-between;font-size:11px;padding:2px 0;"><span style="color:${TODO_CAT_COLORS[c]};">${c}</span><span>${stats.byCat[c]}</span></div>`;
+            }
+        });
+        summaryEl.innerHTML = `
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Summary</div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                <span style="font-size:11px;color:var(--text-muted);">Total: <strong>${stats.total}</strong></span>
+                <span style="font-size:11px;color:#2E7D32;">Done: <strong>${stats.done}</strong></span>
+                <span style="font-size:11px;color:#c62828;">Overdue: <strong>${stats.overdue}</strong></span>
+            </div>
+            ${catHtml ? '<div style="border-top:1px solid var(--border-color,#eee);padding-top:4px;">' + catHtml + '</div>' : ''}
+            <div style="margin-top:8px;display:flex;gap:6px;">
+                <button onclick="_filterTodos('all')" id="todo-f-all" style="font-size:10px;padding:2px 10px;border-radius:10px;border:1px solid var(--border-color,#ddd);background:var(--card-bg,white);cursor:pointer;color:var(--text-color);">All</button>
+                <button onclick="_filterTodos('active')" id="todo-f-active" style="font-size:10px;padding:2px 10px;border-radius:10px;border:1px solid var(--border-color,#ddd);background:var(--card-bg,white);cursor:pointer;color:var(--text-color);">Active</button>
+                <button onclick="_filterTodos('done')" id="todo-f-done" style="font-size:10px;padding:2px 10px;border-radius:10px;border:1px solid var(--border-color,#ddd);background:var(--card-bg,white);cursor:pointer;color:var(--text-color);">Done</button>
+            </div>`;
+    }
+}
+
+function _filterTodos(filter) {
+    _todoFilter = filter;
+    document.querySelectorAll('[id^="todo-f-"]').forEach(b => { b.style.background = 'var(--card-bg,white)'; b.style.color = 'var(--text-color)'; });
+    const active = document.getElementById('todo-f-' + filter);
+    if (active) { active.style.background = '#1A4325'; active.style.color = 'white'; active.style.borderColor = '#1A4325'; }
+    _renderTodoList();
+}
+
+function renderTodoSection(container) {
+    const stats = _todoStats();
+    container.innerHTML = `
+    <div style="background:var(--card-bg,white);padding:20px;border-radius:8px;margin-top:20px;box-shadow:0 2px 10px rgba(0,0,0,.05);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+            <h3 style="margin:0;display:flex;align-items:center;gap:6px;font-size:15px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> Operations Tasks</h3>
+            <div style="display:flex;gap:6px;align-items:center;">
+                <span style="font-size:11px;color:var(--text-muted);background:var(--border-color);padding:2px 10px;border-radius:10px;font-weight:600;">${stats.active} active</span>
+                <button onclick="document.getElementById('todo-add-bar').style.display='flex';this.style.display='none'" style="background:#1A4325;color:white;border:none;padding:5px 14px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">+ Add Task</button>
+            </div>
+        </div>
+        <div id="todo-add-bar" style="display:none;align-items:center;gap:8px;margin-bottom:12px;padding:10px;background:var(--bg-gray,#f5f5f5);border-radius:8px;flex-wrap:wrap;">
+            <input id="todo-add-title" type="text" placeholder="Task title..." style="flex:1;min-width:140px;border:1.5px solid var(--border-color,#ddd);padding:7px 10px;border-radius:6px;font-size:13px;outline:none;font-family:inherit;background:var(--card-bg,white);">
+            <select id="todo-add-cat" style="border:1.5px solid var(--border-color,#ddd);padding:7px 8px;border-radius:6px;font-size:12px;outline:none;background:var(--card-bg,white);">
+                ${TODO_CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}
+            </select>
+            <select id="todo-add-pri" style="border:1.5px solid var(--border-color,#ddd);padding:7px 8px;border-radius:6px;font-size:12px;outline:none;background:var(--card-bg,white);">
+                <option value="low">Low</option>
+                <option value="medium" selected>Medium</option>
+                <option value="high">High</option>
+            </select>
+            <input id="todo-add-due" type="date" style="border:1.5px solid var(--border-color,#ddd);padding:6px 8px;border-radius:6px;font-size:12px;outline:none;background:var(--card-bg,white);">
+            <button onclick="_addTodo()" style="background:#2E7D32;color:white;border:none;padding:7px 16px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:700;">+ Add</button>
+            <button onclick="document.getElementById('todo-add-bar').style.display='none';document.querySelector('[onclick*=\"Add Task\"]').style.display='inline-block'" style="background:transparent;border:none;cursor:pointer;color:#888;font-size:16px;padding:4px;">×</button>
+        </div>
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;">
+            <div id="todo-list-area" style="max-height:420px;overflow-y:auto;"></div>
+            <div id="todo-summary-area" style="padding:8px 0;"></div>
+        </div>
+    </div>`;
+    _renderTodoList();
+    _filterTodos('all');
+}

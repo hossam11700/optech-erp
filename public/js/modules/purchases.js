@@ -1,0 +1,354 @@
+// ██  PURCHASE INVOICES (Cost Calculator)
+// ═══════════════════════════════════════════
+let purchNum = parseInt(_ls('lastPurchNum')) || 1001;
+
+function renderPurchases(container) {
+    container.innerHTML = `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">
+      <h1>📦 Purchase Costs</h1>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="Search..." oninput="filterPurchases(this.value)" style="padding:8px 8px 8px 32px;border:1px solid var(--border-color,#ddd);border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div>
+        <button class="btn-primary" onclick="openPurchaseModal()">+ New Purchase Invoice</button>
+      </div>
+    </div>
+    <div class="stats-row" style="margin-bottom:16px;">${
+      (() => {
+        const invs = db.purchase_invoices || [];
+        const totalItems = invs.reduce((s, p) => s + (p._items||[]).reduce((a, it) => a + (it.qty||0), 0), 0);
+        const totalShipping = invs.reduce((s, p) => s + (p.shippingUSD||0), 0);
+        const totalCustoms = invs.reduce((s, p) => s + (p.customsEGP||0), 0);
+        const totalCost = invs.reduce((s, p) => s + (p.totalCostEGP||0), 0);
+        return `
+          <div class="stat-card"><h3>📋 Invoices</h3><p>${invs.length}</p></div>
+          <div class="stat-card" style="border-right-color:#1565C0;"><h3>📦 Items</h3><p>${totalItems}</p></div>
+          <div class="stat-card" style="border-right-color:#ffa000;"><h3>🚢 Shipping</h3><p>$${totalShipping.toFixed(2)}</p></div>
+          <div class="stat-card" style="border-right-color:#6a1b9a;"><h3>🏛️ Customs</h3><p>EGP ${totalCustoms.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>
+          <div class="stat-card" style="border-right-color:#c62828;"><h3>💵 Company Expenses</h3><p style="color:#1565C0;font-weight:700;">EGP ${totalCost.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>`;
+      })()
+    }</div>
+    <table class="data-table" id="purch-table">
+      <thead><tr>
+        <th>#</th><th>Date</th><th>Supplier</th><th>Items</th><th>Shipping (USD)</th><th>Rate</th><th>Customs</th><th>Total Cost (EGP)</th><th>Actions</th>
+      </tr></thead>
+      <tbody>${(db.purchase_invoices||[]).map(p => `
+        <tr>
+          <td>${p.id}</td>
+          <td>${p.date || '—'}</td>
+          <td>${escapeHtml(p.supplier || '—')}</td>
+          <td style="text-align:center;">${(p._items||[]).length}</td>
+          <td style="text-align:right;">${(p.shippingUSD||0).toFixed(2)}</td>
+          <td style="text-align:right;">${(p.exchangeRate||0).toFixed(2)}</td>
+          <td style="text-align:right;">${(p.customsEGP||0).toFixed(2)}</td>
+          <td style="text-align:right;font-weight:700;color:#1565C0;">${(p.totalCostEGP||0).toLocaleString(undefined,{minimumFractionDigits:2})}</td>
+          <td style="display:flex;gap:6px;">
+            <button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openPurchaseModal(db.purchase_invoices.find(x=>x.id==='${p.id}'))">View / Edit</button>
+            <button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="viewPurchaseCost('${p.id}')">📊 Cost</button>
+            <button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="setTimeout(() => deletePurchase('${p.id}'), 0)">Delete</button>
+          </td>
+        </tr>`).join('') || '<tr><td colspan="9" style="text-align:center;padding:30px;color:var(--text-muted,#aaa);">No purchase invoices yet. Click "+ New Purchase Invoice" to add one.</td></tr>'}
+      </tbody>
+    </table>`;
+}
+
+function filterPurchases(q) {
+    const tbl = document.querySelector('#purch-table tbody');
+    if (!tbl) return;
+    const rows = tbl.querySelectorAll('tr'), lq = q.toLowerCase();
+    rows.forEach(r => { r.style.display = !lq || r.textContent.toLowerCase().includes(lq) ? '' : 'none'; });
+}
+
+function openPurchaseModal(existing) {
+    if (!existing) { purchNum++; _lss('lastPurchNum', purchNum); }
+    const rec = existing || {};
+    const t = new Date();
+
+    const items = rec._items || [{ desc: '', qty: 1, priceUSD: 0 }];
+
+    openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
+      <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
+      <div style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;padding:20px 28px;">
+        <h2 style="color:#1565C0;margin:0 0 16px;font-size:20px;">📦 ${existing ? 'Edit' : 'New'} Purchase Invoice</h2>
+
+        <div style="display:flex;gap:14px;margin-bottom:16px;flex-wrap:wrap;">
+          <label style="font-size:12px;font-weight:600;color:#1565C0;">Invoice No
+            <input id="p-no" type="text" value="${rec.id || 'PURCH-' + String(purchNum).padStart(4, '0')}" style="width:120px;border:1px solid #90caf9;padding:6px;border-radius:4px;font-size:13px;display:block;">
+          </label>
+          <label style="font-size:12px;font-weight:600;color:#1565C0;">Date
+            <input id="p-date" type="text" value="${rec.date || _isoDate(t)}" style="width:120px;border:1px solid #90caf9;padding:6px;border-radius:4px;font-size:13px;display:block;">
+          </label>
+          <label style="font-size:12px;font-weight:600;color:#1565C0;">Supplier
+            <input id="p-supplier" type="text" value="${escapeHtml(rec.supplier || '')}" placeholder="Supplier name" style="width:200px;border:1px solid #90caf9;padding:6px;border-radius:4px;font-size:13px;display:block;">
+          </label>
+        </div>
+
+        <div style="display:flex;gap:14px;margin-bottom:16px;flex-wrap:wrap;background:var(--card-bg,#e3f2fd);padding:14px;border-radius:8px;border:1px solid var(--border-color,#bbdefb);">
+          <label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
+            Exchange Rate (USD → EGP)
+            <input type="number" id="p-rate" value="${rec.exchangeRate || '50'}" step="0.01" min="0.01" oninput="pCalc()" style="width:130px;padding:6px;border:1px solid #90caf9;border-radius:4px;font-size:13px;font-weight:700;">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
+            Customs (EGP)
+            <input type="number" id="p-customs" value="${rec.customsEGP || '0'}" step="1" min="0" oninput="pCalc()" style="width:130px;padding:6px;border:1px solid #90caf9;border-radius:4px;font-size:13px;font-weight:700;">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
+            Shipping Cost (USD)
+            <input type="number" id="p-shipping" value="${rec.shippingUSD || '0'}" step="1" min="0" oninput="pCalc()" style="width:130px;padding:6px;border:1px solid #90caf9;border-radius:4px;font-size:13px;font-weight:700;">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
+            Notes
+            <input id="p-notes" type="text" value="${escapeHtml(rec.notes || '')}" placeholder="Optional notes" style="width:200px;border:1px solid #90caf9;padding:6px;border-radius:4px;font-size:13px;">
+          </label>
+        </div>
+
+        <div class="no-print-in-modal" style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+          <button onclick="pAddRow()" style="${B('#4CAF50')}">+ Add Item</button>
+          <button onclick="pRemoveRow()" style="${B('#f44336')}">− Remove</button>
+          <button onclick="pSave(this)" style="${B('#1565C0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save Purchase Invoice</button>
+        </div>
+
+        <table style="width:100%;border-collapse:collapse;font-size:13px;" id="p-items">
+          <thead><tr style="background:#1565C0;color:white;">
+            <th style="${TH()}width:48%;">Product Description</th>
+            <th style="${TH()}width:12%;">Qty</th>
+            <th style="${TH()}width:20%;">Unit Cost (USD)</th>
+            <th style="${TH()}width:20%;">Total (USD)</th>
+          </tr></thead>
+          <tbody>${items.map(it => pRowHTML(it.desc, it.qty, it.priceUSD)).join('')}</tbody>
+        </table>
+
+        <div id="p-cost-results" style="margin-top:12px;background:var(--card-bg,#e3f2fd);border-radius:8px;padding:14px;border:1px solid var(--border-color,#bbdefb);"></div>
+
+        <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
+          <button onclick="closeModalShell()" style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);padding:8px 20px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--text-color,#333);">Close</button>
+        </div>
+      </div>
+    </div>`);
+    pCalc();
+}
+
+function pRowHTML(desc, qty, priceUSD) {
+    const inS = 'width:100%;border:none;padding:6px;font-size:13px;background:var(--card-bg,#f9f9f9);border-radius:3px;font-family:inherit;';
+    return `<tr>
+      <td style="${TD()}"><input type="text" class="p-desc" value="${(desc||'').replace(/"/g, '&quot;')}" placeholder="Product name..." style="${inS}text-align:right;"></td>
+      <td style="${TD()}"><input type="number" class="p-qty" value="${qty||1}" oninput="pCalc()" style="${inS}text-align:center;font-weight:700;"></td>
+      <td style="${TD()}"><input type="number" class="p-price" value="${priceUSD||0}" step="0.01" min="0" oninput="pCalc()" style="${inS}text-align:center;font-weight:700;"></td>
+      <td style="${TD()}font-weight:700;text-align:center;font-size:14px;color:#1565C0;" class="p-total">0.00</td>
+    </tr>`;
+}
+
+function pAddRow() {
+    document.querySelector('#p-items tbody').insertAdjacentHTML('beforeend', pRowHTML('', 1, 0));
+    pCalc();
+}
+function pRemoveRow() {
+    const r = document.querySelectorAll('#p-items tbody tr');
+    if (r.length > 1) { r[r.length - 1].remove(); pCalc(); }
+}
+
+function pCalc() {
+    // Update item totals
+    document.querySelectorAll('#p-items tbody tr').forEach(r => {
+        const q = parseFloat(r.querySelector('.p-qty')?.value) || 0;
+        const p = parseFloat(r.querySelector('.p-price')?.value) || 0;
+        const total = r.querySelector('.p-total');
+        if (total) total.textContent = (q * p).toFixed(2);
+    });
+
+    // Collect items
+    const items = [];
+    document.querySelectorAll('#p-items tbody tr').forEach(r => {
+        const desc = r.querySelector('.p-desc')?.value || '';
+        const qty = parseFloat(r.querySelector('.p-qty')?.value) || 0;
+        const priceUSD = parseFloat(r.querySelector('.p-price')?.value) || 0;
+        if (desc) items.push({ desc, qty, priceUSD });
+    });
+
+    const rate = parseFloat(document.getElementById('p-rate')?.value) || 1;
+    const customsEGP = parseFloat(document.getElementById('p-customs')?.value) || 0;
+    const shippingTotal = parseFloat(document.getElementById('p-shipping')?.value) || 0;
+
+    // Calculate using shared helper
+    let grandTotalEGP = 0;
+    const resultsDiv = document.getElementById('p-cost-results');
+    if (items.length === 0) {
+        if (resultsDiv) resultsDiv.innerHTML = '<div style="color:var(--text-muted,#888);text-align:center;padding:10px;">Add items to see cost breakdown</div>';
+        return;
+    }
+
+    const { rows, grandTotals } = calcLandedCost(items, rate, customsEGP, shippingTotal);
+    grandTotalEGP = grandTotals.totalEGP;
+
+    let html = `<table style="width:100%;border-collapse:collapse;font-size:12px;">
+      <thead><tr style="background:#1565C0;color:white;">
+        <th style="padding:6px;text-align:left;">Product</th>
+        <th style="padding:6px;text-align:center;">Qty</th>
+        <th style="padding:6px;text-align:right;">Cost (USD)</th>
+        <th style="padding:6px;text-align:right;">Total (USD)</th>
+        <th style="padding:6px;text-align:right;">Shipping (USD)</th>
+        <th style="padding:6px;text-align:right;">Subtotal (USD)</th>
+        <th style="padding:6px;text-align:right;">Customs (EGP)</th>
+        <th style="padding:6px;text-align:right;">Total (EGP)</th>
+        <th style="padding:6px;text-align:right;color:#ffd54f;">Cost/Unit (EGP)</th>
+      </tr></thead>
+      <tbody>${rows.map(r => `
+        <tr>
+          <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);font-weight:600;">${escapeHtml(r.desc)}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:center;">${r.qty}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;">${r.priceUSD.toFixed(2)}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;">${r.totalUSD.toFixed(2)}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;">${r.shipUSD.toFixed(2)}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;">${r.subUSD.toFixed(2)}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;">${r.customsEGP.toFixed(2)}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;font-weight:700;">${r.totalEGP.toFixed(2)}</td>
+          <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;font-weight:700;color:#1565C0;">${r.unitEGP.toFixed(2)}</td>
+        </tr>`).join('')}
+      </tbody>
+      <tfoot>
+        <tr style="background:var(--card-bg,#e3f2fd);font-weight:700;font-size:13px;">
+          <td style="padding:6px;">TOTAL</td>
+          <td style="padding:6px;text-align:center;">${grandTotals.qty}</td>
+          <td></td>
+          <td style="padding:6px;text-align:right;">${grandTotals.totalUSD.toFixed(2)}</td>
+          <td style="padding:6px;text-align:right;">${grandTotals.shipUSD.toFixed(2)}</td>
+          <td style="padding:6px;text-align:right;">${grandTotals.subUSD.toFixed(2)}</td>
+          <td style="padding:6px;text-align:right;">${grandTotals.customsEGP.toFixed(2)}</td>
+          <td style="padding:6px;text-align:right;color:#1565C0;">${grandTotals.totalEGP.toFixed(2)}</td>
+          <td></td>
+        </tr>
+      </tfoot>
+    </table>`;
+
+    if (resultsDiv) resultsDiv.innerHTML = html;
+}
+
+function pCollect() {
+    const items = [];
+    document.querySelectorAll('#p-items tbody tr').forEach(r => {
+        items.push({
+            desc: r.querySelector('.p-desc')?.value || '',
+            qty: parseFloat(r.querySelector('.p-qty')?.value) || 0,
+            priceUSD: parseFloat(r.querySelector('.p-price')?.value) || 0
+        });
+    });
+    const rate = parseFloat(document.getElementById('p-rate')?.value) || 1;
+    const customsEGP = parseFloat(document.getElementById('p-customs')?.value) || 0;
+    const shippingUSD = parseFloat(document.getElementById('p-shipping')?.value) || 0;
+    const validItems = items.filter(it => it.desc && it.qty > 0);
+    const { grandTotals } = validItems.length ? calcLandedCost(validItems, rate, customsEGP, shippingUSD) : { grandTotals: { totalEGP: 0 } };
+
+    return {
+        id: document.getElementById('p-no')?.value || 'PURCH-' + String(purchNum).padStart(4, '0'),
+        date: document.getElementById('p-date')?.value || '',
+        supplier: document.getElementById('p-supplier')?.value || '',
+        notes: document.getElementById('p-notes')?.value || '',
+        exchangeRate: rate,
+        customsEGP: customsEGP,
+        shippingUSD: shippingUSD,
+        _items: validItems,
+        totalCostEGP: grandTotals.totalEGP
+    };
+}
+
+async function pSave(btn) {
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…'; }
+    const rec = pCollect();
+    if (rec._items.length === 0) { toast('Add at least one item'); if (btn) { btn.disabled = false; btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save Purchase Invoice'; } return; }
+    const i = db.purchase_invoices.findIndex(x => x.id === rec.id);
+    if (i >= 0) db.purchase_invoices[i] = rec;
+    else db.purchase_invoices.push(rec);
+    await saveDB('purchase_invoices');
+    const _cr = calcLandedCost(rec._items, rec.exchangeRate, rec.customsEGP, rec.shippingUSD).rows;
+    let _cu = 0;
+    _cr.forEach(r => {
+        const inv = db.inventory?.find(x => x.name?.toLowerCase() === r.desc.toLowerCase());
+        if (inv) { inv.costPrice = r.unitEGP; _cu++; }
+    });
+    if (_cu > 0) {
+        await saveDB('inventory');
+        logActivity('update', `Updated cost price for ${_cu} inventory item${_cu>1?'s':''} from purchase invoice #${rec.id}`);
+    }
+    toast('Purchase invoice saved');
+    closeModalShell();
+    renderPurchases(document.getElementById('view-container'));
+    logActivity(i >= 0 ? 'update' : 'add', (i >= 0 ? 'Updated' : 'Created') + ' purchase invoice #' + rec.id);
+}
+
+async function deletePurchase(id) {
+    const rec = db.purchase_invoices.find(p => p.id === id);
+    db.purchase_invoices = db.purchase_invoices.filter(p => p.id !== id);
+    await saveDB('purchase_invoices');
+    renderPurchases(document.getElementById('view-container'));
+    logActivity('delete', 'Deleted purchase invoice #' + id, rec ? {action:'delete',collection:'purchase_invoices',data:JSON.stringify(rec)} : null);
+}
+
+function viewPurchaseCost(id) {
+    const rec = db.purchase_invoices.find(x => x.id === id);
+    if (!rec) { toast('Purchase invoice not found'); return; }
+    if (!rec._items || rec._items.length === 0) { toast('No items in this invoice'); return; }
+
+    const { rows, grandTotals } = calcLandedCost(
+        rec._items.map(it => ({ desc: it.desc, qty: it.qty, priceUSD: it.priceUSD })),
+        rec.exchangeRate || 1,
+        rec.customsEGP || 0,
+        rec.shippingUSD || 0
+    );
+
+    openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
+      <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
+      <div style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;padding:20px 28px;">
+        <h2 style="color:#1565C0;margin:0 0 6px;font-size:20px;">📊 Cost Analysis: #${escapeHtml(rec.id)}</h2>
+        <div style="color:var(--text-muted,#666);font-size:13px;margin-bottom:16px;">
+          ${rec.supplier ? 'Supplier: ' + escapeHtml(rec.supplier) + ' &middot; ' : ''}
+          ${rec.date ? 'Date: ' + escapeHtml(rec.date) + ' &middot; ' : ''}
+          Rate: ${(rec.exchangeRate||1).toFixed(2)} EGP/USD &middot;
+          Customs: ${(rec.customsEGP||0).toFixed(2)} EGP &middot;
+          Shipping: $${(rec.shippingUSD||0).toFixed(2)}
+        </div>
+
+        <table style="width:100%;border-collapse:collapse;font-size:12px;">
+          <thead><tr style="background:#1565C0;color:white;">
+            <th style="padding:6px;text-align:left;">Product</th>
+            <th style="padding:6px;text-align:center;">Qty</th>
+            <th style="padding:6px;text-align:right;">Unit Cost (USD)</th>
+            <th style="padding:6px;text-align:right;">Total (USD)</th>
+            <th style="padding:6px;text-align:right;">Shipping (USD)</th>
+            <th style="padding:6px;text-align:right;">Subtotal (USD)</th>
+            <th style="padding:6px;text-align:right;">Customs (EGP)</th>
+            <th style="padding:6px;text-align:right;">Total (EGP)</th>
+            <th style="padding:6px;text-align:right;color:#ffd54f;">Cost/Unit (EGP)</th>
+          </tr></thead>
+          <tbody>${rows.map(r => `
+            <tr>
+              <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);font-weight:600;">${escapeHtml(r.desc)}</td>
+              <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:center;">${r.qty}</td>
+              <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;">${r.priceUSD.toFixed(2)}</td>
+              <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;">${r.totalUSD.toFixed(2)}</td>
+              <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;">${r.shipUSD.toFixed(2)}</td>
+              <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;">${r.subUSD.toFixed(2)}</td>
+              <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;">${r.customsEGP.toFixed(2)}</td>
+              <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;font-weight:700;">${r.totalEGP.toFixed(2)}</td>
+              <td style="padding:5px 6px;border-bottom:1px solid var(--border-color,#eee);text-align:right;font-weight:700;color:#1565C0;">${r.unitEGP.toFixed(2)}</td>
+            </tr>`).join('')}
+          </tbody>
+          <tfoot>
+            <tr style="background:var(--card-bg,#e3f2fd);font-weight:700;font-size:13px;">
+              <td style="padding:6px;">GRAND TOTAL</td>
+              <td style="padding:6px;text-align:center;">${grandTotals.qty}</td>
+              <td></td>
+              <td style="padding:6px;text-align:right;">${grandTotals.totalUSD.toFixed(2)}</td>
+              <td style="padding:6px;text-align:right;">${grandTotals.shipUSD.toFixed(2)}</td>
+              <td style="padding:6px;text-align:right;">${grandTotals.subUSD.toFixed(2)}</td>
+              <td style="padding:6px;text-align:right;">${grandTotals.customsEGP.toFixed(2)}</td>
+              <td style="padding:6px;text-align:right;color:#1565C0;">${grandTotals.totalEGP.toFixed(2)}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end;">
+          <button onclick="closeModalShell()" style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);padding:8px 20px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--text-color,#333);">Close</button>
+        </div>
+      </div>
+    </div>`);
+}
+
+// ═══════════════════════════════════════════

@@ -40,6 +40,8 @@ Thumbs.db
 
 # Database files (runtime data, never commit)
 data/optech.json
+data/optech.backup-*
+data/images/
 db.json
 db.json.backup-*
 *.db

@@ -1,0 +1,247 @@
+// ██  INVOICE MODAL
+// ═══════════════════════════════════════════
+let invNum=parseInt(_ls('lastInvoiceNum'))||1502268;
+function openInvoiceModal(existing){
+    if(!existing){invNum++;_lss('lastInvoiceNum',invNum);}
+    const rec=existing||{}, t=new Date();
+    const items=rec._items||[{desc:'',qty:1,price:0}];
+    openModalShell(`<div style="position:relative;width:100%;max-width:900px;margin:auto;">
+      <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
+      <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
+        <button onclick="openInventoryPicker('invoice')" style="${B('#6a1b9a')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> From Inventory</button>
+        <button onclick="invAddRow()" style="${B('#4CAF50')}">+ Add Item</button>
+        <button onclick="invRemoveRow()" style="${B('#f44336')}">− Remove</button>
+        <button onclick="invSaveAndPrint()" style="${B('#1A4325')}">Print & Save</button>
+        <button onclick="invSaveOnly(this)" style="${B('#e65100')}">Save Only</button>
+        <button onclick="showAIAssistant('invoice')" style="${B('#9c27b0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg> AI</button>
+        <button onclick="openCostCalculator()" style="${B('#1565C0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/><line x1="17" y1="17" x2="22" y2="17"/></svg> Cost Calc</button>
+      </div>
+      <div id="invoice-modal-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;">
+        <div style="height:8px;background:linear-gradient(to right,#0b2414,#4CAF50);"></div>
+        <div style="padding:15px 40px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:1px solid var(--border-color,#eee);">
+          <div><div style="color:#1A4325;font-size:21px;font-weight:700;margin-bottom:4px;">Optech IT Solutions</div><div style="font-size:12px;color:var(--text-muted,#666);line-height:1.6;">21/2 Oriana Mall, El Mokattam<br>Mokattam • 11693 • Cairo<br>+20 1121450646 • info@optech-eg.com</div></div>
+          <div style="text-align:center;"><div style="color:#1A4325;letter-spacing:4px;font-size:32px;font-weight:700;">INVOICE</div></div>
+          <div style="text-align:right;"><img src="optech-green-dot copy 2.png" alt="" style="width:80px;height:auto;" onerror="this.style.display='none'"></div>
+        </div>
+        <div style="padding:15px 40px;display:flex;justify-content:space-between;background:var(--bg-gray,#fcfcfc);">
+          <div><div style="color:#1A4325;font-size:14px;font-weight:700;margin-bottom:8px;border-bottom:2px solid #2E7D32;display:inline-block;padding-bottom:2px;">Bill To</div>
+            <input id="inv-client" type="text" value="${rec.client||''}" placeholder="Client Name" style="${FLD('280px')}font-weight:700;">
+            <input id="inv-phone"  type="text" value="${rec.phone||''}"  placeholder="Phone" style="${FLD('280px')}margin-top:4px;"></div>
+          <div style="text-align:right;">${metaRow('inv-no',rec.id||String(invNum).padStart(9,'0'),'Invoice No')}${metaRow('inv-date',rec.date||_isoDate(t),'Invoice Date')}${metaRow('inv-due',rec.due||'','Due Date')}</div>
+        </div>
+        <table id="inv-items" style="width:calc(100% - 80px);margin:10px 40px;border-collapse:collapse;"><thead><tr><th style="${TH()}width:28px;"></th><th style="${TH()}width:46%">Description</th><th style="${TH()}width:10%">Qty</th><th style="${TH()}width:18%">Unit Price</th><th style="${TH()}width:18%">Amount</th></tr></thead><tbody>${items.map(it=>invRowHTML(it.desc,it.qty,it.price)).join('')}</tbody></table>
+        <div style="padding:10px 40px;display:flex;justify-content:space-between;">
+          <div style="width:55%;"><div style="color:#1A4325;font-weight:700;font-size:13px;margin-bottom:8px;">Terms & Conditions</div><div id="inv-terms">${(rec._terms||['ضمان الشاشات التفاعلية 3 سنوات من تاريخ التسليم/التركيب.','ضمان قطع الغيار 6 اشهر من تاريخ التسليم/التركيب.','ضمان البروجيكتور وشاشات العرض 1 سنة من تاريخ التسليم/التركيب.','ضمان الاجهزة المجددة 6 أشهر من تاريخ التسليم/التركيب.','ضمان اعمال الصيانة 6 أشهر من تاريخ التسليم/التركيب.','الضمان لا يشمل العطب نتيجة مشكلة فنية كهربائية أخرى بالجهاز.','الضمان لا يشمل الكسر أو مشاكل التركيب الخاطئ بمعرفة العميل.','في حالة الاستبدال أو الاسترجاع يرجى الاحتفاظ بهذه الوثيقة.']).map(t=>invTermLine(t)).join('')}</div><div class="no-print-in-modal" style="margin-top:5px;"><button onclick="invAddTerm()" style="background:#D6F0E0;border:1px solid #2E7D32;color:#1A4325;padding:2px 8px;border-radius:7px;cursor:pointer;font-size:10px;font-weight:700;">+ Add Term</button></div></div>
+          <div style="width:35%;">${tRow('Subtotal','<span id="inv-sub">0.00</span>')}<div id="inv-tax-row" style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--border-color,#eee);font-size:13px;"><span id="inv-tax">0.00</span><label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="inv-tax-cb" ${rec._tax!==false?'checked':''} onchange="invCalc()"> VAT (14%)</label></div>${tRow('Shipping',numInput('inv-ship',rec._ship||0,'invCalc()'))}${tRowCb('inv-inst-cb','Installation',numInput('inv-inst',rec._instVal||0,'invCalc()'),rec._inst!==false)}${tRowCb('inv-disc-cb','Discount',numInput('inv-disc',rec._discVal||0,'invCalc()'),rec._disc===true)}<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card-bg,#D6F0E0);padding:8px;margin-top:5px;font-weight:700;font-size:15px;color:#1A4325;"><span id="inv-grand">EGP 0.00</span><span>TOTAL</span></div><div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:2px solid var(--border-color,#ccc);margin-top:8px;font-size:13px;">${numInput('inv-paid',rec._paid||0,'invCalc()')}<span style="font-weight:600;color:#2E7D32;">Paid</span></div><div style="display:flex;justify-content:space-between;align-items:center;background:var(--bg-gray,#fff8e1);padding:8px;margin-top:2px;font-weight:700;font-size:14px;"><span id="inv-balance" style="color:#e65100;">EGP 0.00</span><span style="color:#e65100;">Balance Due</span></div><div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px dashed var(--border-color,#ddd);margin-top:4px;font-size:12px;"><input type="text" id="inv-next-pay" value="${rec._nextPayment||''}" placeholder="Date / Amount" style="width:130px;border:1px solid var(--border-color,#ddd);padding:3px 6px;border-radius:4px;text-align:center;font-size:12px;font-family:inherit;"><span style="color:var(--text-muted,#888);">Next Payment</span></div></div>
+        </div>
+        <div style="padding:10px 40px 28px;text-align:center;display:flex;flex-direction:column;align-items:center;"><div style="position:relative;width:220px;padding-top:16px;"><img src="Signature.png" alt="" style="width:150px;height:auto;margin-bottom:-10px;position:relative;z-index:1;" onerror="this.style.display='none'"><div style="border-top:2px solid #1A4325;width:100%;padding-top:5px;font-weight:700;font-size:13px;">Authorized Signature</div></div></div>
+      </div></div>`);
+    ['inv-inst-cb','inv-disc-cb'].forEach(id=>{const el=document.getElementById(id);if(el)el.onchange=invCalc;});
+    invCalc(); makeTableDraggable('inv-items', invCalc); makeSortable('inv-terms');
+}
+function invRowHTML(desc,qty,price){ const inS=`width:100%;border:none;padding:5px;font-size:13px;background:var(--card-bg,#f9f9f9);border-radius:3px;font-family:inherit;`; return `<tr class="inv-item-row"><td style="${TD()}text-align:center;padding:7px 2px;width:28px;">${DRAG_HANDLE()}</td><td style="${TD()}"><input type="text" class="inv-desc" value="${(desc||'').replace(/"/g,'&quot;')}" placeholder="Product description..." style="${inS}text-align:right;"></td><td style="${TD()}"><input type="number" class="inv-qty" value="${qty||1}" oninput="invCalc()" style="${inS}text-align:center;"></td><td style="${TD()}"><input type="number" class="inv-price" value="${price||0}" oninput="invCalc()" style="${inS}text-align:center;"></td><td class="inv-total-cell" style="${TD()}font-weight:700;text-align:center;font-size:14px;">0.00</td></tr>`; }
+function invTermLine(text){ return `<div class="term-item" style="display:flex;align-items:center;gap:4px;margin-bottom:2px;"><span class="drag-handle no-print-in-modal" draggable="true" style="cursor:grab;font-size:13px;color:#999;user-select:none;padding:0 4px;touch-action:none;">⠿</span><button class="no-print-in-modal" onclick="this.parentElement.remove()" style="background:none;border:none;color:#f44336;cursor:pointer;font-size:13px;padding:0 2px;">×</button><span style="color:var(--text-muted,#999);">•</span><input type="text" value="${(text||'').replace(/"/g,'&quot;')}" style="border:none;background:transparent;width:100%;font-size:11px;color:var(--text-muted,#555);padding:2px;font-family:inherit;outline:none;"></div>`; }
+function invAddRow(){document.querySelector('#inv-items tbody').insertAdjacentHTML('beforeend',invRowHTML('',1,0));}
+function invRemoveRow(){const r=document.querySelectorAll('#inv-items tbody tr');if(r.length>1){r[r.length-1].remove();invCalc();}}
+function invAddTerm(){document.getElementById('inv-terms').insertAdjacentHTML('beforeend',invTermLine(''));}
+function invCalc(){let sub=0;document.querySelectorAll('#inv-items tbody tr').forEach(r=>{const q=parseFloat(r.querySelector('.inv-qty')?.value)||0,p=parseFloat(r.querySelector('.inv-price')?.value)||0,v=q*p;const c=r.querySelector('.inv-total-cell');if(c)c.textContent=v.toLocaleString(undefined,{minimumFractionDigits:2});sub+=v;});const g=id=>document.getElementById(id);const taxCb=g('inv-tax-cb');const taxChecked=taxCb?.checked||false;const tax=taxChecked?sub*TAX_RATE:0,inst=g('inv-inst-cb')?.checked?(parseFloat(g('inv-inst')?.value)||0):0,disc=g('inv-disc-cb')?.checked?(parseFloat(g('inv-disc')?.value)||0):0,ship=parseFloat(g('inv-ship')?.value)||0,tot=sub+tax+ship+inst-disc,paid=parseFloat(g('inv-paid')?.value)||0,balance=tot-paid,f=n=>n.toLocaleString(undefined,{minimumFractionDigits:2});if(g('inv-sub'))g('inv-sub').textContent=f(sub);if(g('inv-tax'))g('inv-tax').textContent=f(tax);if(g('inv-grand'))g('inv-grand').textContent='EGP '+f(tot);if(g('inv-balance')){g('inv-balance').textContent='EGP '+f(balance);g('inv-balance').style.color=balance<=0?'#2E7D32':'#e65100';}}
+function invCollect(){const raw=document.getElementById('inv-grand')?.textContent||'0';const items=[];document.querySelectorAll('#inv-items tbody tr').forEach(r=>{items.push({desc:r.querySelector('.inv-desc')?.value||'',qty:parseFloat(r.querySelector('.inv-qty')?.value)||0,price:parseFloat(r.querySelector('.inv-price')?.value)||0});});const terms=[];document.querySelectorAll('#inv-terms input[type=text]').forEach(i=>{if(i.value.trim())terms.push(i.value.trim());});const g=id=>document.getElementById(id);return{id:g('inv-no')?.value||String(invNum).padStart(9,'0'),client:g('inv-client')?.value||'Unknown',phone:g('inv-phone')?.value||'',date:g('inv-date')?.value||'',due:g('inv-due')?.value||'',total:parseFloat(raw.replace('EGP ','').replace(/,/g,''))||0,_items:items,_tax:g('inv-tax-cb')?.checked!==false,_ship:parseFloat(g('inv-ship')?.value)||0,_inst:g('inv-inst-cb')?.checked!==false,_instVal:parseFloat(g('inv-inst')?.value)||0,_disc:g('inv-disc-cb')?.checked===true,_discVal:parseFloat(g('inv-disc')?.value)||0,_paid:parseFloat(g('inv-paid')?.value)||0,_nextPayment:g('inv-next-pay')?.value||'',_terms:terms};}
+async function _pushInvoice(rec){const i=db.invoices.findIndex(x=>x.id===rec.id);if(i>=0)db.invoices[i]=rec;else db.invoices.push(rec);await saveDB('invoices');if(rec._items&&rec._items.length){let added=0;for(const it of rec._items){if(!it.desc)continue;const exists=db.inventory.find(inv=>inv.name.toLowerCase()===it.desc.toLowerCase());if(!exists){db.inventory.push({id:Date.now().toString()+'_'+Math.random().toString(36).slice(2,6),name:it.desc,sku:'',category:'',unit:'pcs',costPrice:0,salePrice:it.price||0,currentStock:it.qty||0,minStock:0,location:'',supplier:'',description:'',imgBase64:'',created:_isoToday()});added++;}}if(added){await saveDB('inventory');logActivity('add',`${added} item(s) auto-added to inventory from invoice ${rec.id}`);}}addNotification(i>=0?'update':'add','Invoice '+(i>=0?'Updated':'Created'),`#${rec.id} — ${rec.client}, EGP ${(rec.total||0).toLocaleString()}`);autoRegisterCustomer(rec.client, rec.phone, '');_refreshView();}
+async function invSaveOnly(btn){showBtnSpinner(btn,'Saving…');const rec=invCollect();await _pushInvoice(rec);toast('Invoice saved');downloadInvoicePDF(rec.id);if(btn){btn.textContent='Saved!';btn.style.background='#2E7D32';btn.disabled=false;setTimeout(()=>{btn.textContent='Save Only';btn.style.background='#e65100';},2000);}}
+async function invSaveAndPrint(){
+    const rec=invCollect();
+    await _pushInvoice(rec);
+    _lss('printInvoiceData', JSON.stringify(rec));
+    const client=(rec.client||'Client').trim().replace(/\s+/g,'_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g,'');
+    const num=(rec.id||'000').replace(/\//g,'-');
+    const date=(rec.date||'').replace(/-/g,'').replace(/\//g,'');
+    const origTitle=document.title;
+    document.title=client+'_INV-'+num+'_'+date;
+    const iframe = document.createElement('iframe');
+    iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
+    iframe.src = 'print/INVOICE.html?id=' + rec.id + '&print=true';
+    document.body.appendChild(iframe);
+    iframe.onload = function() {
+        setTimeout(() => {
+            iframe.contentWindow.print();
+            setTimeout(() => { document.body.removeChild(iframe); document.title=origTitle; }, 100);
+        }, 0);
+    };
+}
+
+function duplicateInvoice(id){const orig=db.invoices.find(x=>x.id===id);if(!orig)return;invNum++;_lss('lastInvoiceNum',invNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openInvoiceModal(copy);}
+
+async function downloadInvoicePDF(id){const t=DbClient.getToken();const r=await fetch('/api/pdf/invoice/'+id,{headers:{'x-auth-token':t}});if(!r.ok){alert('Failed to download PDF');return;}const b=await r.blob();const cd=r.headers.get('Content-Disposition');const m=cd&&cd.match(/filename="?(.+?)"?$/);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=m?m[1]:'invoice.pdf';document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+
+function printInvoiceDirect(invoiceId) {
+    const invoice = db.invoices.find(inv => inv.id === invoiceId);
+    if (!invoice) {
+        alert('Invoice not found!');
+        return;
+    }
+    _lss('printInvoiceData', JSON.stringify(invoice));
+    const client=(invoice.client||'Client').trim().replace(/\s+/g,'_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g,'');
+    const num=(invoice.id||'000').replace(/\//g,'-');
+    const date=(invoice.date||'').replace(/-/g,'').replace(/\//g,'');
+    const origTitle=document.title;
+    document.title=client+'_INV-'+num+'_'+date;
+    const iframe = document.createElement('iframe');
+    iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
+    iframe.src = 'print/INVOICE.html?id=' + invoiceId + '&print=true';
+    document.body.appendChild(iframe);
+    iframe.onload = function() {
+        setTimeout(() => {
+            iframe.contentWindow.print();
+            setTimeout(() => { document.body.removeChild(iframe); document.title=origTitle; }, 100);
+        }, 0);
+    };
+}
+
+// ═══════════════════════════════════════════
+// ██  COST CALCULATOR
+// ═══════════════════════════════════════════
+function openCostCalculator() {
+    const items = [];
+    document.querySelectorAll('#inv-items tbody tr').forEach(r => {
+        const desc = r.querySelector('.inv-desc')?.value || '';
+        const qty = parseFloat(r.querySelector('.inv-qty')?.value) || 0;
+        const price = parseFloat(r.querySelector('.inv-price')?.value) || 0;
+        if (desc) items.push({ desc, qty, price });
+    });
+    if (items.length === 0) { toast('No items to calculate'); return; }
+
+    const lastRate = _ls('optech_cost_exrate') || '50';
+    const lastCustoms = _ls('optech_cost_customs') || '0';
+    const lastShipping = _ls('optech_cost_shipping') || '0';
+
+    openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
+      <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
+      <div style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;padding:24px;">
+        <h2 style="color:var(--primary-green,#1A4325);margin:0 0 16px;font-size:22px;">🧮 Cost Calculator</h2>
+        <p style="color:var(--text-muted,#666);font-size:13px;margin-bottom:16px;">Analyze landed cost of imported products — allocate shipping, apply customs, convert USD → EGP.</p>
+
+        <div style="display:flex;gap:16px;margin-bottom:20px;flex-wrap:wrap;background:var(--card-bg,#e3f2fd);padding:16px;border-radius:8px;border:1px solid var(--border-color,#bbdefb);">
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--accent-green,#1565C0);">
+            Exchange Rate (USD → EGP)
+            <input type="number" id="cost-rate" value="${lastRate}" step="0.01" min="0.01" oninput="calcCost()" style="width:140px;padding:8px;border:1px solid var(--border-color,#90caf9);border-radius:4px;font-size:14px;font-weight:700;">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--accent-green,#1565C0);">
+            Customs (EGP)
+            <input type="number" id="cost-customs" value="${lastCustoms}" step="1" min="0" oninput="calcCost()" style="width:100px;padding:8px;border:1px solid var(--border-color,#90caf9);border-radius:4px;font-size:14px;font-weight:700;">
+          </label>
+          <label style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--accent-green,#1565C0);">
+            Shipping Cost (USD)
+            <input type="number" id="cost-shipping" value="${lastShipping}" step="1" min="0" oninput="calcCost()" style="width:140px;padding:8px;border:1px solid var(--border-color,#90caf9);border-radius:4px;font-size:14px;font-weight:700;">
+          </label>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;font-size:12px;" id="cost-table">
+            <thead>
+              <tr style="background:var(--accent-green,#1565C0);color:white;">
+                <th style="padding:8px;text-align:left;">Product</th>
+                <th style="padding:8px;text-align:center;">Qty</th>
+                <th style="padding:8px;text-align:right;">Unit Cost (USD)</th>
+                <th style="padding:8px;text-align:right;">Total (USD)</th>
+                <th style="padding:8px;text-align:right;">Shipping (USD)</th>
+                <th style="padding:8px;text-align:right;">Subtotal (USD)</th>
+                <th style="padding:8px;text-align:right;">Customs (EGP)</th>
+                <th style="padding:8px;text-align:right;">Total (EGP)</th>
+                <th style="padding:8px;text-align:right;color:#ffd54f;">Cost/Unit (EGP)</th>
+              </tr>
+            </thead>
+            <tbody id="cost-body">
+              ${items.map(it => `<tr>
+                <td style="padding:6px 8px;border-bottom:1px solid var(--border-color,#eee);font-weight:600;color:var(--text-color,#333);">${escapeHtml(it.desc)}</td>
+                <td style="padding:6px 8px;border-bottom:1px solid var(--border-color,#eee);text-align:center;color:var(--text-color,#333);">${it.qty}</td>
+                <td style="padding:6px 8px;border-bottom:1px solid var(--border-color,#eee);text-align:right;color:var(--text-color,#333);">${it.price.toFixed(2)}</td>
+                <td style="padding:6px 8px;border-bottom:1px solid var(--border-color,#eee);text-align:right;color:var(--text-color,#333);" class="cost-total-usd">${(it.qty * it.price).toFixed(2)}</td>
+                <td style="padding:6px 8px;border-bottom:1px solid var(--border-color,#eee);text-align:right;color:var(--text-color,#333);" class="cost-ship">-</td>
+                <td style="padding:6px 8px;border-bottom:1px solid var(--border-color,#eee);text-align:right;color:var(--text-color,#333);" class="cost-sub-usd">-</td>
+                <td style="padding:6px 8px;border-bottom:1px solid var(--border-color,#eee);text-align:right;color:var(--text-color,#333);" class="cost-customs-egp">-</td>
+                <td style="padding:6px 8px;border-bottom:1px solid var(--border-color,#eee);text-align:right;font-weight:700;color:var(--text-color,#333);" class="cost-total-egp">-</td>
+                <td style="padding:6px 8px;border-bottom:1px solid var(--border-color,#eee);text-align:right;font-weight:700;color:var(--accent-green,#1565C0);" class="cost-unit">-</td>
+              </tr>`).join('')}
+            </tbody>
+            <tfoot>
+              <tr style="background:var(--card-bg,#e3f2fd);font-weight:700;color:var(--text-color,#333);">
+                <td style="padding:8px;text-align:left;font-size:13px;">GRAND TOTAL</td>
+                <td style="padding:8px;text-align:center;" id="cost-total-qty"></td>
+                <td></td>
+                <td style="padding:8px;text-align:right;" id="cost-grand-usd"></td>
+                <td style="padding:8px;text-align:right;" id="cost-grand-ship"></td>
+                <td style="padding:8px;text-align:right;" id="cost-grand-sub-usd"></td>
+                <td style="padding:8px;text-align:right;" id="cost-grand-customs"></td>
+                <td style="padding:8px;text-align:right;" id="cost-grand-egp"></td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end;">
+          <button onclick="closeModalShell()" style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);padding:8px 20px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--text-color,#333);">Close</button>
+          <button onclick="calcCost()" style="${B('#1565C0')}">🔄 Recalculate</button>
+        </div>
+      </div>
+    </div>`);
+    calcCost();
+}
+
+function calcCost() {
+    const rate = parseFloat(document.getElementById('cost-rate')?.value) || 1;
+    const customsEGP = parseFloat(document.getElementById('cost-customs')?.value) || 0;
+    const shippingTotal = parseFloat(document.getElementById('cost-shipping')?.value) || 0;
+    const rows = document.querySelectorAll('#cost-body tr');
+    if (!rows.length) return;
+
+    _lss('optech_cost_exrate', String(rate));
+    _lss('optech_cost_customs', String(customsEGP));
+    _lss('optech_cost_shipping', String(shippingTotal));
+
+    let grandTotalUSD = 0;
+    const totals = [];
+
+    rows.forEach(r => {
+        const totalUsd = parseFloat(r.querySelector('.cost-total-usd')?.textContent) || 0;
+        grandTotalUSD += totalUsd;
+        totals.push(totalUsd);
+    });
+
+    let grandQty = 0, grandShip = 0, grandSubUSD = 0, grandCustoms = 0, grandEGP = 0;
+
+    rows.forEach((r, i) => {
+        const cells = r.querySelectorAll('td');
+        const qty = parseInt(cells[1]?.textContent) || 0;
+        const totalUsd = totals[i];
+        grandQty += qty;
+
+        const ship = grandTotalUSD > 0 ? (totalUsd / grandTotalUSD) * shippingTotal : 0;
+        const subUSD = totalUsd + ship;
+        const allocCustoms = grandTotalUSD > 0 ? (totalUsd / grandTotalUSD) * customsEGP : 0;
+        const totalEGP = subUSD * rate + allocCustoms;
+        const unitEGP = qty > 0 ? totalEGP / qty : 0;
+
+        r.querySelector('.cost-ship').textContent = ship.toFixed(2);
+        r.querySelector('.cost-sub-usd').textContent = subUSD.toFixed(2);
+        r.querySelector('.cost-customs-egp').textContent = allocCustoms.toFixed(2);
+        r.querySelector('.cost-total-egp').textContent = totalEGP.toFixed(2);
+        r.querySelector('.cost-unit').textContent = unitEGP.toFixed(2);
+
+        grandShip += ship;
+        grandSubUSD += subUSD;
+        grandCustoms += allocCustoms;
+        grandEGP += totalEGP;
+    });
+
+    document.getElementById('cost-total-qty').textContent = grandQty;
+    document.getElementById('cost-grand-usd').textContent = grandTotalUSD.toFixed(2);
+    document.getElementById('cost-grand-ship').textContent = grandShip.toFixed(2);
+    document.getElementById('cost-grand-sub-usd').textContent = grandSubUSD.toFixed(2);
+    document.getElementById('cost-grand-customs').textContent = grandCustoms.toFixed(2);
+    document.getElementById('cost-grand-egp').textContent = grandEGP.toFixed(2);
+}
+
+// ═══════════════════════════════════════════
+// ██  RECEIPT MODAL
+// ═══════════════════════════════════════════

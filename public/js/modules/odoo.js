@@ -1,0 +1,326 @@
+// ═══════════════════════════════════════════
+// ODOO WEBSITE INTEGRATION
+// ═══════════════════════════════════════════
+
+let _odooTab = 'settings';
+
+async function odooFetch(method, path, body) {
+    const token = typeof DbClient.getToken === 'function' ? DbClient.getToken() : '';
+    const opts = { method, headers: { 'x-auth-token': token } };
+    if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    const r = await fetch('/api/odoo' + path, opts);
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error || 'Request failed');
+    return d;
+}
+
+function renderOdoo(container) {
+    container.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
+        <h1>🏭 Odoo Integration</h1>
+    </div>
+    <div style="display:flex;gap:4px;background:var(--card-bg,white);border-radius:8px;padding:5px;width:fit-content;margin-bottom:18px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
+        <button class="odoo-tab" data-tab="settings" onclick="switchOdooTab('settings')" style="${odooTabStyle('settings')}">⚙️ Settings</button>
+        <button class="odoo-tab" data-tab="products" onclick="switchOdooTab('products')" style="${odooTabStyle('products')}">📦 Products</button>
+        <button class="odoo-tab" data-tab="customers" onclick="switchOdooTab('customers')" style="${odooTabStyle('customers')}">👥 Customers</button>
+        <button class="odoo-tab" data-tab="orders" onclick="switchOdooTab('orders')" style="${odooTabStyle('orders')}">📋 Orders</button>
+    </div>
+    <div id="odoo-content"></div>`;
+    switchOdooTab(_odooTab);
+}
+
+function odooTabStyle(t) {
+    return _odooTab === t
+        ? 'background:#1A4325;color:white;border:none;padding:9px 20px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:600;'
+        : 'background:transparent;border:none;padding:9px 20px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:500;color:var(--text-muted,#6b8073);';
+}
+
+function switchOdooTab(t) {
+    _odooTab = t;
+    document.querySelectorAll('.odoo-tab').forEach(b => {
+        const isActive = b.dataset.tab === t;
+        b.style.background = isActive ? '#1A4325' : 'transparent';
+        b.style.color = isActive ? 'white' : 'var(--text-muted,#6b8073)';
+        b.style.fontWeight = isActive ? '600' : '500';
+    });
+    const el = document.getElementById('odoo-content');
+    if (!el) return;
+    if (t === 'settings') renderOdooSettings(el);
+    else if (t === 'products') renderOdooProducts(el);
+    else if (t === 'customers') renderOdooCustomers(el);
+    else if (t === 'orders') renderOdooOrders(el);
+}
+
+// ── Settings ──────────────────────────────
+
+async function renderOdooSettings(el) {
+    let cfg = { host: '', database: '', username: '', password: '' };
+    try { const d = await odooFetch('GET', '/config'); cfg = d.config || cfg; } catch {}
+    el.innerHTML = `
+    <div style="background:var(--card-bg,white);border-radius:12px;padding:24px;max-width:600px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
+        <h3 style="color:var(--text-color,#1A4325);font-size:16px;margin-bottom:20px;display:flex;align-items:center;gap:8px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> Odoo API Settings</h3>
+        <p style="font-size:12px;color:var(--text-muted,#888);margin-bottom:16px;">Enter your Odoo instance credentials. Requires JSON-RPC access enabled on your Odoo server.</p>
+        <div style="display:flex;flex-direction:column;gap:14px;">
+            <div><label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Odoo Host URL</label>
+            <input id="odoo-host" type="text" value="${escapeHtml(cfg.host)}" placeholder="https://my.odoo.com" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);"></div>
+            <div><label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Database</label>
+            <input id="odoo-db" type="text" value="${escapeHtml(cfg.database)}" placeholder="database_name" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);"></div>
+            <div><label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Username / Email</label>
+            <input id="odoo-user" type="text" value="${escapeHtml(cfg.username)}" placeholder="admin@example.com" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);"></div>
+            <div><label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Password / API Key</label>
+            <input id="odoo-pass" type="password" value="${escapeHtml(cfg.password || '')}" placeholder="••••••••" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);"></div>
+            <div style="display:flex;gap:10px;margin-top:6px;">
+                <button onclick="saveOdooConfig()" style="background:#1A4325;color:white;border:none;padding:10px 24px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save</button>
+                <button onclick="testOdooConnection()" style="background:#1565C0;color:white;border:none;padding:10px 20px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Test Connection</button>
+            </div>
+            <div id="odoo-conn-status" style="margin-top:6px;"></div>
+        </div>
+    </div>`;
+    if (cfg.host && cfg.username) {
+        document.getElementById('odoo-conn-status').innerHTML = '<span style="color:#2E7D32;font-size:13px;">✅ Configuration saved</span>';
+    }
+}
+
+async function saveOdooConfig() {
+    const host = document.getElementById('odoo-host').value.trim();
+    const database = document.getElementById('odoo-db').value.trim();
+    const username = document.getElementById('odoo-user').value.trim();
+    const password = document.getElementById('odoo-pass').value.trim();
+    if (!host) { toast('Host URL is required', 'error'); return; }
+    if (!database) { toast('Database name is required', 'error'); return; }
+    if (!username) { toast('Username is required', 'error'); return; }
+    if (!password) { toast('Password is required', 'error'); return; }
+    const btn = document.querySelector('#odoo-content button:first-of-type');
+    if (btn) { btn.innerHTML = '<span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Saving...'; btn.disabled = true; }
+    try {
+        await odooFetch('POST', '/config', { host, database, username, password });
+        toast('Odoo configuration saved');
+        switchOdooTab('settings');
+    } catch (e) {
+        toast('Save failed: ' + e.message, 'error');
+    }
+    if (btn) { btn.disabled = false; btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save'; }
+}
+
+async function testOdooConnection() {
+    const statusEl = document.getElementById('odoo-conn-status');
+    if (!statusEl) { toast('Save configuration first', 'warn'); return; }
+    const host = document.getElementById('odoo-host').value.trim();
+    const database = document.getElementById('odoo-db').value.trim();
+    const username = document.getElementById('odoo-user').value.trim();
+    const password = document.getElementById('odoo-pass').value.trim();
+    if (!host || !database || !username || !password) {
+        statusEl.innerHTML = '<span style="color:#c62828;font-size:13px;">❌ Fill in all fields before testing</span>';
+        return;
+    }
+    statusEl.innerHTML = '<span style="color:#888;font-size:13px;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Testing connection...</span>';
+    try {
+        await odooFetch('POST', '/config', { host, database, username, password });
+        const d = await odooFetch('POST', '/test');
+        statusEl.innerHTML = '<span style="color:#2E7D32;font-size:13px;">✅ ' + escapeHtml(d.message) + '</span>';
+        switchOdooTab('settings');
+        toast('Connection successful');
+    } catch (e) {
+        statusEl.innerHTML = '<span style="color:#c62828;font-size:13px;">❌ ' + escapeHtml(e.message) + '</span>';
+        toast('Connection failed: ' + e.message, 'error');
+    }
+}
+
+// ── Products Sync ─────────────────────────
+
+function renderOdooProducts(el) {
+    el.innerHTML = `
+    <div style="background:var(--card-bg,white);border-radius:12px;padding:24px;max-width:700px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
+        <h3 style="color:var(--text-color,#1A4325);font-size:16px;margin-bottom:8px;">📦 Sync Products</h3>
+        <p style="font-size:12px;color:var(--text-muted,#888);margin-bottom:16px;">Push ERP inventory items to Odoo, or import products from Odoo into ERP inventory.</p>
+        <div id="odoo-products-info" style="margin-bottom:14px;font-size:13px;color:var(--text-muted,#666);">
+            📊 <strong>${db.inventory.length}</strong> items in inventory
+        </div>
+        <div style="display:flex;gap:10px;margin-bottom:14px;">
+            <button onclick="syncOdooProducts()" style="background:#2E7D32;color:white;border:none;padding:12px 28px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:700;">⬆ Push to Odoo</button>
+            <button onclick="importOdooProducts()" style="background:#1565C0;color:white;border:none;padding:12px 28px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:700;">⬇ Import from Odoo</button>
+        </div>
+        <div id="odoo-products-result" style="margin-top:14px;"></div>
+    </div>`;
+}
+
+async function syncOdooProducts() {
+    const btns = document.querySelectorAll('#odoo-content button');
+    const resultEl = document.getElementById('odoo-products-result');
+    if (!resultEl) return;
+    btns.forEach(b => { b.innerHTML = '<span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Syncing...'; b.disabled = true; });
+    resultEl.innerHTML = '<span style="color:#888;font-size:13px;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Pushing products to Odoo...</span>';
+    try {
+        const d = await odooFetch('POST', '/sync/products');
+        resultEl.innerHTML = '<span style="color:#2E7D32;font-size:13px;font-weight:600;">✅ ' + escapeHtml(d.message) + '</span>';
+        toast('Products synced');
+    } catch (e) {
+        resultEl.innerHTML = '<span style="color:#c62828;font-size:13px;">❌ ' + escapeHtml(e.message) + '</span>';
+        toast('Sync failed: ' + e.message, 'error');
+    }
+    renderOdooProducts(document.getElementById('odoo-content'));
+}
+
+async function importOdooProducts() {
+    const btns = document.querySelectorAll('#odoo-content button');
+    const resultEl = document.getElementById('odoo-products-result');
+    if (!resultEl) return;
+    btns.forEach(b => { b.innerHTML = '<span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Importing...'; b.disabled = true; });
+    resultEl.innerHTML = '<span style="color:#888;font-size:13px;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Importing products from Odoo...</span>';
+    try {
+        const d = await odooFetch('POST', '/sync/products/import');
+        resultEl.innerHTML = '<span style="color:#2E7D32;font-size:13px;font-weight:600;">✅ ' + escapeHtml(d.message) + '</span>';
+        toast('Products imported');
+    } catch (e) {
+        resultEl.innerHTML = '<span style="color:#c62828;font-size:13px;">❌ ' + escapeHtml(e.message) + '</span>';
+        toast('Import failed: ' + e.message, 'error');
+    }
+    renderOdooProducts(document.getElementById('odoo-content'));
+}
+
+// ── Customers Sync ────────────────────────
+
+function renderOdooCustomers(el) {
+    el.innerHTML = `
+    <div style="background:var(--card-bg,white);border-radius:12px;padding:24px;max-width:700px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
+        <h3 style="color:var(--text-color,#1A4325);font-size:16px;margin-bottom:8px;">👥 Sync Customers to Odoo</h3>
+        <p style="font-size:12px;color:var(--text-muted,#888);margin-bottom:16px;">Push all customers from ERP to Odoo. Customers with matching email will be updated.</p>
+        <div id="odoo-customers-info" style="margin-bottom:14px;font-size:13px;color:var(--text-muted,#666);">
+            📊 <strong>${db.customers.length}</strong> customers in ERP
+        </div>
+        <button onclick="syncOdooCustomers()" style="background:#2E7D32;color:white;border:none;padding:12px 28px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:700;">⬆ Push Customers to Odoo</button>
+        <div id="odoo-customers-result" style="margin-top:14px;"></div>
+    </div>`;
+}
+
+async function syncOdooCustomers() {
+    const btn = document.querySelector('#odoo-content button');
+    const resultEl = document.getElementById('odoo-customers-result');
+    if (!resultEl) return;
+    if (btn) { btn.innerHTML = '<span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Syncing...'; btn.disabled = true; }
+    resultEl.innerHTML = '<span style="color:#888;font-size:13px;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Pushing customers to Odoo...</span>';
+    try {
+        const d = await odooFetch('POST', '/sync/customers');
+        resultEl.innerHTML = '<span style="color:#2E7D32;font-size:13px;font-weight:600;">✅ ' + escapeHtml(d.message) + '</span>';
+        toast('Customers synced');
+    } catch (e) {
+        resultEl.innerHTML = '<span style="color:#c62828;font-size:13px;">❌ ' + escapeHtml(e.message) + '</span>';
+        toast('Sync failed: ' + e.message, 'error');
+    }
+    if (btn) { btn.textContent = '⬆ Push Customers to Odoo'; btn.disabled = false; }
+}
+
+// ── Orders ────────────────────────────────
+
+function renderOdooOrders(el) {
+    el.innerHTML = `
+    <div style="background:var(--card-bg,white);border-radius:12px;padding:24px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+            <h3 style="color:var(--text-color,#1A4325);font-size:16px;">📋 Odoo Orders</h3>
+            <button onclick="loadOdooOrders()" style="background:#1565C0;color:white;border:none;padding:8px 18px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;">🔄 Load Orders</button>
+        </div>
+        <div id="odoo-orders-list" style="font-size:13px;color:var(--text-muted,#888);">Click "Load Orders" to fetch from Odoo</div>
+    </div>`;
+}
+
+async function loadOdooOrders() {
+    const list = document.getElementById('odoo-orders-list');
+    if (!list) return;
+    list.innerHTML = '<span style="color:#888;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Loading orders...</span>';
+    try {
+        const d = await odooFetch('GET', '/orders?per_page=50');
+        const orders = d.orders || [];
+        if (!orders.length) {
+            list.innerHTML = '<span style="color:var(--text-muted,#888);">No orders found</span>';
+            return;
+        }
+        list.innerHTML = `<div style="overflow-x:auto;"><table class="data-table" style="width:100%;"><thead><tr>
+            <th>Order</th><th>Customer</th><th>Total</th><th>Date</th><th>Status</th><th>Actions</th>
+        </tr></thead><tbody>${orders.map(o => `
+            <tr ondblclick="showOdooOrderDetail('${o.id}')" style="cursor:pointer;">
+                <td><strong>${escapeHtml(o.name || '#' + o.id)}</strong></td>
+                <td>${o.partner_id ? escapeHtml(o.partner_id[1] || '') : '—'}</td>
+                <td>${parseFloat(o.amount_total || 0).toLocaleString()}</td>
+                <td>${o.date_order ? o.date_order.slice(0, 10) : '—'}</td>
+                <td><span style="background:#fff3e0;color:#e65100;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">${escapeHtml(o.state || '')}</span></td>
+                <td><button onclick="event.stopPropagation();importOdooOrder('${o.id}')" style="background:#2E7D32;color:white;border:none;padding:4px 10px;border-radius:7px;cursor:pointer;font-size:11px;font-weight:600;">📄 Import</button></td>
+            </tr>
+        `).join('')}</tbody></table></div>`;
+    } catch (e) {
+        list.innerHTML = '<span style="color:#c62828;">❌ ' + escapeHtml(e.message) + '</span>';
+    }
+}
+
+async function showOdooOrderDetail(id) {
+    try {
+        const d = await odooFetch('GET', '/orders/' + id);
+        const o = d.order;
+        const partner = o.partner || {};
+        const items = o.line_items || [];
+        const html = `
+        <div style="background:var(--card-bg,white);border-radius:12px;max-width:720px;width:100%;">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 24px;border-bottom:2px solid #1A4325;">
+                <h2 style="margin:0;font-size:18px;color:var(--text-color,#1A4325);">📋 ${escapeHtml(o.name || 'Order #' + o.id)}</h2>
+                <button onclick="closeModalShell()" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--text-muted,#888);line-height:1;">×</button>
+            </div>
+            <div style="padding:20px 24px;">
+                <div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:18px;">
+                    <span><strong>Date:</strong> ${o.date_order ? o.date_order.slice(0,10) : '—'}</span>
+                    <span><strong>Status:</strong> <span style="background:#fff3e0;color:#e65100;padding:3px 12px;border-radius:4px;font-size:12px;font-weight:700;">${escapeHtml(o.state || '')}</span></span>
+                </div>
+                ${o.note ? `<div style="background:#fff8e1;border:1px solid #ffe082;border-radius:6px;padding:10px;margin-bottom:16px;font-size:13px;"><strong>📝 Notes:</strong> ${escapeHtml(o.note)}</div>` : ''}
+                <div style="margin-bottom:18px;">
+                    <h4 style="margin:0 0 6px;font-size:13px;color:var(--text-muted,#666);">Customer</h4>
+                    <div style="font-size:13px;">
+                        ${partner.name ? escapeHtml(partner.name) + '<br>' : ''}
+                        ${partner.email ? escapeHtml(partner.email) + '<br>' : ''}
+                        ${partner.phone ? escapeHtml(partner.phone) + '<br>' : ''}
+                        ${partner.street ? escapeHtml(partner.street) + '<br>' : ''}
+                        ${partner.city ? escapeHtml(partner.city) : ''}
+                    </div>
+                </div>
+                <h4 style="margin:0 0 8px;font-size:13px;color:var(--text-muted,#666);">Order Lines</h4>
+                <div style="overflow-x:auto;margin-bottom:14px;">
+                <table style="width:100%;border-collapse:collapse;font-size:13px;">
+                    <thead><tr style="background:#1A4325;color:white;">
+                        <th style="padding:8px 10px;text-align:left;">Item</th>
+                        <th style="padding:8px 10px;text-align:center;">Qty</th>
+                        <th style="padding:8px 10px;text-align:right;">Price</th>
+                        <th style="padding:8px 10px;text-align:right;">Total</th>
+                    </tr></thead>
+                    <tbody>${items.map(it => `
+                        <tr style="border-bottom:1px solid var(--border-color,#eee);">
+                            <td style="padding:7px 10px;">${escapeHtml(it.name || '')}</td>
+                            <td style="padding:7px 10px;text-align:center;">${it.product_uom_qty || 0}</td>
+                            <td style="padding:7px 10px;text-align:right;">${parseFloat(it.price_unit || 0).toLocaleString()}</td>
+                            <td style="padding:7px 10px;text-align:right;font-weight:600;">${parseFloat(it.price_subtotal || 0).toLocaleString()}</td>
+                        </tr>
+                    `).join('')}</tbody>
+                </table>
+                </div>
+                <div style="display:flex;justify-content:flex-end;">
+                    <div style="min-width:200px;">
+                        <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:14px;font-weight:700;border-top:2px solid #1A4325;"><span>Total</span><span>${parseFloat(o.amount_total || 0).toLocaleString()}</span></div>
+                    </div>
+                </div>
+            </div>
+            <div style="padding:12px 24px;border-top:1px solid var(--border-color,#eee);text-align:right;">
+                <button onclick="closeModalShell()" style="background:var(--card-bg,white);border:1.5px solid var(--border-color,#ccc);padding:8px 22px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;color:var(--text-color,#333);">Close</button>
+            </div>
+        </div>`;
+        openModalShell(html);
+    } catch (e) {
+        toast('Failed to load order details: ' + e.message, 'error');
+    }
+}
+
+async function importOdooOrder(id) {
+    if (!confirm('Import Odoo order #' + id + ' as an invoice?')) return;
+    try {
+        const d = await odooFetch('POST', '/orders/' + id + '/import');
+        toast('Order #' + id + ' imported as invoice ' + d.invoice.id);
+        loadOdooOrders();
+    } catch (e) {
+        toast('Import failed: ' + e.message, 'error');
+    }
+}

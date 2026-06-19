@@ -109,4 +109,8 @@ function all() {
   return rest;
 }
 
-module.exports = { read, write, collection, get, insert, update, remove, setCollection, all, ensureWritable };
+function reload() {
+  cache = null;
+}
+
+module.exports = { read, write, collection, get, insert, update, remove, setCollection, all, ensureWritable, reload };
