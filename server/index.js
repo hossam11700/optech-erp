@@ -1,0 +1,413 @@
+const express = require('express');
+const fs = require('fs');
+const helmet = require('helmet');
+const path = require('path');
+const rateLimit = require('express-rate-limit');
+const config = require('./config');
+const logger = require('./lib/logger');
+const { sanitizeBody } = require('./middleware/validate');
+const { requireAuth } = require('./middleware/requireAuth');
+const db = require('./lib/db');
+const wcRouter = require('./routes/woocommerce');
+const wcP = wcRouter.wcFetch;
+const wpFetch = wcRouter.wpFetch;
+const wcCfg = wcRouter.getConfig;
+const wcSetCfg = wcRouter.setConfig;
+const wcLog = wcRouter.logger;
+const wcUpload = wcRouter.uploadImageToWooCommerce;
+
+const bcrypt = require('bcryptjs');
+
+async function bootstrap() {
+  const db = require('./lib/db');
+  if (!db.ensureWritable()) {
+    logger.warn('db.startup.directory-not-writable', { path: config.DB_FILE });
+  }
+  const users = db.collection('users');
+  let needWrite = false;
+  for (const u of users) {
+    if (u.password && !u.password.startsWith('$2b$') && !u.password.startsWith('$2a$')) {
+      u.password = await bcrypt.hash(u.password, 10);
+      needWrite = true;
+    }
+  }
+  if (users.length === 0 || !users.find(u => u.id === '1')) {
+    const hash = await bcrypt.hash('1234', 10);
+    users.push({ id: '1', username: 'admin', password: hash, name: 'Administrator', role: 'admin', active: true, created: new Date().toISOString().slice(0, 10) });
+    needWrite = true;
+  }
+  if (needWrite) await db.write();
+}
+
+const app = express();
+
+app.use(helmet({ crossOriginResourcePolicy: false, contentSecurityPolicy: false }));
+app.use(express.json({ limit: config.DATA_LIMIT }));
+app.use(sanitizeBody);
+
+app.use((req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, x-auth-token');
+  if (req.method === 'OPTIONS') return res.sendStatus(200);
+  next();
+});
+
+app.use((req, res, next) => {
+  logger.info(req.method + ' ' + req.path);
+  next();
+});
+
+const publicPath = path.resolve(__dirname, '..', 'public');
+app.use(require('./middleware/static')(publicPath));
+
+const loginLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'Too many login attempts. Try again in 60 seconds.' }
+});
+app.use('/api/auth/login', loginLimiter);
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/users', require('./routes/users'));
+app.use('/api/db', require('./routes/data'));
+app.use('/api/activities', require('./routes/activities'));
+app.use('/api/ai', require('./routes/ai'));
+app.use('/api/ai/agent', require('./routes/ai-agent'));
+app.use('/api/pdf', require('./routes/pdf'));
+app.use('/api/odoo', require('./routes/odoo'));
+
+// Inline handlers take priority over the router for these specific paths
+app.post('/api/woocommerce/sync/products/import', requireAuth, async (req, res) => {
+  try {
+    const data = db.read();
+    let page = 1, imported = 0, updated = 0, errors = 0;
+    const inventory = data.inventory || [];
+    while (true) {
+      const products = await wcP('GET', `products?page=${page}&per_page=100`);
+      if (!Array.isArray(products) || products.length === 0) break;
+      for (const p of products) {
+        try {
+          const existing = inventory.findIndex(x => x.sku && x.sku.toLowerCase() === (p.sku || '').toLowerCase());
+          const cat = (Array.isArray(p.categories) && p.categories[0]) ? p.categories[0].name : '';
+          let imgBase64 = '';
+          if (Array.isArray(p.images) && p.images[0]?.src) {
+            try {
+              const imgRes = await fetch(p.images[0].src);
+              const imgBuf = await imgRes.arrayBuffer();
+              const mime = imgRes.headers.get('content-type') || 'image/jpeg';
+              imgBase64 = 'data:' + mime + ';base64,' + Buffer.from(imgBuf).toString('base64');
+            } catch (_) { imgBase64 = ''; }
+          }
+          const rec = {
+            name: p.name || '', sku: p.sku || '', category: cat, unit: 'pcs',
+            costPrice: parseFloat(p.regular_price || 0), salePrice: parseFloat(p.regular_price || 0),
+            currentStock: p.stock_quantity != null ? p.stock_quantity : (p.stock_status === 'instock' ? 1 : 0),
+            minStock: 0, location: '', supplier: '',
+            description: p.description ? p.description.replace(/<[^>]*>/g, '') : '', imgBase64
+          };
+          if (existing >= 0) {
+            inventory[existing] = { ...inventory[existing], ...rec, id: inventory[existing].id, created: inventory[existing].created };
+            updated++;
+          } else {
+            const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+            rec.id = id; rec.created = new Date().toLocaleDateString();
+            inventory.push(rec);
+            imported++;
+          }
+        } catch (e) {
+          wcLog.warn('woocommerce.inline.import.product.error', { product: p.name, error: e.message });
+          errors++;
+        }
+      }
+      page++;
+    }
+    data.inventory = inventory;
+    await db.write();
+    const cfg = wcCfg();
+    cfg.lastSyncProductsImport = new Date().toISOString();
+    wcSetCfg(cfg);
+    res.json({ ok: true, message: `Products imported: ${imported} created, ${updated} updated, ${errors} errors` });
+    wcLog.info('woocommerce.inline.import.products', { imported, updated, errors });
+  } catch (e) {
+    wcLog.error('woocommerce.inline.import.products.failed', e.message);
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/api/woocommerce/orders/:id', requireAuth, async (req, res) => {
+  try {
+    const data = await wcP('GET', 'orders/' + req.params.id);
+    if (!data || !data.id) return res.status(404).json({ ok: false, error: 'Order not found' });
+    res.json({ ok: true, order: data });
+  } catch (e) {
+    wcLog.warn('woocommerce.inline.order.detail.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/api/woocommerce/products', requireAuth, async (req, res) => {
+  try {
+    const page = parseInt(req.query.page) || 1;
+    const perPage = Math.min(parseInt(req.query.per_page) || 50, 100);
+    const search = req.query.search || '';
+    let path = `products?page=${page}&per_page=${perPage}`;
+    if (search) path += '&search=' + encodeURIComponent(search);
+    const data = await wcP('GET', path);
+    res.json({ ok: true, products: Array.isArray(data) ? data : [], page, perPage });
+  } catch (e) {
+    wcLog.warn('woocommerce.inline.products.list.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/api/woocommerce/products/:id', requireAuth, async (req, res) => {
+  try {
+    const data = await wcP('GET', 'products/' + req.params.id);
+    if (!data || !data.id) return res.status(404).json({ ok: false, error: 'Product not found' });
+    if (Array.isArray(data.images)) {
+      data.images = await Promise.all(data.images.map(async img => {
+        if (img.src && !img.src.startsWith('data:')) {
+          try {
+            const _ref = (() => { try { const _c = wcCfg(); return _c.siteUrl || img.src; } catch { return img.src; } })();
+            const r = await fetch(img.src, {
+              headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Referer': _ref
+              },
+              signal: AbortSignal.timeout(8000)
+            });
+            if (r.ok) {
+              const ct = r.headers.get('content-type') || '';
+              if (ct.startsWith('image/')) {
+                const buf = await r.arrayBuffer();
+                img.src = 'data:' + ct + ';base64,' + Buffer.from(buf).toString('base64');
+              }
+            }
+          } catch {}
+        }
+        return img;
+      }));
+    }
+    res.json({ ok: true, product: data });
+  } catch (e) {
+    wcLog.warn('woocommerce.inline.products.detail.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+app.put('/api/woocommerce/products/:id', requireAuth, async (req, res) => {
+  try {
+    const body = { ...req.body };
+    if (Array.isArray(body.images)) {
+      body.images = body.images.filter(img => img && (img.id || img.src));
+      body.images = await Promise.all(body.images.map(async img => {
+        if (img.src && img.src.startsWith('data:')) {
+          const uploaded = await wcUpload(img.src, 'product-image');
+          return { id: uploaded.id };
+        }
+        return img;
+      }));
+    }
+    const data = await wcP('PUT', 'products/' + req.params.id, body);
+    res.json({ ok: true, product: data });
+  } catch (e) {
+    wcLog.warn('woocommerce.inline.products.update.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+app.post('/api/woocommerce/products/:id/duplicate', requireAuth, async (req, res) => {
+  try {
+    const existing = await wcP('GET', 'products/' + req.params.id);
+    if (!existing || !existing.id) return res.status(404).json({ ok: false, error: 'Product not found' });
+    const dup = { ...existing };
+    delete dup.id; delete dup.date_created; delete dup.date_modified;
+    delete dup.slug; delete dup.permalink; delete dup.sku;
+    if (Array.isArray(dup.images)) {
+      dup.images = dup.images.filter(i => i && (i.id || i.src)).map(i => ({ id: i.id }));
+    }
+    const created = await wcP('POST', 'products', dup);
+    res.json({ ok: true, product: created });
+  } catch (e) {
+    wcLog.warn('woocommerce.inline.products.duplicate.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+app.delete('/api/woocommerce/products/:id', requireAuth, async (req, res) => {
+  try {
+    await wcP('DELETE', 'products/' + req.params.id + '?force=true');
+    res.json({ ok: true });
+  } catch (e) {
+    wcLog.warn('woocommerce.inline.products.delete.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+// ── Browse ALL WooCommerce images (fallback — sub-route handles first) ──
+const allImagesHandler = require('./lib/wc-all-images');
+app.get('/api/woocommerce/all-images', ...allImagesHandler(wcP, wcLog, wcCfg, requireAuth));
+
+// ── WordPress Media Library CRUD (fallback — sub-route handles first) ──
+
+app.get('/api/woocommerce/media', requireAuth, async (req, res) => {
+  try {
+    const cfg = wcCfg();
+    if (!cfg.siteUrl || !cfg.wpUsername || !cfg.wpAppPassword) {
+      return res.json({ ok: true, media: [] });
+    }
+    const search = req.query.search || '';
+    const page = parseInt(req.query.page) || 1;
+    let path = 'media?per_page=100&page=' + page;
+    if (search) path += '&search=' + encodeURIComponent(search);
+    const data = await wpFetch('GET', path);
+    const media = Array.isArray(data) ? data.map(m => ({
+      id: m.id,
+      title: m.title?.rendered || '',
+      alt: m.alt_text || '',
+      caption: m.caption?.rendered || '',
+      description: m.description?.rendered || '',
+      src: m.source_url || '',
+      date: m.date ? m.date.slice(0, 10) : '',
+      mime: m.mime_type || '',
+      sizes: m.media_details?.sizes || {}
+    })) : [];
+    res.json({ ok: true, media });
+  } catch (e) {
+    wcLog.error('woocommerce.media.list.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+app.post('/api/woocommerce/media', requireAuth, async (req, res) => {
+  try {
+    const { data: base64Data, name, alt } = req.body;
+    if (!base64Data) return res.status(400).json({ ok: false, error: 'Image data is required' });
+    const uploaded = await wcUpload(base64Data, name || 'media-image');
+    if (alt && uploaded.id) {
+      try { await wpFetch('POST', 'media/' + uploaded.id, { alt_text: alt }); } catch {}
+    }
+    res.json({ ok: true, media: { id: uploaded.id, src: uploaded.src, name: name || 'media-image', alt: alt || '' } });
+  } catch (e) {
+    wcLog.error('woocommerce.media.upload.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+app.post('/api/woocommerce/media/batch-delete', requireAuth, async (req, res) => {
+  try {
+    const ids = req.body.ids;
+    if (!Array.isArray(ids) || !ids.length) {
+      return res.status(400).json({ ok: false, error: 'ids array is required' });
+    }
+    const results = { deleted: 0, errors: [] };
+    for (const id of ids) {
+      try {
+        await wpFetch('DELETE', 'media/' + id + '?force=true');
+        results.deleted++;
+      } catch (e) {
+        results.errors.push({ id, error: e.message });
+      }
+    }
+    wcLog.info('woocommerce.media.batch-delete', { count: ids.length, deleted: results.deleted, errors: results.errors.length });
+    res.json({ ok: true, deleted: results.deleted, errors: results.errors });
+  } catch (e) {
+    wcLog.error('woocommerce.media.batch-delete.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+// ── Param routes (must come after literal paths) ──
+app.put('/api/woocommerce/media/:id', requireAuth, async (req, res) => {
+  try {
+    const { title, alt } = req.body;
+    const payload = {};
+    if (title) payload.title = title;
+    if (alt !== undefined) payload.alt_text = alt;
+    const data = await wpFetch('POST', 'media/' + req.params.id, payload);
+    res.json({ ok: true, media: {
+      id: data.id, title: data.title?.rendered || '', alt: data.alt_text || '', src: data.source_url || ''
+    }});
+  } catch (e) {
+    wcLog.error('woocommerce.media.update.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+app.delete('/api/woocommerce/media/:id', requireAuth, async (req, res) => {
+  try {
+    await wpFetch('DELETE', 'media/' + req.params.id + '?force=true');
+    res.json({ ok: true });
+  } catch (e) {
+    wcLog.error('woocommerce.media.delete.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+app.post('/api/woocommerce/media/:id/replace', requireAuth, async (req, res) => {
+  try {
+    const { data: base64Data, name } = req.body;
+    if (!base64Data) return res.status(400).json({ ok: false, error: 'Image data is required' });
+    const uploaded = await wcUpload(base64Data, name || 'media-image', req.params.id);
+    wcLog.info('woocommerce.media.replace.success', { id: uploaded.id, src: uploaded.src });
+    res.json({ ok: true, media: { id: uploaded.id, src: uploaded.src, name: name || 'media-image' } });
+  } catch (e) {
+    wcLog.error('woocommerce.media.replace.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+app.use('/api/woocommerce', require('./routes/woocommerce'));
+
+app.get('/api/proxy-image', async (req, res) => {
+    const url = req.query.url;
+    if (!url || typeof url !== 'string') return res.status(400).end();
+    try {
+        const r = await fetch(url, {
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                'Referer': (() => { try { const c = wcCfg(); return c.siteUrl || url; } catch { return url; } })()
+            }
+        });
+        if (!r.ok) return res.status(r.status).end();
+        const buf = await r.arrayBuffer();
+        res.set('Content-Type', r.headers.get('content-type') || 'image/jpeg');
+        res.set('Cache-Control', 'public, max-age=86400');
+        res.end(Buffer.from(buf));
+    } catch (e) {
+        res.status(502).end();
+    }
+});
+
+app.use('/api', (req, res) => {
+
+  res.status(404).json({ ok: false, error: 'API endpoint not found' });
+});
+
+app.use((req, res) => {
+  const candidates = [
+    path.join(__dirname, '..', 'public', 'index.html'),
+    path.join(__dirname, '..', 'index.html')
+  ];
+  const found = candidates.find(p => fs.existsSync(p));
+  if (found) return res.sendFile(found);
+  res.status(200).send('<!DOCTYPE html><html><head><meta charset="utf-8"><title>OPTECH ERP</title></head><body><h1>OPTECH ERP</h1><p>Server is running. <a href="/login.html">Login</a></p></body></html>');
+});
+
+bootstrap().then(() => {
+  app.listen(config.PORT, () => {
+    console.log('');
+    console.log('  ╔══════════════════════════════════════════╗');
+    console.log('  ║   OPTECH ERP v2  —  Server Running       ║');
+    console.log(`  ║   http://localhost:${config.PORT}                 ║`);
+    console.log('  ╚══════════════════════════════════════════╝');
+    console.log('');
+    logger.info('server.start', { port: config.PORT, env: config.NODE_ENV });
+  });
+}).catch(err => {
+  console.error('Failed to bootstrap:', err);
+  logger.error('bootstrap.failed', err.message);
+  process.exit(1);
+});
