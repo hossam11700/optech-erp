@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════
 // DATABASE
 // ═══════════════════════════════════════════
-let db = { invoices:[], receipts:[], customers:[], quotations:[], leads:[], activities:[], inventory:[], inventory_movements:[], suppliers:[], purchase_invoices:[], purchase_orders:[], image_library:[], todos:[] };
+let db = { invoices:[], receipts:[], customers:[], quotations:[], leads:[], activities:[], inventory:[], inventory_movements:[], suppliers:[], purchase_invoices:[], purchase_orders:[], image_library:[], todos:[], dispatch_notes:[] };
 
 async function initDB() {
     const serverData = await DbClient.loadAll();
