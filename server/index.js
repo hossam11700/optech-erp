@@ -50,8 +50,7 @@ app.use(helmet({
       styleSrc:["'self'","'unsafe-inline'","https://fonts.googleapis.com"],
       fontSrc:["'self'","https://fonts.gstatic.com","data:"],
       imgSrc:["'self'","data:","blob:","*"],
-      connectSrc:["'self'","*"],
-      scriptSrcAttr:["'unsafe-inline'"]
+      connectSrc:["'self'","*"]
     }
   }
 }));
@@ -151,6 +150,17 @@ app.post('/api/woocommerce/sync/products/import', requireAuth, async (req, res) 
   } catch (e) {
     wcLog.error('woocommerce.inline.import.products.failed', e.message);
     res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+app.get('/api/woocommerce/orders/:id', requireAuth, async (req, res) => {
+  try {
+    const data = await wcP('GET', 'orders/' + req.params.id);
+    if (!data || !data.id) return res.status(404).json({ ok: false, error: 'Order not found' });
+    res.json({ ok: true, order: data });
+  } catch (e) {
+    wcLog.warn('woocommerce.inline.order.detail.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
   }
 });
 
