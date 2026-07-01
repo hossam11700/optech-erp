@@ -66,8 +66,7 @@ function openDispatchModal(existingId) {
     existing = db.dispatch_notes.find(function(x){return x.id === existingId;});
     if (existing) isEdit = true;
   }
-  if (!isEdit) { _dispatchNum++; _lss('lastDispatchNum', _dispatchNum); }
-  var rec = existing || {};
+    var rec = existing || {};
   var t = new Date();
   var dp = rec.date ? rec.date.split(/[/-]/) : null;
   var dd = dp ? dp[2] : String(t.getDate()).padStart(2, '0');
@@ -297,7 +296,11 @@ function dispatchCollect() {
 
 async function _pushDispatch(rec) {
   var i = db.dispatch_notes.findIndex(function(x){return x.id === rec.id;});
-  if (i >= 0) { db.dispatch_notes[i] = rec; } else { db.dispatch_notes.push(rec); }
+  if (i >= 0) { db.dispatch_notes[i] = rec; } else {
+    db.dispatch_notes.push(rec);
+    _dispatchNum++;
+    _lss('lastDispatchNum', _dispatchNum);
+  }
   await saveDB('dispatch_notes');
   addNotification(i >= 0 ? 'update' : 'add', 'إذن صرف ' + (i >= 0 ? 'تحديث' : 'إضافة'), '#' + rec.id + ' — ' + rec.destination + ' (' + rec.date + ')');
   _refreshView();
@@ -326,11 +329,15 @@ async function dispatchSaveAndPrint() {
   };
 }
 
-function deleteDispatch(id) {
+async function deleteDispatch(id) {
   if (!confirm('هل أنت متأكد من حذف إذن الصرف ' + id + '؟')) return;
   db.dispatch_notes = db.dispatch_notes.filter(function(x){return x.id !== id;});
-  saveDB('dispatch_notes');
-  addNotification('delete', 'إذن صرف محذوف', '#' + id);
+  try {
+    await saveDB('dispatch_notes');
+    addNotification('delete', 'إذن صرف محذوف', '#' + id);
+  } catch(e) {
+    toast('❌ فشل الحذف');
+  }
   _refreshView();
 }
 
