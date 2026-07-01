@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 const COLLECTIONS = ['invoices', 'receipts', 'customers', 'quotations', 'leads',
-  'activities', 'inventory', 'inventory_movements', 'suppliers', 'purchase_invoices', 'purchase_orders', 'image_library', 'woocommerce_config', 'odoo_config'];
+  'activities', 'inventory', 'inventory_movements', 'suppliers', 'purchase_invoices', 'purchase_orders', 'image_library', 'woocommerce_config', 'odoo_config', 'todos', 'dispatch_notes', 'ai_config'];
 
 const router = Router();
 

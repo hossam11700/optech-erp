@@ -7,7 +7,8 @@ const EMPTY_DB = {
   users: [{ id: '1', username: 'admin', password: '1234', name: 'Administrator', role: 'admin', active: true, created: new Date().toISOString().slice(0, 10) }],
   invoices: [], receipts: [], customers: [], quotations: [], leads: [],
   activities: [], inventory: [], inventory_movements: [], suppliers: [],
-  purchase_invoices: [], image_library: [], woocommerce_config: [], odoo_config: []
+  purchase_invoices: [], purchase_orders: [], image_library: [], woocommerce_config: [], odoo_config: [],
+  todos: [], dispatch_notes: [], ai_config: {}
 };
 
 let cache = null;
@@ -22,7 +23,7 @@ function read() {
     }
     const raw = fs.readFileSync(config.DB_FILE, 'utf8');
     const data = JSON.parse(raw);
-    Object.keys(EMPTY_DB).forEach(k => { if (!data[k]) data[k] = []; });
+    Object.keys(EMPTY_DB).forEach(k => { if (!data[k]) data[k] = JSON.parse(JSON.stringify(EMPTY_DB[k])); });
     cache = data;
     return cache;
   } catch (e) {
