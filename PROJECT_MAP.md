@@ -53,6 +53,7 @@ optech-erp/
 │   ├── print/                   # Standalone print templates
 │   │   ├── INVOICE.html
 │   │   ├── Cash-Recipt.html
+│   │   ├── Dispatch-Note.html
 │   │   └── Quotation.html
 │   └── assets/                  # Images (logos, signature, stamp)
 ├── data/
@@ -63,7 +64,7 @@ optech-erp/
 ```
 
 ## DATA_MODEL
-9 collections in `optech.json`:
+10 collections in `optech.json`:
 - **users**: id, username, password (bcrypt), name, role (admin/user), active, created, lastLogin
 - **invoices**: id, client, phone, date, due, total, _items[], _tax, _ship, _inst, _instVal, _disc, _discVal, _paid, _nextPayment, _terms[]
 - **receipts**: id, from, phone, email, amount, method, desc, date
@@ -74,6 +75,7 @@ optech-erp/
 - **inventory**: id, sku, name, category, unit, costPrice, salePrice, currentStock, minStock, location, supplier, description, imgBase64, created
 - **inventory_movements**: id, itemId, itemName, itemSku, type (in/out/adjustment), quantity, date, reference, reason, notes, user, stockAfter, created
 - **suppliers**: id, name, category, contactPerson, phone, email, address, paymentTerms, products, rating, notes, created
+- **dispatch_notes**: id, date, section, manager, warehouse, destination, _items[], receivedBy, receivedDate, warehouseOfficer, status, notes
 
 ## CHANGES MADE (v1 → v2)
 
@@ -1126,4 +1128,33 @@ optech-erp/
   - Signature image: 120px → 170px wide
   - `@page` bottom margin: `70mm` → `calc(70mm + 70px)` to push footer further down the page
 - **Affected files**: `public/print/INVOICE.html`, `public/print/Quotation.html`, `PROJECT_MAP.md`.
+
+### Dashboard Operations Tasks — Priority Grouping & Redesign + Drag & Drop (2026-07-02)
+- **What**: Operations Tasks section in dashboard reorganized to group tasks by priority instead of date.
+- **Grouping change** (`todos.js` `_todoGroups()`): Was grouping by date (overdue/today/week/later/done), now groups by priority (high/medium/low/done). Within each group, tasks sorted by due date.
+- **Section labels** (`groupLabels`): Updated to "High Priority" / "Medium Priority" / "Low Priority" / "Completed" with matching priority colors.
+- **Visual redesign** (`_renderTodoList()` + `_todoRowHTML()` + `style.css`):
+  - Each priority group rendered as a modern card with colored left accent border, subtle background, rounded corners, and soft shadow.
+  - Section headers have a colored glow dot + pill count badge.
+  - Task rows have priority-colored left border, better spacing (gap, padding, margin), and hover effect (`.todo-row` CSS class with green tint on hover, slight translateX).
+  - Overdue tasks show "⚠ Overdue" label inline + subtle red background tint.
+  - Delete button fades in on hover.
+  - Notes display refined with left border indent.
+- **Drag & Drop** (`todos.js`): Each task row is `draggable="true"`. Section containers have `data-priority` attribute and `ondragover`/`ondrop`/`ondragleave` handlers. Dropping a task on a priority section changes its `priority` (and sets `done=false`). Dropping on "Completed" sets `done=true`. Includes visual feedback: dragging row fades to 30% opacity, target section gets a blue highlight border with shadow (`drag-over` CSS class). All changes auto-save via `saveDB()` and log via `logActivity()`.
+- **Affected files**: `public/js/modules/todos.js`, `public/css/style.css`, `PROJECT_MAP.md`.
+
+### Quotation List — Validity Badges (Expired / X days left / New) (2026-07-01)
+- **What**: Added colored status badges to the "Valid Until" column in the quotation list view.
+- **Badge logic** (priority order):
+  1. **Expired** (`validUntil < today`, red `#c62828`) — date has passed
+  2. **X days left** (`validUntil <= 3 days`, orange `#e65100`) — expiring soon
+  3. **New** (`date` within 7 days, green `#2E7D32`) — recently created and still valid
+- **Helper**: `_qValidityBadge(validUntil, date)` added to both `main.js` and `app.js`, called inside `renderQuotations()` validUntil cell.
+- **Affected files**: `public/js/main.js`, `public/js/app.js`, `PROJECT_MAP.md`.
+
+### Dispatch Notes Module (2026-07-02)
+- **`public/js/modules/dispatch_notes.js`**: New module for managing warehouse dispatch notes (أذون صرف). Full CRUD with modal editor, items table, status tracking (pending/delivered), inventory item picker, stats cards, search/filter, duplicate, and save+print workflow.
+- **`public/print/Dispatch-Note.html`**: Arabic RTL print template matching the existing document format — company header, meta fields, items table, receiving confirmation with signature lines, notes, company footer.
+- **Backend**: `dispatch_notes` collection registered in `EMPTY_DB`, `COLLECTIONS`, and print route. Available via REST API and SPA sidebar.
+- **Affected files**: `public/js/modules/dispatch_notes.js`, `public/print/Dispatch-Note.html`, `server/lib/db.js`, `server/routes/data.js`, `server/index.js`, `public/index.html`, `public/js/main.js`, `public/js/app.js`, `PROJECT_MAP.md`.
 
