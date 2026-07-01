@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <title>إذن صرف</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #fff; color: #222; padding: 20px; direction: rtl; }
+    .print-header { display: flex; align-items: stretch; border-bottom: 2px solid #1A4325; margin-bottom: 20px; }
+    .print-header .logo { background: #1A4325; width: 120px; padding: 12px; display: flex; align-items: center; justify-content: center; }
+    .print-header .logo img { width: 100%; height: auto; }
+    .print-header .title-area { flex: 1; text-align: center; padding: 16px; }
+    .print-header .title-area h1 { font-family: 'Times New Roman', serif; color: #1A4325; font-size: 32px; letter-spacing: 2px; }
+    .print-header .title-area .ref { color: #555; font-size: 13px; margin-top: 4px; }
+    .meta-grid { display: flex; flex-wrap: wrap; gap: 12px 30px; margin-bottom: 18px; font-size: 14px; }
+    .meta-grid .meta-item { display: flex; align-items: center; gap: 6px; }
+    .meta-grid .meta-item .label { font-weight: 700; color: #1A4325; min-width: 70px; }
+    .meta-grid .meta-item .value { border-bottom: 1px solid #ccc; padding: 2px 8px; min-width: 100px; }
+    table { width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 12px; }
+    th { background: #1A4325; color: #fff; padding: 8px 6px; text-align: center; }
+    td { border-bottom: 1px solid #eee; padding: 6px; text-align: center; }
+    .receipt-box { margin-top: 16px; padding: 14px; background: #f9f9f9; border: 1px solid #ddd; border-radius: 6px; }
+    .receipt-box .confirmation { font-size: 13px; color: #555; margin-bottom: 10px; }
+    .receipt-box .signatures { display: flex; gap: 40px; flex-wrap: wrap; }
+    .receipt-box .signatures .sig-item { flex: 1; min-width: 140px; }
+    .receipt-box .signatures .sig-item .line { border-top: 1px solid #000; margin-top: 30px; padding-top: 4px; font-size: 12px; text-align: center; }
+    .notes-section { margin-top: 12px; padding: 8px 12px; border: 1px dashed #ccc; border-radius: 4px; font-size: 13px; min-height: 40px; }
+    .company-footer { margin-top: 20px; padding-top: 12px; border-top: 1px solid #ddd; font-size: 11px; color: #666; display: flex; justify-content: space-between; flex-wrap: wrap; }
+    .print-footer { display: none; }
+    @media print { body { padding: 0; } .no-print { display: none !important; } }
+  </style>
+</head>
+<body>
+  <div id="dispatch-print-root">
+    <div class="print-header">
+      <div class="logo"><img src="../optech-green-dot copy.png" alt="" onerror="this.style.display='none'"></div>
+      <div class="title-area">
+        <h1>إذن صرف</h1>
+        <div class="ref">Dispatch Note — Ref: <strong id="print-ref"></strong></div>
+      </div>
+    </div>
+
+    <div class="meta-grid" id="print-meta"></div>
+
+    <table>
+      <thead><tr>
+        <th style="width:40px;">م</th>
+        <th>الكود</th>
+        <th>اسم الصنف</th>
+        <th style="width:70px;">الوحدة</th>
+        <th style="width:70px;">الكمية</th>
+        <th>مركز التكلفة</th>
+        <th>ملاحظات</th>
+      </tr></thead>
+      <tbody id="print-items-body"></tbody>
+    </table>
+
+    <div class="receipt-box">
+      <div class="confirmation">تم استلام الأصناف بدون كسر وتسلم بحالة جيدة.</div>
+      <div class="signatures">
+        <div class="sig-item"><div class="line" id="print-received-by">المستلم</div></div>
+        <div class="sig-item"><div class="line" id="print-received-date">تاريخ الاستلام</div></div>
+        <div class="sig-item"><div class="line" id="print-warehouse-officer">مسؤول المخزن</div></div>
+      </div>
+    </div>
+
+    <div class="notes-section" id="print-notes"></div>
+
+    <div class="company-footer">
+      <div>📍 Oriana Mall, Mokattam, Cairo</div>
+      <div>📞 +20 1121450646</div>
+      <div>✉️ info@optech-eg.com</div>
+      <div>🌐 www.optech-eg.com</div>
+    </div>
+  </div>
+
+  <script>
+  var params = new URLSearchParams(window.location.search);
+  var id = params.get('id');
+  var isPrint = params.get('print') === 'true';
+  var data = null;
+  try { data = JSON.parse(localStorage.getItem('printDispatchData')); } catch(e) {}
+
+  function populatePrint() {
+    if (!data) { document.body.innerHTML = '<p style="text-align:center;margin-top:40px;color:red;">No data available</p>'; return; }
+    document.getElementById('print-ref').textContent = data.id || '';
+    var metaHtml = '';
+    var fields = [
+      {label:'التاريخ', val: data.date},
+      {label:'القسم', val: data.section},
+      {label:'المدير المسؤول', val: data.manager},
+      {label:'المستودع', val: data.warehouse},
+      {label:'جهة الصرف', val: data.destination}
+    ];
+    for (var i = 0; i < fields.length; i++) {
+      if (fields[i].val) {
+        metaHtml += '<div class="meta-item"><span class="label">' + fields[i].label + ':</span><span class="value">' + fields[i].val + '</span></div>';
+      }
+    }
+    document.getElementById('print-meta').innerHTML = metaHtml;
+
+    var tbody = document.getElementById('print-items-body');
+    tbody.innerHTML = '';
+    var items = data._items || [];
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (!it.name) continue;
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + (it.code||'') + '</td><td>' + (it.name||'') + '</td><td>' + (it.unit||'') + '</td><td>' + (it.qty||'') + '</td><td>' + (it.costCenter||'') + '</td><td>' + (it.notes||'') + '</td>';
+      tbody.appendChild(tr);
+    }
+
+    document.getElementById('print-received-by').textContent = data.receivedBy || 'المستلم';
+    document.getElementById('print-received-date').textContent = data.receivedDate ? 'تاريخ الاستلام: ' + data.receivedDate : 'تاريخ الاستلام';
+    document.getElementById('print-warehouse-officer').textContent = data.warehouseOfficer || 'مسؤول المخزن';
+    document.getElementById('print-notes').textContent = data.notes || '';
+  }
+
+  populatePrint();
+
+  if (isPrint) {
+    window.onload = function() { setTimeout(function() { window.print(); }, 0); };
+  }
+  </script>
+</body>
+</html>
