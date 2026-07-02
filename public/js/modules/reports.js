@@ -94,6 +94,25 @@ async function renderAuth(container){
       </div>
     </div>
 
+    <!-- AI SETTINGS -->
+    <div style="background:var(--card-bg,white);padding:24px;border-radius:10px;margin-top:20px;box-shadow:0 2px 12px rgba(0,0,0,.07);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <h3 style="font-size:15px;display:flex;align-items:center;gap:6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4c0 2-2 4-4 6-2-2-4-4-4-6a4 4 0 0 1 4-4z"/><path d="M12 12v10"/><path d="M9 22h6"/></svg> AI Settings</h3>
+            <span id="ai-status-badge" style="font-size:11px;padding:3px 10px;border-radius:10px;font-weight:600;">Checking...</span>
+        </div>
+        <p style="font-size:12px;color:#888;margin-bottom:14px;">Configure AI Assistant and AI Agent to use OpenRouter or any OpenAI-compatible API.</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">API Endpoint</label><input id="ai-endpoint" type="text" placeholder="https://openrouter.ai/api/v1" style="width:100%;border:1.5px solid #ddd;padding:9px 10px;border-radius:7px;font-size:13px;outline:none;box-sizing:border-box;"></div>
+            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">API Key</label><div style="position:relative;"><input id="ai-apikey" type="password" placeholder="sk-..." style="width:100%;border:1.5px solid #ddd;padding:9px 38px 9px 10px;border-radius:7px;font-size:13px;outline:none;box-sizing:border-box;"><button type="button" onclick="const el=document.getElementById('ai-apikey');el.type=el.type==='password'?'text':'password'" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#aaa;font-size:15px;">👁</button></div></div>
+            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Model</label><input id="ai-model" type="text" placeholder="openai/gpt-4o-mini" style="width:100%;border:1.5px solid #ddd;padding:9px 10px;border-radius:7px;font-size:13px;outline:none;box-sizing:border-box;"></div>
+            <div style="display:flex;align-items:flex-end;gap:8px;">
+                <button onclick="saveAiConfig()" style="background:#1A4325;color:white;border:none;padding:10px 24px;border-radius:7px;cursor:pointer;font-weight:700;font-size:13px;">Save</button>
+                <button onclick="testAiConfig()" style="background:white;color:#1A4325;border:1.5px solid #1A4325;padding:10px 24px;border-radius:7px;cursor:pointer;font-weight:600;font-size:13px;">Test Connection</button>
+                <span id="ai-save-msg" style="font-size:12px;min-height:16px;"></span>
+            </div>
+        </div>
+    </div>
+
     <!-- USER MANAGEMENT -->
     <div style="background:var(--card-bg,white);padding:24px;border-radius:10px;margin-top:20px;box-shadow:0 2px 12px rgba(0,0,0,.07);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
@@ -134,7 +153,67 @@ async function renderAuth(container){
     loadTodayActivities();
     // Load system logs
     loadSystemLogs();
+    // Load AI config
+    loadAiConfig();
 }
+async function loadAiConfig(){
+    const badge=document.getElementById('ai-status-badge');if(!badge)return;
+    const ep=document.getElementById('ai-endpoint');
+    const ak=document.getElementById('ai-apikey');
+    const md=document.getElementById('ai-model');
+    if(!DbClient.IS_SERVER){badge.innerHTML='<span style="background:#fff8e1;color:#e65100;">Requires Server</span>';return;}
+    try{
+        const r=await fetch('/api/ai/config',{headers:{'x-auth-token':DbClient.getToken()}});
+        const d=await r.json();
+        if(d.configured){
+            badge.innerHTML='<span style="background:#e8f5e9;color:#2E7D32;">Connected</span>';
+            if(ep)ep.value=d.endpoint||'https://openrouter.ai/api/v1';
+            if(md)md.value=d.model||'openai/gpt-4o-mini';
+        }else{
+            badge.innerHTML='<span style="background:#ffebee;color:#c62828;">Not Configured</span>';
+            if(ep&&!ep.value)ep.value='https://openrouter.ai/api/v1';
+            if(md&&!md.value)md.value='openai/gpt-4o-mini';
+        }
+    }catch{
+        badge.innerHTML='<span style="background:#ffebee;color:#c62828;">Error Loading</span>';
+    }
+}
+
+async function saveAiConfig(){
+    const msg=document.getElementById('ai-save-msg');if(!msg)return;
+    if(!DbClient.IS_SERVER){msg.style.color='#c62828';msg.textContent='Requires server mode.';return;}
+    const endpoint=document.getElementById('ai-endpoint').value.trim()||'https://openrouter.ai/api/v1';
+    const apiKey=document.getElementById('ai-apikey').value.trim();
+    const model=document.getElementById('ai-model').value.trim()||'openai/gpt-4o-mini';
+    if(!apiKey){msg.style.color='#c62828';msg.textContent='API Key is required.';return;}
+    try{
+        const r=await fetch('/api/ai/config',{method:'POST',headers:{'Content-Type':'application/json','x-auth-token':DbClient.getToken()},body:JSON.stringify({endpoint,apiKey,model})});
+        const d=await r.json();
+        if(d.ok){
+            msg.style.color='#2E7D32';msg.textContent='Saved. Ready to use.';
+            loadAiConfig();
+        }else{msg.style.color='#c62828';msg.textContent=d.error||'Save failed.';}
+    }catch(e){msg.style.color='#c62828';msg.textContent='Error: '+e.message;}
+    setTimeout(()=>msg.textContent='',4000);
+}
+
+async function testAiConfig(){
+    const msg=document.getElementById('ai-save-msg');if(!msg)return;
+    if(!DbClient.IS_SERVER){msg.style.color='#c62828';msg.textContent='Requires server mode.';return;}
+    msg.style.color='#888';msg.textContent='Testing...';
+    const endpoint=document.getElementById('ai-endpoint').value.trim()||'https://openrouter.ai/api/v1';
+    const apiKey=document.getElementById('ai-apikey').value.trim();
+    const model=document.getElementById('ai-model').value.trim()||'openai/gpt-4o-mini';
+    if(!apiKey){msg.style.color='#c62828';msg.textContent='Enter API Key first.';return;}
+    try{
+        const r=await fetch('/api/ai/complete',{method:'POST',headers:{'Content-Type':'application/json','x-auth-token':DbClient.getToken()},body:JSON.stringify({prompt:'Say "AI is working" and nothing else.',systemMessage:'Reply with exactly one short sentence.'})});
+        const d=await r.json();
+        if(d.content){msg.style.color='#2E7D32';msg.textContent='Connected! Response: '+d.content.slice(0,60);}
+        else{msg.style.color='#c62828';msg.textContent=d.error||'Test failed.';}
+    }catch(e){msg.style.color='#c62828';msg.textContent='Error: '+e.message;}
+    setTimeout(()=>msg.textContent='',6000);
+}
+
 function loadSystemLogs(){
     const el=document.getElementById('system-log-section');if(!el)return;
     const sys=(db.activities||[]).filter(a=>a.category==='system');

@@ -711,32 +711,7 @@ router.post('/sync/products/import', requireAuth, async (req, res) => {
 
 // ── Get single order detail ──────────────
 
-router.get('/orders/:id', requireAuth, async (req, res) => {
-  try {
-    const data = await wcFetch('GET', 'orders/' + req.params.id);
-    if (!data || !data.id) return res.status(404).json({ ok: false, error: 'Order not found' });
-    res.json({ ok: true, order: data });
-  } catch (e) {
-    logger.warn('woocommerce.order.detail.error', e.message);
-    res.status(400).json({ ok: false, error: e.message });
-  }
-});
-
-// ── List WooCommerce orders ───────────────
-
-router.get('/orders', requireAuth, async (req, res) => {
-  try {
-    const page = parseInt(req.query.page) || 1;
-    const perPage = Math.min(parseInt(req.query.per_page) || 20, 100);
-    const data = await wcFetch('GET', `orders?page=${page}&per_page=${perPage}&status=any`);
-    res.json({ ok: true, orders: Array.isArray(data) ? data : [], page, perPage });
-  } catch (e) {
-    logger.warn('woocommerce.orders.list.error', e.message);
-    res.status(400).json({ ok: false, error: e.message });
-  }
-});
-
-// ── Check for new orders (polling) ──────────
+// ── Literal order paths FIRST (before /:id) ──
 
 router.get('/orders/check', requireAuth, async (req, res) => {
   try {
@@ -752,6 +727,29 @@ router.get('/orders/check', requireAuth, async (req, res) => {
     res.json({ ok: true, orders: newOrders });
   } catch (e) {
     logger.warn('woocommerce.orders.check.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+router.get('/orders', requireAuth, async (req, res) => {
+  try {
+    const page = parseInt(req.query.page) || 1;
+    const perPage = Math.min(parseInt(req.query.per_page) || 20, 100);
+    const data = await wcFetch('GET', `orders?page=${page}&per_page=${perPage}&status=any`);
+    res.json({ ok: true, orders: Array.isArray(data) ? data : [], page, perPage });
+  } catch (e) {
+    logger.warn('woocommerce.orders.list.error', e.message);
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+router.get('/orders/:id', requireAuth, async (req, res) => {
+  try {
+    const data = await wcFetch('GET', 'orders/' + req.params.id);
+    if (!data || !data.id) return res.status(404).json({ ok: false, error: 'Order not found' });
+    res.json({ ok: true, order: data });
+  } catch (e) {
+    logger.warn('woocommerce.order.detail.error', e.message);
     res.status(400).json({ ok: false, error: e.message });
   }
 });

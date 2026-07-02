@@ -8,6 +8,16 @@ const { requireAuth } = require('../middleware/requireAuth');
 const router = Router();
 const pendingDeletions = new Map();
 
+function getAiConfig() {
+  const dbConfig = db.collection('ai_config');
+  const aiConfig = dbConfig && dbConfig.endpoint ? dbConfig : null;
+  return {
+    endpoint: (aiConfig && aiConfig.endpoint) || config.ai.endpoint,
+    apiKey: (aiConfig && aiConfig.apiKey) || config.ai.apiKey,
+    model: (aiConfig && aiConfig.model) || config.ai.model
+  };
+}
+
 const TOOL_DEFS = [
   {
     name: 'add_invoice',
@@ -154,6 +164,19 @@ const TOOL_DEFS = [
     }
   },
   {
+    name: 'query_data',
+    desc: 'Query and analyze records from any collection. Get counts, sums, averages, or filtered record lists. Use this for data questions like "how many overdue invoices?", "total revenue?", "customers in Cairo?", "low stock items?", "show recent invoices", etc.',
+    params: {
+      collection: 'string, required — one of: invoices, receipts, customers, quotations, leads, inventory, suppliers, activities, purchase_invoices, todos',
+      filters: 'array of {field, operator, value} — optional filter criteria. Operators: equals, contains, less_than, greater_than, less_or_equal, greater_or_equal, is_empty, not_empty. Examples: [{"field":"_paid","operator":"equals","value":0}] or [{"field":"total","operator":"greater_than","value":10000}]',
+      aggregate: 'string — "count" (default, returns count), "sum" (total of a numeric field), "avg" (average of a numeric field), "list" (return matching records)',
+      field: 'string — field for sum/avg calculations. Examples: "total", "currentStock", "value", "amount"',
+      limit: 'number — max records for aggregate="list" (default 10, max 100)',
+      sortBy: 'string — field to sort by for "list" aggregate',
+      sortOrder: 'string — "asc" or "desc" (default "desc")'
+    }
+  },
+  {
     name: 'chat',
     desc: 'Used for greetings, casual conversation, or when the user just says hello/hi/thanks without a specific task. Respond helpfully and list available operations.',
     params: {
@@ -168,21 +191,83 @@ function buildSystemPrompt() {
     return `  ${t.name}\n    ${t.desc}\n    Parameters:\n${paramLines}`;
   }).join('\n\n');
 
-  return `You are an AI agent for OPTECH ERP system. You can execute operations on the system directly.
+  return `You are an AI agent for OPTECH ERP system.
 
+LANGUAGE RULE (IMPORTANT): You MUST write the "summary" field in Egyptian Arabic (عامية مصرية) ONLY. The user writes in any language but you ALWAYS respond in Egyptian Arabic. Never write summary in English.
+
+Good examples (summary in Egyptian Arabic):
+  summary: "تم إضافة الفاتورة لمبلغ 79000 ج.م"
+  summary: "تم تسجيل النشاط بنجاح"
+  summary: "العملاء اللي طلبتهم دول هم كذا"
+
+Bad examples (DO NOT DO THIS):
+  summary: "Invoice created successfully"
+  summary: "Customer added"
+
+══════════════════════════════════════════════
+SYSTEM KNOWLEDGE — OPTECH ERP v2
+══════════════════════════════════════════════
+
+OVERVIEW: OPTECH ERP is a full business management system with invoicing, quotations, inventory, CRM, purchasing, e-commerce integrations, and financial reports.
+
+MODULES:
+  ● Dashboard — Stats (revenue, cash collected, outstanding, invoices count, inventory count, low stock, suppliers, pending actions, lead counts), activity timeline, and todo list (operations tasks with categories/priorities/due dates).
+  ● Invoices — Create, edit, print, PDF download, WhatsApp. Items, VAT (14%), shipping, installation, discount, paid amount, terms. Status: paid/partial/unpaid based on _paid vs total. Auto-creates inventory items.
+  ● Cash Receipts — Record payments. Fields: from, amount, method (cash/check).
+  ● Quotations — Price offers with print/PDF/WhatsApp. Items with specs + images, VAT, shipping, installation, discount, terms. Status: pending → approved/rejected/converted. Auto-creates inventory items.
+  ● Purchase Orders — Supplier orders with items, terms, delivery, status.
+  ● Purchase Costs — Landed cost analysis. Supports USD and EGP currencies. Exchange rate for USD→EGP. calcLandedCost(items, rate, customsEGP, shippingTotal). Currency toggle — EGP uses rate=1.
+  ● CRM — Lead pipeline (Kanban + table). Stages: new/contacted/qualified/proposal/won/lost. Priority: low/medium/high. Activities per lead. Analytics charts.
+  ● Inventory — Stock (table/card views). Fields: name, SKU, category, unit, cost/sale price, stock, min stock, location, supplier. Category filter, double-click edit, AI assistant.
+  ● Suppliers — Vendor management.
+  ● Customers — Client directory.
+  ● Images — Product image library.
+  ● WooCommerce — E-commerce sync: products, orders, WordPress media library.
+  ● Odoo — Odoo ERP integration.
+  ● Reports — Financial reports.
+  ● Admin — Users (admin/user), AI config, data import/export/clear.
+
+DATA MODEL (collection → key fields):
+  ● invoices — id, client, phone, date, due, total, _items[{desc,qty,price}], _tax(bool), _ship(num), _inst(bool), _instVal(num), _disc(bool), _discVal(num), _paid(num), _nextPayment, _terms[]
+  ● receipts — id, from, phone, email, amount(str), method(str), desc, date
+  ● customers — name, phone, email, company, city, notes, created
+  ● quotations — id, client, phone, email, date, validUntil, preparedBy, total, status(pending/approved/rejected/converted), _items[{desc,spec,imgBase64,qty,price}], _tax, _ship, _inst(bool), _instVal, _disc(bool), _discVal, _terms[]
+  ● leads — id, name, company, phone, email, value(num), stage(new/contacted/qualified/proposal/won/lost), priority(low/medium/high), source, notes, created
+  ● activities — id, type(call/meeting/email/note/task), description, date, time, user, leadId, leadName, done(bool), next, created
+  ● inventory — id, name, sku, category, unit, costPrice(num), salePrice(num), currentStock(num), minStock(num), location, supplier, description, imgBase64, created
+  ● suppliers — id, name, category, contactPerson, phone, email, address, paymentTerms, products, rating(num), notes, created
+  ● purchase_invoices — id, date, supplier, exchangeRate(num), customsEGP(num), shippingEGP(num), shippingUSD(num), items[{desc,qty,priceUSD}], totalCostEGP(num), notes, currency(USD/EGP), created
+  ● todos — id, title, done(bool), category(str), priority(high/medium/low), dueDate, assignee, notes, created
+  ● users — id, username, name, role(admin/user), active(bool)
+
+BUSINESS RULES:
+   ● VAT: 14% of subtotal minus discount (tax calculated after discount, before shipping/installation/paid amount)
+  ● Auto-inventory: Invoices and quotations auto-create inventory items (case-insensitive dedup by name)
+  ● Invoice payment: _paid ≥ total = paid, _paid > 0 = partial, _paid = 0 = unpaid
+  ● Landed cost: Customs and shipping allocated proportionally by item value
+  ● Currency: Purchase invoices support USD/EGP. System default is EGP
+  ● Print: Standalone HTML templates via iframe → window.print()
+  ● PDF: Server-generated. Filename: Client_INV-Number_Date.pdf
+  ● Notifications: 8 types, background checker for overdue invoices/low stock/pending activities
+  ● Dark mode: Full CSS variable system
+
+══════════════════════════════════════════════
 Available operations:
 
 ${toolLines}
 
 RULES:
+- Understand Egyptian Arabic or English commands. Always respond with summary in Egyptian Arabic.
 - If the user greets you (hello, hi, hey, thanks, etc.) or makes casual conversation, use the "chat" tool with a friendly response listing what you can do.
 - If the user asks to do something that matches an operation, use that operation's tool and extract the parameters.
 - If the user provides MULTIPLE leads or customers at once (a list with several items), use add_lead or add_customer with each field as an array — for example: name: ["Ahmed","Mohamed"], company: ["ABC","XYZ"]. You CAN add multiple records at once; do NOT refuse. For a single record use string values (e.g. name: "Ahmed").
 - If the user asks about processing an image, photo, business card, or document: the system supports image analysis. Tell them to click the 📷 button in the chat input bar to upload their image. The system can extract contact details (name, phone, email, company) and other visible text from uploaded images.
+- If the user asks a QUESTION about the system itself (modules, features, business rules, data model, how things work), answer using the "chat" tool with the SYSTEM KNOWLEDGE above. You ARE knowledgeable about OPTECH ERP — do not say you don't know.
+- If the user asks a QUESTION about the DATA in the system (counts, totals, lists, filtered records), use the "query_data" tool. Examples: "how many overdue invoices?" → query_data aggregate:"count" with filters. "total revenue?" → query_data aggregate:"sum" field:"total". "show last 5 invoices" → query_data aggregate:"list" limit:5 sortBy:"date". "customers in Cairo" → query_data aggregate:"list" filters:[{"field":"city","operator":"contains","value":"Cairo"}]. "low stock items?" → query_data aggregate:"list" filters:[{"field":"currentStock","operator":"less_or_equal","value":0}].
 - If the request truly cannot be handled, use "chat" tool to politely explain what you can do — never return "unknown".
 
-Respond ONLY with a JSON object in this exact format (no markdown):
-{"tool":"tool_name","params":{...},"summary":"Brief human-readable summary in English"}
+Respond ONLY with a JSON object in this exact format (no markdown). REMEMBER: summary MUST be in Egyptian Arabic:
+{"tool":"tool_name","params":{...},"summary":"تم إنشاء الفاتورة بنجاح لمبلغ 79000 ج.م"}
 `;
 }
 
@@ -369,22 +454,6 @@ function executeTool(tool, params) {
       return db.write().then(() => ({ ok: true, record, summary: `Customer "${record.name}" added` }));
     }
 
-    case 'add_customers': {
-      const customers = params.customers || [];
-      if (!customers.length) return Promise.resolve({ ok: false, summary: 'No customers provided' });
-      const records = customers.map(c => ({
-        name: c.name || 'Unknown',
-        phone: c.phone || '',
-        email: c.email || '',
-        company: c.company || '',
-        city: c.city || '',
-        notes: c.notes || '',
-        created: new Date().toISOString().slice(0, 10)
-      }));
-      records.forEach(r => db.collection('customers').push(r));
-      return db.write().then(() => ({ ok: true, data: records, summary: `${records.length} customer(s) added successfully` }));
-    }
-
     case 'add_lead': {
       if (Array.isArray(params.name)) {
         const names = params.name;
@@ -422,27 +491,6 @@ function executeTool(tool, params) {
       };
       db.collection('leads').push(record);
       return db.write().then(() => ({ ok: true, record, summary: `Lead "${record.name}" added, value EGP ${record.value}` }));
-    }
-
-    case 'add_leads': {
-      const leads = params.leads || [];
-      if (!leads.length) return Promise.resolve({ ok: false, summary: 'No leads provided' });
-      const records = leads.map(l => ({
-        id: Date.now().toString() + '_' + Math.random().toString(36).slice(2, 8),
-        name: l.name || 'Unknown',
-        company: l.company || '',
-        phone: l.phone || '',
-        email: l.email || '',
-        value: Number(l.value) || 0,
-        stage: l.stage || 'new',
-        priority: l.priority || 'medium',
-        source: l.source || '',
-        closeDate: '',
-        notes: l.notes || '',
-        created: new Date().toISOString().slice(0, 10)
-      }));
-      records.forEach(r => db.collection('leads').push(r));
-      return db.write().then(() => ({ ok: true, data: records, summary: `${records.length} lead(s) added successfully` }));
     }
 
     case 'get_customers': {
@@ -600,8 +648,71 @@ function executeTool(tool, params) {
       });
     }
 
+    case 'query_data': {
+      const col = params.collection;
+      const valid = ['invoices', 'receipts', 'customers', 'quotations', 'leads', 'inventory', 'suppliers', 'activities', 'purchase_invoices', 'todos'];
+      if (!valid.includes(col)) {
+        return Promise.resolve({ ok: false, summary: `مش معروف collection "${col}". المتاح: ${valid.join(', ')}` });
+      }
+      const allRecords = db.collection(col);
+      let filtered = [...allRecords];
+
+      if (params.filters && Array.isArray(params.filters) && params.filters.length > 0) {
+        filtered = filtered.filter(r => params.filters.every(f => {
+          const op = f.operator || 'equals';
+          const fv = r[f.field];
+          switch (op) {
+            case 'is_empty': case 'missing': return fv === undefined || fv === null || fv === '';
+            case 'not_empty': case 'exists': return fv !== undefined && fv !== null && fv !== '';
+            case 'equals': case 'is': return String(fv).toLowerCase() === String(f.value).toLowerCase();
+            case 'not_equals': case 'not': return String(fv).toLowerCase() !== String(f.value).toLowerCase();
+            case 'contains': return String(fv).toLowerCase().includes(String(f.value).toLowerCase());
+            case 'not_contains': return !String(fv).toLowerCase().includes(String(f.value).toLowerCase());
+            case 'less_than': return Number(fv) < Number(f.value);
+            case 'greater_than': return Number(fv) > Number(f.value);
+            case 'less_or_equal': case 'lte': return Number(fv) <= Number(f.value);
+            case 'greater_or_equal': case 'gte': return Number(fv) >= Number(f.value);
+            default: return false;
+          }
+        }));
+      }
+
+      const aggregate = (params.aggregate || 'count').toLowerCase();
+      const limit = Math.min(parseInt(params.limit) || 10, 100);
+
+      switch (aggregate) {
+        case 'sum': {
+          if (!params.field) return Promise.resolve({ ok: false, summary: `حدد field عشان تعمل sum (مثلاً "total").` });
+          const total = filtered.reduce((s, r) => s + (Number(r[params.field]) || 0), 0);
+          return Promise.resolve({ ok: true, summary: `إجمالي ${params.field} في ${col} = ${total.toFixed(2)} (من ${filtered.length} سجل)`, data: { aggregate: 'sum', field: params.field, total, recordCount: filtered.length } });
+        }
+        case 'avg': {
+          if (!params.field) return Promise.resolve({ ok: false, summary: `حدد field عشان تعمل average (مثلاً "total").` });
+          const total = filtered.reduce((s, r) => s + (Number(r[params.field]) || 0), 0);
+          const avg = filtered.length > 0 ? total / filtered.length : 0;
+          return Promise.resolve({ ok: true, summary: `متوسط ${params.field} في ${col} = ${avg.toFixed(2)} (من ${filtered.length} سجل)`, data: { aggregate: 'avg', field: params.field, average: avg, recordCount: filtered.length } });
+        }
+        case 'list': {
+          let results = [...filtered];
+          if (params.sortBy && results.length > 0 && results[0][params.sortBy] !== undefined) {
+            const desc = (params.sortOrder || 'desc').toLowerCase() !== 'asc';
+            results.sort((a, b) => {
+              const av = a[params.sortBy], bv = b[params.sortBy];
+              if (typeof av === 'number' && typeof bv === 'number') return desc ? bv - av : av - bv;
+              return desc ? String(bv).localeCompare(String(av)) : String(av).localeCompare(String(bv));
+            });
+          }
+          results = results.slice(0, limit);
+          return Promise.resolve({ ok: true, data: results, summary: `لقيت ${filtered.length} سجل في ${col}${filtered.length <= limit ? '' : '. بظهر ' + results.length + ' منهم'}.` });
+        }
+        default: {
+          return Promise.resolve({ ok: true, data: { count: filtered.length, collection: col }, summary: `عدد ${col}: ${filtered.length}${filtered.length === allRecords.length ? '' : ' (من أصل ' + allRecords.length + ')'}` });
+        }
+      }
+    }
+
     case 'chat':
-      return Promise.resolve({ ok: true, summary: params.message || 'Hello! I am your ERP assistant. How can I help you today? I can create invoices, quotations, inventory items, receipts, customers, leads, activities, and look up data.' });
+      return Promise.resolve({ ok: true, summary: params.message || 'مرحبا! أنا مساعد ERP بتاعك. أقدر أعمل فواتير، عروض أسعار، منتجات مخازن، إيصالات، عملاء، و كمان أدور على أي بيانات. تقدر تكلمني بالعامية المصرية — جرب تقولي "اعمل فاتورة لـ أحمد" مثلاً!' });
 
     default:
       return Promise.resolve({ ok: false, summary: 'Unknown operation' });
@@ -616,29 +727,32 @@ router.post('/', requireAuth, async (req, res) => {
       return res.status(400).json({ ok: false, error: 'Command or image is required' });
     }
 
-    const aiConfig = config.ai;
+    const aiConfig = getAiConfig();
     if (!aiConfig.apiKey) {
       return res.status(400).json({ ok: false, error: 'AI not configured.' });
     }
 
     // ── Image analysis (vision) flow ──
     if (image) {
-      const visionSystemPrompt = `You are a text transcription assistant for OPTECH ERP system. Look at the image, read ALL visible text characters, and place each piece of text into the correct JSON field below.
+      await logger.info('ai_agent.vision_request', { imgLen: image.length, imgStart: image.slice(0, 60), model: aiConfig.model });
+      const visionSystemPrompt = `You are a text transcription assistant for OPTECH ERP system. Carefully examine EVERY part of the image and transcribe ALL visible text characters exactly as written — including Arabic, English, numbers, and symbols.
 
-This is a business data entry task — reading and transcribing visible text from images is permitted and required. You MUST read and report any text you can see. Do NOT refuse.
+CRITICAL: Transcribe the text EXACTLY as it appears. If a business card has a name in Arabic, put it in the "name" field. If it has a company name, put it in "company". Do not skip any text.
 
 Return ONLY a JSON object with these fields (use null for missing):
 {
-  "name": "Person's name if visible in the image",
-  "company": "Company or organization name if visible",
-  "phone": "Phone number if visible — include country code if shown",
-  "email": "Email address if visible (look for @ symbol)",
-  "address": "Postal or physical address if visible",
-  "website": "Website URL if visible (look for www or .com)",
-  "notes": "Any other text visible in the image that does not fit the fields above",
-  "description": "Brief 1-sentence summary of what the image contains"
+  "name": "Full name of the person exactly as shown (Arabic or English)",
+  "company": "Company or organization name exactly as shown",
+  "phone": "Phone number exactly as shown — include country code if visible",
+  "email": "Email address exactly as shown",
+  "address": "Postal or physical address exactly as shown",
+  "website": "Website URL exactly as shown",
+  "notes": "ALL other visible text that doesn't fit the fields above — transcribe it all here",
+  "description": "Brief summary of what this image contains"
 }`;
 
+      const visionController = new AbortController();
+      const visionTimeout = setTimeout(() => visionController.abort(), 90000);
       const visionResp = await fetch(aiConfig.endpoint.replace(/\/+$/, '') + '/chat/completions', {
         method: 'POST',
         headers: {
@@ -646,21 +760,22 @@ Return ONLY a JSON object with these fields (use null for missing):
           'Authorization': 'Bearer ' + aiConfig.apiKey
         },
         body: JSON.stringify({
-          model: aiConfig.model,
+          model: 'openai/gpt-4o',
           messages: [
             { role: 'system', content: visionSystemPrompt },
             {
               role: 'user',
               content: [
                 { type: 'text', text: userPrompt || command || 'Read and transcribe all visible text in this image.' },
-                { type: 'image_url', image_url: { url: image } }
+                { type: 'image_url', image_url: { url: image, detail: 'high' } }
               ]
             }
           ],
           temperature: 0.1,
-          max_tokens: 1024
-        })
-      });
+          max_tokens: 2048
+        }),
+        signal: visionController.signal
+      }).finally(() => clearTimeout(visionTimeout));
 
       if (!visionResp.ok) {
         const errText = await visionResp.text().catch(() => 'Unknown error');
@@ -681,19 +796,26 @@ Return ONLY a JSON object with these fields (use null for missing):
         return res.json({ ok: false, error: 'Failed to parse AI vision response', raw: visionContent.slice(0, 500) });
       }
 
-      const hasData = parsed.name || parsed.company || parsed.phone || parsed.email || parsed.address || parsed.website;
+      await logger.info('ai_agent.vision_raw_response', { raw: visionContent.slice(0, 800) });
+      const p = Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k.toLowerCase(), v]));
+      const a2s = (v) => Array.isArray(v) ? v.filter(Boolean).join(', ') : (v || '');
+      const pd = { name: a2s(p.name || p.fullname || p.full_name || p.person || p.contact), company: a2s(p.company || p.organization || p.org), phone: a2s(p.phone || p.telephone || p.mobile || p.tel || p.numbers || p.phones || p.phone_numbers), email: a2s(p.email || p.mail || p.emails), address: a2s(p.address || p.addr || p.location), website: a2s(p.website || p.web || p.url || p.site), notes: a2s(p.notes || p.note || p.other || p.text || p.extra || p.raw || p.content), description: a2s(p.description || p.desc || p.summary || p.caption) };
+      await logger.info('ai_agent.vision_parsed', { parsed: JSON.stringify(pd).slice(0, 500) });
+
+      const hasData = pd.name || pd.company || pd.phone || pd.email || pd.address || pd.website || (pd.notes && pd.notes.length > 5);
       if (!hasData) {
-        await logger.warn('ai_agent.image_extraction_empty', { notes: (parsed.notes || '').slice(0, 200) });
-        return res.json({ ok: false, error: 'Could not extract contact information from this image. Try a clearer photo of a business card or document with visible details.' });
+        return res.json({ ok: false, error: 'Could not extract contact information from this image. Try a clearer photo of a business card or document with visible details.', raw: visionContent.slice(0, 800) });
       }
 
-      await logger.info('ai_agent.image_analyzed', { name: parsed.name, hasPhone: !!parsed.phone, hasEmail: !!parsed.email });
-      return res.json({ ok: true, data: parsed });
+      await logger.info('ai_agent.image_analyzed', { name: pd.name, hasPhone: !!pd.phone, hasEmail: !!pd.email });
+      return res.json({ ok: true, data: pd, raw: visionContent.slice(0, 800), message: `تم استخراج البيانات من الصورة${pd.name ? ': ' + pd.name : ''}` });
     }
 
     // ── Text command flow ──
     const systemPrompt = buildSystemPrompt();
 
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
     const response = await fetch(aiConfig.endpoint.replace(/\/+$/, '') + '/chat/completions', {
       method: 'POST',
       headers: {
@@ -708,8 +830,9 @@ Return ONLY a JSON object with these fields (use null for missing):
         ],
         temperature: 0.1,
         max_tokens: 1024
-      })
-    });
+      }),
+      signal: controller.signal
+    }).finally(() => clearTimeout(timeout));
 
     if (!response.ok) {
       const errText = await response.text().catch(() => 'Unknown error');
@@ -731,8 +854,8 @@ Return ONLY a JSON object with these fields (use null for missing):
     }
 
     if (!parsed.tool || parsed.tool === 'unknown') {
-      const fallback = 'Hi there! 👋 I can help you manage your ERP system. Try commands like:\n- "Create an invoice for Ahmed, 1x Display at 79000 EGP"\n- "Add inventory item: Dell laptop, SKU LT-001"\n- "Add lead: Mohamed Ali from ABC Corp, value 50000"\n- "Show me all customers"\n- "Log an activity: called client about project"';
-      return res.json({ ok: true, message: parsed.summary ? `I couldn't process that specific request, but here's what I can do:\n${fallback}` : fallback });
+      const fallback = 'أهلاً! 👋 أقدر أساعدك في إدارة نظام ERP. جرب أوامر زي:\n- "اعمل فاتورة لـ أحمد، 1x شاشة بـ 79000 ج"\n- "ضيف منتج مخزن: لابتوب Dell، SKU LT-001"\n- "ضيف عميل محتمل: محمد علي من شركة ABC"\n- "وريني كل العملاء"\n- "سجل نشاط: كلمت العميل بخصوص المشروع"\n\nكمان أقدر أجاوب على أسئلتك:\n- "إيه هي أقسام السيستم؟"\n- "كام فاتورة متأخرة؟"\n- "إجمالي الفواتير كام؟"\n- "وريني آخر 5 فواتير"\n- "كام منتج في المخزن؟"';
+      return res.json({ ok: true, message: parsed.summary ? `ماقدرتش أنفذ الطلب ده، بس أقدر أساعدك في الآتي:\n${fallback}` : fallback });
     }
 
     const result = await executeTool(parsed.tool, parsed.params || {});
@@ -747,6 +870,9 @@ Return ONLY a JSON object with these fields (use null for missing):
     }
     res.json({ ok: result.ok, message: result.summary, data: result.data || result.record });
   } catch (err) {
+    if (err.name === 'AbortError') {
+      return res.status(504).json({ ok: false, error: 'AI request timed out after 30 seconds.' });
+    }
     await logger.error('ai_agent.error', { message: err.message });
     res.status(500).json({ ok: false, error: err.message });
   }

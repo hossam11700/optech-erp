@@ -1,22 +1,36 @@
 const { Router } = require('express');
 const config = require('../config');
 const logger = require('../lib/logger');
+const db = require('../lib/db');
 const { requireAuth } = require('../middleware/requireAuth');
 
 const router = Router();
+
+function getAiConfig() {
+  const dbConfig = db.collection('ai_config');
+  const aiConfig = dbConfig && dbConfig.endpoint ? dbConfig : null;
+  return {
+    endpoint: (aiConfig && aiConfig.endpoint) || config.ai.endpoint,
+    apiKey: (aiConfig && aiConfig.apiKey) || config.ai.apiKey,
+    model: (aiConfig && aiConfig.model) || config.ai.model
+  };
+}
 
 router.post('/complete', requireAuth, async (req, res) => {
   try {
     const { prompt, systemMessage } = req.body;
     if (!prompt) return res.status(400).json({ error: 'Prompt is required' });
 
-    const aiConfig = config.ai;
+    const aiConfig = getAiConfig();
     if (!aiConfig.apiKey) {
       return res.status(400).json({
-        error: 'AI not configured. Set AI_API_KEY, AI_ENDPOINT, and AI_MODEL environment variables.',
+        error: 'AI not configured. Set AI_API_KEY, AI_ENDPOINT, and AI_MODEL environment variables, or configure AI in Settings.',
         configurable: true
       });
     }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
 
     const response = await fetch(aiConfig.endpoint.replace(/\/+$/, '') + '/chat/completions', {
       method: 'POST',
@@ -32,8 +46,9 @@ router.post('/complete', requireAuth, async (req, res) => {
         ],
         temperature: 0.3,
         max_tokens: 1024
-      })
-    });
+      }),
+      signal: controller.signal
+    }).finally(() => clearTimeout(timeout));
 
     if (!response.ok) {
       const errText = await response.text().catch(() => 'Unknown error');
@@ -47,17 +62,44 @@ router.post('/complete', requireAuth, async (req, res) => {
     await logger.info('ai.completion', { promptLen: prompt.length, contentLen: content.length });
     res.json({ content });
   } catch (err) {
+    if (err.name === 'AbortError') {
+      return res.status(504).json({ error: 'AI request timed out after 30 seconds.' });
+    }
     await logger.error('ai.completion_error', { message: err.message });
     res.status(500).json({ error: err.message });
   }
 });
 
 router.get('/config', requireAuth, (req, res) => {
+  const aiConfig = getAiConfig();
   res.json({
-    configured: !!config.ai.apiKey,
-    model: config.ai.model,
-    endpoint: config.ai.endpoint
+    configured: !!aiConfig.apiKey,
+    model: aiConfig.model,
+    endpoint: aiConfig.endpoint
   });
+});
+
+router.post('/config', requireAuth, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Only admins can configure AI settings.' });
+    }
+    const { endpoint, apiKey, model } = req.body;
+    let existing = db.read().ai_config;
+    if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
+      existing = {};
+    }
+    existing.endpoint = endpoint !== undefined ? endpoint : (existing.endpoint || '');
+    existing.apiKey = apiKey !== undefined ? apiKey : (existing.apiKey || '');
+    existing.model = model || existing.model || 'openai/gpt-4o-mini';
+    db.read().ai_config = existing;
+    await db.write();
+    await logger.info('ai.config_updated', { user: req.user.username });
+    res.json({ ok: true, message: 'AI configuration saved.' });
+  } catch (err) {
+    await logger.error('ai.config_update_error', { message: err.message });
+    res.status(500).json({ error: err.message });
+  }
 });
 
 module.exports = router;

@@ -112,7 +112,7 @@
         .col-total { width: 20%; font-weight: bold; text-align: center; font-size: 14px; }
 
         .items-table input { width: 100%; border: none; padding: 6px; text-align: center; font-size: 13px; background: var(--field-gray); border-radius: 4px; }
-        .items-table .desc-input { text-align: right; }
+        .items-table .desc-input { text-align: left; }
 
         .summary-section { padding: 10px 40px; display: flex; justify-content: space-between; }
         
@@ -151,7 +151,7 @@
         .btn-remove { background: #f44336; color: white; }
         .btn-new { background: #2196F3; color: white; }
         
-        .input-inline { width: 70px; border: 1px solid #eee; padding: 3px; text-align: center; font-family: inherit; font-size: 13px; }
+        .input-inline { width: 70px; border: 1px solid #eee; padding: 3px; text-align: right; font-family: inherit; font-size: 13px; }
     </style>
 </head>
 <body>
@@ -199,7 +199,7 @@
         </div>
     </div>
 
-    <table class="items-table" id="itemsTable">
+    <table class="items-table" id="itemsTable" dir="ltr">
         <thead>
             <tr>
                 <th class="col-desc">Description</th>
@@ -219,7 +219,7 @@
     </table>
 
     <div class="print-summary-wrapper">
-    <div class="summary-section">
+    <div class="summary-section" dir="ltr">
         <div class="terms" dir="rtl">
             <h4>Terms & Conditions</h4>
             <div id="termsList" class="terms-list">
@@ -269,59 +269,59 @@
             </div>
         </div>
         
-        <div class="totals-box">
+        <div class="totals-box" dir="ltr">
             <div class="total-row">
-                <span id="subtotal">0.00</span>
                 <span>Sub Total</span>
-            </div>
-
-            <div class="total-row" id="row-tax">
-                <span id="taxValue">0.00</span>
-                <label class="no-print">
-                    <input type="checkbox" id="taxStatus" checked onchange="calculate()"> 
-                    <span>VAT (14%)</span>
-                </label>
-            </div>
-
-            <div class="total-row">
-                <input type="number" id="shippingInput" value="0" oninput="calculate()" class="input-inline">
-                <span>Shipping</span>
-            </div>
-
-            <div class="total-row" id="row-installation">
-                <input type="number" id="installationInput" value="0" oninput="calculate()" class="input-inline">
-                <label class="no-print">
-                    <input type="checkbox" id="installationStatus" checked onchange="calculate()"> 
-                    <span>Installation</span>
-                </label>
+                <span id="subtotal">0.00</span>
             </div>
 
             <div class="total-row" id="row-discount">
-                <input type="number" id="discountInput" value="0" oninput="calculate()" class="input-inline">
                 <label class="no-print">
                     <input type="checkbox" id="discountStatus" checked onchange="calculate()"> 
                     <span>Discount</span>
                 </label>
+                <input type="number" id="discountInput" value="0" oninput="calculate()" class="input-inline">
+            </div>
+
+            <div class="total-row" id="row-tax">
+                <label class="no-print">
+                    <input type="checkbox" id="taxStatus" checked onchange="calculate()"> 
+                    <span>VAT (14%)</span>
+                </label>
+                <span id="taxValue">0.00</span>
+            </div>
+
+            <div class="total-row">
+                <span>Shipping</span>
+                <input type="number" id="shippingInput" value="0" oninput="calculate()" class="input-inline">
+            </div>
+
+            <div class="total-row" id="row-installation">
+                <label class="no-print">
+                    <input type="checkbox" id="installationStatus" checked onchange="calculate()"> 
+                    <span>Installation</span>
+                </label>
+                <input type="number" id="installationInput" value="0" oninput="calculate()" class="input-inline">
             </div>
 
             <div class="total-row grand-total">
-                <span id="grandTotal">EGP 0.00</span>
                 <span>TOTAL</span>
+                <span id="grandTotal">EGP 0.00</span>
             </div>
 
             <div class="total-row" style="margin-top:10px;border-top:2px solid #ccc;padding-top:8px;">
-                <input type="number" id="paidInput" value="0" oninput="calculate()" class="input-inline" style="width:100px;">
                 <span style="font-weight:600;color:#2E7D32;">Paid</span>
+                <input type="number" id="paidInput" value="0" oninput="calculate()" class="input-inline" style="width:100px;">
             </div>
 
             <div class="total-row" style="background:#fff8e1;padding:8px;margin-top:2px;font-weight:bold;font-size:15px;color:#e65100;border:none;">
-                <span id="balanceDue">EGP 0.00</span>
                 <span>Balance Due</span>
+                <span id="balanceDue">EGP 0.00</span>
             </div>
 
             <div class="total-row" style="margin-top:6px;border-top:1px dashed #ddd;padding-top:6px;">
-                <input type="text" id="nextPayment" placeholder="Date / Amount" style="width:140px;border:1px solid #ddd;padding:3px 6px;border-radius:4px;text-align:center;font-size:12px;font-family:inherit;">
                 <span style="font-size:12px;color:#888;">Next Payment</span>
+                <input type="text" id="nextPayment" placeholder="Date / Amount" style="width:140px;border:1px solid #ddd;padding:3px 6px;border-radius:4px;text-align:center;font-size:12px;font-family:inherit;">
             </div>
         </div>
     </div>
@@ -468,15 +468,18 @@
             subtotal += total;
         });
 
+        const discChecked = document.getElementById('discountStatus').checked;
         const taxStatus = document.getElementById('taxStatus').checked;
-        let tax = taxStatus ? subtotal * 0.14 : 0;
+        let discount = discChecked ? (parseFloat(document.getElementById('discountInput').value) || 0) : 0;
+        let installation = document.getElementById('installationStatus').checked ? (parseFloat(document.getElementById('installationInput').value) || 0) : 0;
+        let shipping = parseFloat(document.getElementById('shippingInput').value) || 0;
+        let tax = taxStatus ? Math.max(0, subtotal - discount) * 0.14 : 0;
         const taxRow = document.getElementById('row-tax');
         if (taxRow) taxRow.classList.toggle('print-hide', !taxStatus);
-        let installation = document.getElementById('installationStatus').checked ? (parseFloat(document.getElementById('installationInput').value) || 0) : 0;
-        let discount = document.getElementById('discountStatus').checked ? (parseFloat(document.getElementById('discountInput').value) || 0) : 0;
-        let shipping = parseFloat(document.getElementById('shippingInput').value) || 0;
+        const discRow = document.getElementById('row-discount');
+        if (discRow) discRow.classList.toggle('print-hide', discount === 0);
         
-        const finalTotal = subtotal + tax + shipping + installation - discount;
+        const finalTotal = subtotal - discount + tax + shipping + installation;
         const paid = parseFloat(document.getElementById('paidInput').value) || 0;
         const balanceDue = finalTotal - paid;
 

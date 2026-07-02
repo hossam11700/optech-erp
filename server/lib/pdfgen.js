@@ -281,11 +281,11 @@ function buildInvoicePDF(invoice) {
     ((it.qty || 1) * (it.price || 0)).toLocaleString()
   ]);
   const sub = (invoice._items || []).reduce((s, it) => s + (it.qty || 1) * (it.price || 0), 0);
-  const tax = invoice._tax !== false ? sub * 0.14 : 0;
-  const inst = invoice._inst !== false ? (invoice._instVal || 0) : 0;
   const disc = invoice._disc === true ? (invoice._discVal || 0) : 0;
+  const inst = invoice._inst !== false ? (invoice._instVal || 0) : 0;
   const ship = invoice._ship || 0;
-  const total = sub + tax + ship + inst - disc;
+  const tax = invoice._tax !== false ? Math.max(0, sub - disc) * 0.14 : 0;
+  const total = sub - disc + tax + ship + inst;
   const paid = invoice._paid || 0;
   const balance = total - paid;
 
@@ -343,11 +343,11 @@ function buildQuotationPDF(quotation) {
     ((it.qty || 1) * (it.price || 0)).toLocaleString()
   ]);
   const sub = (quotation._items || []).reduce((s, it) => s + (it.qty || 1) * (it.price || 0), 0);
-  const tax = quotation._tax !== false ? sub * 0.14 : 0;
-  const inst = quotation._inst !== false ? (quotation._instVal || 0) : 0;
   const disc = quotation._disc === true ? (quotation._discVal || 0) : 0;
+  const inst = quotation._inst !== false ? (quotation._instVal || 0) : 0;
   const ship = quotation._ship || 0;
-  const total = sub + tax + ship + inst - disc;
+  const tax = quotation._tax !== false ? Math.max(0, sub - disc) * 0.14 : 0;
+  const total = sub - disc + tax + ship + inst;
 
   return genPDF({
     title: 'QUOTATION',

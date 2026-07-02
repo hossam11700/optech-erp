@@ -17,16 +17,20 @@
         
         /* كود إجبار المتصفح على طباعة الألوان والجرافيك */
         @media print {
+            @page { margin: 0; size: A4; }
             * {
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
                 color-adjust: exact !important;
             }
-            body { padding: 0 !important; background: #fff !important; }
+            body { padding: 0 !important; margin: 0 !important; background: #fff !important; }
             .actions { display: none !important; }
-            .card { border: none !important; box-shadow: none !important; width: 100% !important; overflow: visible !important; }
+            .card { border: none !important; box-shadow: none !important; width: 100% !important; }
             .body { page-break-inside: avoid; }
-                    }
+            .sig-row { display: flex !important; justify-content: space-between !important; margin: 30px 50px 50px 50px !important; page-break-inside: avoid; }
+            .sig-row .lbl { display: block !important; font-family: 'Times New Roman', Times, serif !important; font-size: 18px !important; font-weight: bold !important; color: #1A4325 !important; }
+            .sig-line { border-top: 1px solid #000 !important; width: 200px !important; margin-top: 40px !important; text-align: center !important; font-size: 14px !important; padding-top: 5px !important; }
+        }
 
         body { font-family: var(--font-sans); background: #d1d1d1; padding: 40px; color: #333; }
         
@@ -35,7 +39,6 @@
             width: 850px; 
             margin: 0 auto; 
             position: relative; 
-            overflow: hidden; 
             border: 1px solid #999;
             box-shadow: 0 0 20px rgba(0,0,0,0.15);
         }

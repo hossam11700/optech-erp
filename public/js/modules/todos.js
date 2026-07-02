@@ -74,46 +74,75 @@ function _editField(id, field, value) {
     _renderTodoList();
 }
 
+let _dragId = null;
+function _dragStart(e, id) {
+    _dragId = id;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', id);
+    const row = e.target.closest('.todo-row');
+    if (row) setTimeout(() => row.style.opacity = '.3', 0);
+}
+function _dragOver(e) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const section = e.target.closest('[data-priority]');
+    if (section && !section.classList.contains('drag-over')) {
+        section.classList.add('drag-over');
+    }
+}
+function _dragLeave(e) {
+    const section = e.target.closest('[data-priority]');
+    if (section && !section.contains(e.relatedTarget)) {
+        section.classList.remove('drag-over');
+    }
+}
+function _drop(e, targetPriority) {
+    e.preventDefault();
+    const section = e.target.closest('[data-priority]');
+    if (section) section.classList.remove('drag-over');
+    const id = _dragId || e.dataTransfer.getData('text/plain');
+    if (!id) return;
+    const t = db.todos.find(x => x.id === id);
+    if (!t) return;
+    if (targetPriority === 'done') {
+        t.done = true;
+    } else {
+        t.done = false;
+        t.priority = targetPriority;
+    }
+    saveDB('todos');
+    logActivity('todo', 'Moved task "' + t.title + '" to ' + targetPriority);
+    _renderTodoList();
+}
 function _todoGroups() {
-    const today = _isoToday();
-    const weekEnd = new Date();
-    weekEnd.setDate(weekEnd.getDate() + 7);
-    const weekEndStr = weekEnd.toISOString().slice(0, 10);
-    const groups = { overdue: [], today: [], week: [], later: [], done: [] };
+    const groups = { high: [], medium: [], low: [], done: [] };
     (db.todos || []).forEach(t => {
         if (t.done) { groups.done.push(t); return; }
-        if (!t.dueDate) { groups.later.push(t); return; }
-        if (t.dueDate < today) { groups.overdue.push(t); return; }
-        if (t.dueDate === today) { groups.today.push(t); return; }
-        if (t.dueDate <= weekEndStr) { groups.week.push(t); return; }
-        groups.later.push(t);
+        groups[t.priority || 'medium'].push(t);
     });
     const sortByDue = (a, b) => (a.dueDate || '').localeCompare(b.dueDate || '');
-    groups.overdue.sort(sortByDue);
-    groups.today.sort(sortByDue);
-    groups.week.sort(sortByDue);
-    groups.later.sort(sortByDue);
+    groups.high.sort(sortByDue);
+    groups.medium.sort(sortByDue);
+    groups.low.sort(sortByDue);
     groups.done.sort((a, b) => (b.updated || b.created || '') < (a.updated || a.created || '') ? -1 : 1);
     return groups;
 }
 
 function _todoRowHTML(t) {
     const catColor = TODO_CAT_COLORS[t.category] || '#888';
-    const priColor = TODO_PRI_COLORS[t.priority] || '#888';
-    const priLabel = t.priority ? t.priority.charAt(0).toUpperCase() + t.priority.slice(1) : 'Med';
     const isOverdue = t.dueDate && t.dueDate < _isoToday() && !t.done;
-    return `<div class="todo-row" data-id="${t.id}" style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border-color,#eee);${t.done?'opacity:.55;':''}${isOverdue?'border-left:3px solid #c62828;padding-left:5px;':''}">
+    return `<div class="todo-row" data-id="${t.id}" draggable="true" ondragstart="_dragStart(event,'${t.id}')" style="display:flex;align-items:center;gap:10px;padding:6px 10px;margin:2px -10px;border-radius:6px;cursor:grab;${t.done?'opacity:.5;':''}${isOverdue?'background:rgba(198,40,40,.04);':''}">
         <input type="checkbox" ${t.done?'checked':''} onchange="_toggleTodo('${t.id}')" style="cursor:pointer;width:16px;height:16px;accent-color:#2E7D32;flex-shrink:0;">
         <div style="flex:1;min-width:0;cursor:pointer;" onclick="_inlineEditShow(this,'${t.id}','title')">
             <span style="font-size:13px;font-weight:600;${t.done?'text-decoration:line-through;color:var(--text-muted);':''}">${escapeHtml(t.title)}</span>
+            ${isOverdue?`<span style="font-size:10px;color:#c62828;margin-left:6px;">⚠ Overdue</span>`:''}
         </div>
-        <span style="font-size:10px;background:${catColor}22;color:${catColor};padding:1px 8px;border-radius:8px;font-weight:600;white-space:nowrap;cursor:pointer;" onclick="_inlineEditShow(this,'${t.id}','category')">${t.category||'Admin'}</span>
-        <span style="font-size:10px;color:${priColor};font-weight:700;white-space:nowrap;cursor:pointer;width:32px;text-align:center;" onclick="_inlineEditShow(this,'${t.id}','priority')" title="${priLabel}">${t.priority==='high'?'⬆':t.priority==='low'?'⬇':'–'}</span>
-        <span style="font-size:11px;color:var(--text-muted,#888);white-space:nowrap;cursor:pointer;min-width:70px;text-align:center;" onclick="_inlineEditShow(this,'${t.id}','dueDate')">${t.dueDate || '—'}</span>
-        <span style="font-size:11px;color:var(--text-muted,#888);white-space:nowrap;cursor:pointer;min-width:60px;text-align:center;" onclick="_inlineEditShow(this,'${t.id}','assignee')">${escapeHtml(t.assignee) || '—'}</span>
-        <button onclick="_deleteTodo('${t.id}')" style="background:none;border:none;cursor:pointer;color:#c62828;font-size:14px;padding:2px;line-height:1;" title="Delete">${_S.x}</button>
+        <span style="font-size:10px;background:${catColor}18;color:${catColor};padding:2px 10px;border-radius:8px;font-weight:600;white-space:nowrap;cursor:pointer;" onclick="_inlineEditShow(this,'${t.id}','category')">${t.category||'Admin'}</span>
+        <span style="font-size:11px;color:var(--text-muted,#888);white-space:nowrap;cursor:pointer;min-width:75px;text-align:center;" onclick="_inlineEditShow(this,'${t.id}','dueDate')">${t.dueDate || '—'}</span>
+        ${t.assignee?`<span style="font-size:10px;color:var(--text-muted);background:var(--border-color,#eee);padding:1px 8px;border-radius:8px;white-space:nowrap;">${escapeHtml(t.assignee)}</span>`:''}
+        <button onclick="_deleteTodo('${t.id}')" style="background:none;border:none;cursor:pointer;color:#c62828;font-size:13px;padding:2px 6px;line-height:1;border-radius:4px;opacity:.4;transition:opacity .15s;" title="Delete" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.4">${_S.x}</button>
     </div>
-    ${t.notes ? `<div style="font-size:11px;color:var(--text-muted,#888);padding:0 0 4px 24px;font-style:italic;">${escapeHtml(t.notes)}</div>` : ''}`;
+    ${t.notes ? `<div style="font-size:11px;color:var(--text-muted,#888);padding:2px 0 4px 36px;font-style:italic;border-left:2px solid var(--border-color,#eee);">${escapeHtml(t.notes)}</div>` : ''}`;
 }
 
 function _inlineEditShow(el, id, field) {
@@ -193,10 +222,9 @@ function _renderTodoList() {
     if (!listEl) return;
     const groups = _todoGroups();
     const groupLabels = {
-        overdue: { label: 'Overdue', color: '#c62828' },
-        today: { label: 'Today', color: '#e65100' },
-        week: { label: 'This Week', color: '#1565C0' },
-        later: { label: 'Later', color: '#888' },
+        high: { label: 'High Priority', color: '#c62828' },
+        medium: { label: 'Medium Priority', color: '#e65100' },
+        low: { label: 'Low Priority', color: '#888' },
         done: { label: 'Completed', color: '#2E7D32' }
     };
 
@@ -206,7 +234,12 @@ function _renderTodoList() {
         if (!items || !items.length) continue;
         if (_todoFilter === 'active' && key === 'done') continue;
         if (_todoFilter === 'done' && key !== 'done') continue;
-        html += `<div style="margin-bottom:4px;"><div style="display:flex;align-items:center;gap:6px;padding:4px 0;font-size:11px;font-weight:700;color:${label.color};text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid var(--border-color,#eee);margin-bottom:2px;">${label.label} <span style="font-size:10px;color:var(--text-muted);font-weight:400;">(${items.length})</span></div>`;
+        html += `<div data-priority="${key}" ondragover="_dragOver(event)" ondragleave="_dragLeave(event)" ondrop="_drop(event,'${key}')" style="margin-bottom:12px;background:var(--bg-gray,#f8faf9);border-radius:var(--radius-md,7px);border-left:3px solid ${label.color};padding:10px 14px;box-shadow:0 1px 4px rgba(0,0,0,.03);transition:border-color .2s,box-shadow .2s;">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                <span style="width:10px;height:10px;border-radius:50%;background:${label.color};flex-shrink:0;box-shadow:0 0 6px ${label.color}55;"></span>
+                <span style="font-size:12px;font-weight:700;color:${label.color};text-transform:uppercase;letter-spacing:.5px;">${label.label}</span>
+                <span style="font-size:10px;color:var(--text-muted);background:var(--card-bg,white);padding:0 9px;border-radius:9px;font-weight:600;line-height:18px;border:1px solid var(--border-color,#eee);">${items.length}</span>
+            </div>`;
         html += items.map(t => _todoRowHTML(t)).join('');
         html += '</div>';
     }

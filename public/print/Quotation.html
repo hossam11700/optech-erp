@@ -22,8 +22,9 @@
             .no-print, .controls, .btn-delete-term, .terms-actions { display: none !important; }
             .total-row label { display: inline !important; }
             .total-row input[type="checkbox"] { display: none !important; }
+            .total-row.print-hide { display: none !important; }
             input[type="text"], input[type="number"], textarea { border: none !important; background: transparent !important; -webkit-appearance: none !important; appearance: none !important; color: #000 !important; }
-            .input-inline { border: none !important; background: transparent !important; width: auto !important; min-width: 60px !important; }
+            .input-inline { border: none !important; background: transparent !important; width: auto !important; min-width: 60px !important; text-align: left !important; }
             .items-table { width: 100% !important; margin: 10px 0 !important; }
             .items-table td { border: 1px solid #ccc !important; vertical-align: top !important; word-wrap: break-word !important; overflow-wrap: break-word !important; }
             .items-table th { border: 1px solid #ccc !important; }
@@ -41,6 +42,7 @@
             }
             .items-table textarea { display: none !important; }
             .items-table input[type="number"] { padding: 8px !important; text-align: center !important; min-height: 30px !important; color: #000 !important; }
+            .items-table input.price { text-align: right !important; padding: 8px 2px !important; }
             .header { display: flex !important; justify-content: space-between !important; align-items: center !important; }
             .logo { display: block !important; }
             .bottom-note { display: none !important; }
@@ -120,13 +122,14 @@
         .items-table input[type="number"] { width: 100%; border: 1px solid #e0e0e0; padding: 8px; font-size: 13px; background: #fff; border-radius: 4px; direction: ltr; text-align: center; height: auto; min-height: 40px; }
         .items-table .desc-input { direction: ltr; text-align: left; white-space: pre-wrap; overflow-wrap: break-word; }
         .items-table .spec-input { direction: ltr; text-align: left; white-space: pre-wrap; overflow-wrap: break-word; }
+        .items-table input.price { text-align: right; padding: 8px 2px; }
 
-        .summary-section { padding: 10px 40px; display: flex; justify-content: space-between; }
+        .summary-section { padding: 10px 40px 10px 0; display: flex; justify-content: space-between; }
 
         .terms { width: 55%; }
-        .terms h4 { color: var(--primary-green); margin-bottom: 8px; font-size: 14px; }
-        .terms-list { font-size: 11px; color: #555; list-style: none; line-height: 1.6; }
-        .term-item { display: flex; align-items: center; gap: 5px; margin-bottom: 2px; }
+        .terms h4 { color: var(--primary-green); margin-bottom: 8px; font-size: 14px; text-align: right; }
+        .terms-list { font-size: 11px; color: #555; list-style: none; line-height: 1.6; text-align: right; }
+        .term-item { display: flex; align-items: center; gap: 5px; margin-bottom: 2px; direction: rtl; }
         .term-item input { border: none; background: transparent; border-bottom: 1px solid transparent; width: 100%; font-size: 11px; color: #555; padding: 2px; }
         .term-item input:focus { border-bottom: 1px dashed #ccc; outline: none; background: #fff; }
         .btn-delete-term { background: none; border: none; color: #ff4d4d; cursor: pointer; font-size: 14px; padding: 0 5px; }
@@ -158,7 +161,7 @@
         .btn-remove { background: #f44336; color: white; }
         .btn-new    { background: #2196F3; color: white; }
         .btn-save   { background: #ff9800; color: white; }
-        .input-inline { width: 70px; border: 1px solid #eee; padding: 3px; text-align: center; font-family: inherit; font-size: 13px; }
+        .input-inline { width: 70px; border: 1px solid #eee; padding: 3px; text-align: right; font-family: inherit; font-size: 13px; }
     </style>
 </head>
 <body dir="ltr">
@@ -240,41 +243,41 @@
         <div class="summary-section">
             <div class="terms" dir="rtl">
                 <h4>Terms & Conditions</h4>
-            <div id="termsList" class="terms-list">
-                <div class="term-item"><button class="btn-delete-term" onclick="this.parentElement.remove()">×</button><span>•</span><input type="text" value="الأسعار صالحة لمدة 7 أيام من تاريخ العرض."></div>
-                <div class="term-item"><button class="btn-delete-term" onclick="this.parentElement.remove()">×</button><span>•</span><input type="text" value="الأسعار شاملة ضريبة القيمة المضافة 14%."></div>
-                <div class="term-item"><button class="btn-delete-term" onclick="this.parentElement.remove()">×</button><span>•</span><input type="text" value="يُعتبر هذا العرض ملغياً في حالة تغيُّر سعر الصرف بأكثر من 5%."></div>
-                <div class="term-item"><button class="btn-delete-term" onclick="this.parentElement.remove()">×</button><span>•</span><input type="text" value="ضمان الأجهزة وفق الشروط المعتمدة من الموزع الرسمي."></div>
+                <div id="termsList" class="terms-list">
+                    <div class="term-item"><button class="btn-delete-term" onclick="this.parentElement.remove()">×</button><span>•</span><input type="text" value="الأسعار صالحة لمدة 7 أيام من تاريخ العرض."></div>
+                    <div class="term-item"><button class="btn-delete-term" onclick="this.parentElement.remove()">×</button><span>•</span><input type="text" value="الأسعار شاملة ضريبة القيمة المضافة 14%."></div>
+                    <div class="term-item"><button class="btn-delete-term" onclick="this.parentElement.remove()">×</button><span>•</span><input type="text" value="يُعتبر هذا العرض ملغياً في حالة تغيُّر سعر الصرف بأكثر من 5%."></div>
+                    <div class="term-item"><button class="btn-delete-term" onclick="this.parentElement.remove()">×</button><span>•</span><input type="text" value="ضمان الأجهزة وفق الشروط المعتمدة من الموزع الرسمي."></div>
+                </div>
+                <div class="terms-actions">
+                    <button class="btn-add-term" onclick="addTerm()">+ إضافة بند جديد</button>
+                </div>
             </div>
-            <div class="terms-actions">
-                <button class="btn-add-term" onclick="addTerm()">+ إضافة بند جديد</button>
-            </div>
-        </div>
-
-        <div class="totals-box">
-            <div class="total-row">
-                <span id="subtotal">0.00</span>
-                <span>Sub Total</span>
-            </div>
-            <div class="total-row">
-                <span id="taxValue">0.00</span>
-                <label class="no-print"><input type="checkbox" id="taxStatus" checked onchange="calculate()"> <span>VAT (14%)</span></label>
-            </div>
-            <div class="total-row">
-                <input type="number" id="shippingInput" value="0" oninput="calculate()" class="input-inline">
-                <span>Shipping</span>
-            </div>
-            <div class="total-row">
-                <input type="number" id="installationInput" value="0" oninput="calculate()" class="input-inline">
-                <label class="no-print"><input type="checkbox" id="installationStatus" checked onchange="calculate()"> Installation</label>
-            </div>
-            <div class="total-row">
-                <input type="number" id="discountInput" value="0" oninput="calculate()" class="input-inline">
-                <label class="no-print"><input type="checkbox" id="discountStatus" checked onchange="calculate()"> Discount</label>
-            </div>
-            <div class="total-row grand-total">
-                <span id="grandTotal">EGP 0.00</span>
-                <span>TOTAL</span>
+            <div class="totals-box">
+                <div class="total-row">
+                    <span>Sub Total</span>
+                    <span id="subtotal">0.00</span>
+                </div>
+                <div class="total-row" id="row-discount">
+                    <label class="no-print"><input type="checkbox" id="discountStatus" checked onchange="calculate()"> Discount</label>
+                    <input type="number" id="discountInput" value="0" oninput="calculate()" class="input-inline">
+                </div>
+                <div class="total-row" id="row-tax">
+                    <label class="no-print"><input type="checkbox" id="taxStatus" checked onchange="calculate()"> <span>VAT (14%)</span></label>
+                    <span id="taxValue">0.00</span>
+                </div>
+                <div class="total-row">
+                    <span>Shipping</span>
+                    <input type="number" id="shippingInput" value="0" oninput="calculate()" class="input-inline">
+                </div>
+                <div class="total-row">
+                    <label class="no-print"><input type="checkbox" id="installationStatus" checked onchange="calculate()"> Installation</label>
+                    <input type="number" id="installationInput" value="0" oninput="calculate()" class="input-inline">
+                </div>
+                <div class="total-row grand-total">
+                    <span>TOTAL</span>
+                    <span id="grandTotal">EGP 0.00</span>
+                </div>
             </div>
         </div>
     </div>
@@ -293,8 +296,6 @@
     <div class="bottom-note">
         Thank you for considering OPTECH IT Solutions. We look forward to serving you.<br>
         info@optech-eg.com &nbsp;|&nbsp; +20 1121450646
-    </div>
-
     </div>
     </div>
 
@@ -366,11 +367,17 @@
             subtotal += total;
         });
 
-        const tax          = document.getElementById('taxStatus').checked          ? subtotal * 0.14 : 0;
+        const discChecked  = document.getElementById('discountStatus').checked;
+        const taxChecked   = document.getElementById('taxStatus').checked;
+        const discount     = discChecked ? (parseFloat(document.getElementById('discountInput').value)||0) : 0;
         const installation = document.getElementById('installationStatus').checked ? (parseFloat(document.getElementById('installationInput').value)||0) : 0;
-        const discount     = document.getElementById('discountStatus').checked     ? (parseFloat(document.getElementById('discountInput').value)||0) : 0;
         const shipping     = parseFloat(document.getElementById('shippingInput').value) || 0;
-        const final        = subtotal + tax + shipping + installation - discount;
+        const tax          = taxChecked  ? Math.max(0, subtotal - discount) * 0.14 : 0;
+        const final        = subtotal - discount + tax + shipping + installation;
+        const taxRow = document.getElementById('row-tax');
+        if (taxRow) taxRow.classList.toggle('print-hide', !taxChecked);
+        const discRow = document.getElementById('row-discount');
+        if (discRow) discRow.classList.toggle('print-hide', discount === 0);
 
         document.getElementById('subtotal').textContent  = subtotal.toLocaleString(undefined,{minimumFractionDigits:2});
         document.getElementById('taxValue').textContent  = tax.toLocaleString(undefined,{minimumFractionDigits:2});

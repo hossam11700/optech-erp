@@ -45,6 +45,7 @@ app.use(helmet({
   crossOriginResourcePolicy: false,
   contentSecurityPolicy: {
     directives: {
+      "script-src-attr": ["'unsafe-inline'"],
       defaultSrc:["'self'"],
       scriptSrc:["'self'","'unsafe-inline'","'unsafe-eval'","https://cdn.jsdelivr.net","https://cdnjs.cloudflare.com"],
       styleSrc:["'self'","'unsafe-inline'","https://fonts.googleapis.com"],

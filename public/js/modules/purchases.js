@@ -14,20 +14,25 @@ function renderPurchases(container) {
       (() => {
         const invs = db.purchase_invoices || [];
         const totalItems = invs.reduce((s, p) => s + (p._items||[]).reduce((a, it) => a + (it.qty||0), 0), 0);
-        const totalShipping = invs.reduce((s, p) => s + (p.shippingUSD||0), 0);
+        const totalShippingUSD = invs.reduce((s, p) => s + (p.currency==='EGP'?0:(p.shippingUSD||0)), 0);
+        const totalShippingEGP = invs.reduce((s, p) => s + (p.currency==='EGP'?(p.shippingEGP||p.shippingUSD||0):0), 0);
         const totalCustoms = invs.reduce((s, p) => s + (p.customsEGP||0), 0);
         const totalCost = invs.reduce((s, p) => s + (p.totalCostEGP||0), 0);
+        const shipParts = [];
+        if (totalShippingUSD > 0) shipParts.push('$' + totalShippingUSD.toFixed(2));
+        if (totalShippingEGP > 0) shipParts.push('EGP ' + totalShippingEGP.toFixed(2));
+        const shipDisplay = shipParts.length ? shipParts.join(' + ') : '0.00';
         return `
           <div class="stat-card"><h3>📋 Invoices</h3><p>${invs.length}</p></div>
           <div class="stat-card" style="border-right-color:#1565C0;"><h3>📦 Items</h3><p>${totalItems}</p></div>
-          <div class="stat-card" style="border-right-color:#ffa000;"><h3>🚢 Shipping</h3><p>$${totalShipping.toFixed(2)}</p></div>
+          <div class="stat-card" style="border-right-color:#ffa000;"><h3>🚢 Shipping</h3><p>${shipDisplay}</p></div>
           <div class="stat-card" style="border-right-color:#6a1b9a;"><h3>🏛️ Customs</h3><p>EGP ${totalCustoms.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>
           <div class="stat-card" style="border-right-color:#c62828;"><h3>💵 Company Expenses</h3><p style="color:#1565C0;font-weight:700;">EGP ${totalCost.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>`;
       })()
     }</div>
     <table class="data-table" id="purch-table">
       <thead><tr>
-        <th>#</th><th>Date</th><th>Supplier</th><th>Items</th><th>Shipping (USD)</th><th>Rate</th><th>Customs</th><th>Total Cost (EGP)</th><th>Actions</th>
+        <th>#</th><th>Date</th><th>Supplier</th><th>Items</th><th>Shipping</th><th>Rate</th><th>Customs</th><th>Total (EGP)</th><th>Curr.</th><th>Actions</th>
       </tr></thead>
       <tbody>${(db.purchase_invoices||[]).map(p => `
         <tr>
@@ -35,16 +40,17 @@ function renderPurchases(container) {
           <td>${p.date || '—'}</td>
           <td>${escapeHtml(p.supplier || '—')}</td>
           <td style="text-align:center;">${(p._items||[]).length}</td>
-          <td style="text-align:right;">${(p.shippingUSD||0).toFixed(2)}</td>
-          <td style="text-align:right;">${(p.exchangeRate||0).toFixed(2)}</td>
+          <td style="text-align:right;">${((p.currency||'USD')==='EGP'?(p.shippingEGP||p.shippingUSD||0):(p.shippingUSD||0)).toFixed(2)}</td>
+          <td style="text-align:right;">${(p.currency||'USD')==='EGP'?'—':(p.exchangeRate||0).toFixed(2)}</td>
           <td style="text-align:right;">${(p.customsEGP||0).toFixed(2)}</td>
           <td style="text-align:right;font-weight:700;color:#1565C0;">${(p.totalCostEGP||0).toLocaleString(undefined,{minimumFractionDigits:2})}</td>
+          <td style="text-align:center;"><span style="background:${(p.currency||'USD')==='EGP'?'#ffa000':'#1565C0'}20;color:${(p.currency||'USD')==='EGP'?'#ffa000':'#1565C0'};padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">${p.currency||'USD'}</span></td>
           <td style="display:flex;gap:6px;">
             <button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openPurchaseModal(db.purchase_invoices.find(x=>x.id==='${p.id}'))">View / Edit</button>
             <button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="viewPurchaseCost('${p.id}')">📊 Cost</button>
             <button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="setTimeout(() => deletePurchase('${p.id}'), 0)">Delete</button>
           </td>
-        </tr>`).join('') || '<tr><td colspan="9" style="text-align:center;padding:30px;color:var(--text-muted,#aaa);">No purchase invoices yet. Click "+ New Purchase Invoice" to add one.</td></tr>'}
+        </tr>`).join('') || '<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--text-muted,#aaa);">No purchase invoices yet. Click "+ New Purchase Invoice" to add one.</td></tr>'}
       </tbody>
     </table>`;
 }
@@ -60,6 +66,7 @@ function openPurchaseModal(existing) {
     if (!existing) { purchNum++; _lss('lastPurchNum', purchNum); }
     const rec = existing || {};
     const t = new Date();
+    const pCurr = rec.currency || 'USD';
 
     const items = rec._items || [{ desc: '', qty: 1, priceUSD: 0 }];
 
@@ -78,20 +85,31 @@ function openPurchaseModal(existing) {
           <label style="font-size:12px;font-weight:600;color:#1565C0;">Supplier
             <input id="p-supplier" type="text" value="${escapeHtml(rec.supplier || '')}" placeholder="Supplier name" style="width:200px;border:1px solid #90caf9;padding:6px;border-radius:4px;font-size:13px;display:block;">
           </label>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <span style="font-size:12px;font-weight:600;color:#1565C0;">Currency</span>
+            <input type="hidden" id="p-currency" value="${pCurr}">
+            <div style="display:flex;gap:2px;">
+              <button class="p-curr-btn" data-curr="USD" onclick="setPCurrency('USD')" style="padding:5px 16px;border:2px solid #90caf9;border-radius:6px;cursor:pointer;font-size:13px;font-weight:700;background:${pCurr==='USD'?'#1565C0':'var(--card-bg,white)'};color:${pCurr==='USD'?'white':'#1565C0'};">USD</button>
+              <button class="p-curr-btn" data-curr="EGP" onclick="setPCurrency('EGP')" style="padding:5px 16px;border:2px solid #90caf9;border-radius:6px;cursor:pointer;font-size:13px;font-weight:700;background:${pCurr==='EGP'?'#1565C0':'var(--card-bg,white)'};color:${pCurr==='EGP'?'white':'#1565C0'};">EGP</button>
+            </div>
+          </div>
         </div>
 
-        <div style="display:flex;gap:14px;margin-bottom:16px;flex-wrap:wrap;background:var(--card-bg,#e3f2fd);padding:14px;border-radius:8px;border:1px solid var(--border-color,#bbdefb);">
-          <label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
+        <div id="p-rate-section" style="display:${pCurr==='EGP'?'none':''};flex-wrap:wrap;gap:14px;margin-bottom:16px;background:var(--card-bg,#e3f2fd);padding:14px;border-radius:8px;border:1px solid var(--border-color,#bbdefb);">
+          <label style="display:inline-flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
             Exchange Rate (USD → EGP)
             <input type="number" id="p-rate" value="${rec.exchangeRate || '50'}" step="0.01" min="0.01" oninput="pCalc()" style="width:130px;padding:6px;border:1px solid #90caf9;border-radius:4px;font-size:13px;font-weight:700;">
           </label>
+        </div>
+
+        <div style="display:flex;gap:14px;margin-bottom:16px;flex-wrap:wrap;background:var(--card-bg,#e3f2fd);padding:14px;border-radius:8px;border:1px solid var(--border-color,#bbdefb);">
           <label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
             Customs (EGP)
             <input type="number" id="p-customs" value="${rec.customsEGP || '0'}" step="1" min="0" oninput="pCalc()" style="width:130px;padding:6px;border:1px solid #90caf9;border-radius:4px;font-size:13px;font-weight:700;">
           </label>
           <label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
-            Shipping Cost (USD)
-            <input type="number" id="p-shipping" value="${rec.shippingUSD || '0'}" step="1" min="0" oninput="pCalc()" style="width:130px;padding:6px;border:1px solid #90caf9;border-radius:4px;font-size:13px;font-weight:700;">
+            <span id="p-ship-label">Shipping Cost (${pCurr})</span>
+            <input type="number" id="p-shipping" value="${pCurr==='EGP'?(rec.shippingEGP||'0'):(rec.shippingUSD||'0')}" step="1" min="0" oninput="pCalc()" style="width:130px;padding:6px;border:1px solid #90caf9;border-radius:4px;font-size:13px;font-weight:700;">
           </label>
           <label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
             Notes
@@ -109,8 +127,8 @@ function openPurchaseModal(existing) {
           <thead><tr style="background:#1565C0;color:white;">
             <th style="${TH()}width:48%;">Product Description</th>
             <th style="${TH()}width:12%;">Qty</th>
-            <th style="${TH()}width:20%;">Unit Cost (USD)</th>
-            <th style="${TH()}width:20%;">Total (USD)</th>
+            <th style="${TH()}width:20%;"><span id="p-unit-header">Unit Cost${pCurr==='EGP'?'':' (USD)'}</span></th>
+            <th style="${TH()}width:20%;">Total</th>
           </tr></thead>
           <tbody>${items.map(it => pRowHTML(it.desc, it.qty, it.priceUSD)).join('')}</tbody>
         </table>
@@ -122,6 +140,23 @@ function openPurchaseModal(existing) {
         </div>
       </div>
     </div>`);
+    window.setPCurrency = function(curr) {
+        document.getElementById('p-currency').value = curr;
+        const isEGP = curr === 'EGP';
+        const rateSection = document.getElementById('p-rate-section');
+        if (rateSection) rateSection.style.display = isEGP ? 'none' : 'flex';
+        const shipLabel = document.getElementById('p-ship-label');
+        if (shipLabel) shipLabel.textContent = 'Shipping Cost (' + curr + ')';
+        const unitHeader = document.getElementById('p-unit-header');
+        if (unitHeader) unitHeader.textContent = 'Unit Cost' + (isEGP ? '' : ' (USD)');
+        document.querySelectorAll('.p-curr-btn').forEach(function(b) {
+            var active = b.dataset.curr === curr;
+            b.style.background = active ? '#1565C0' : 'var(--card-bg,white)';
+            b.style.color = active ? 'white' : '#1565C0';
+            b.style.borderColor = active ? '#1565C0' : '#90caf9';
+        });
+        pCalc();
+    };
     pCalc();
 }
 
@@ -162,11 +197,12 @@ function pCalc() {
         if (desc) items.push({ desc, qty, priceUSD });
     });
 
-    const rate = parseFloat(document.getElementById('p-rate')?.value) || 1;
+    const pCurrency = document.getElementById('p-currency')?.value || 'USD';
+    const rate = pCurrency === 'EGP' ? 1 : (parseFloat(document.getElementById('p-rate')?.value) || 1);
     const customsEGP = parseFloat(document.getElementById('p-customs')?.value) || 0;
     const shippingTotal = parseFloat(document.getElementById('p-shipping')?.value) || 0;
 
-    // Calculate using shared helper
+    // Calculate using shared helper (rate=1 for EGP — math works identically)
     let grandTotalEGP = 0;
     const resultsDiv = document.getElementById('p-cost-results');
     if (items.length === 0) {
@@ -177,14 +213,17 @@ function pCalc() {
     const { rows, grandTotals } = calcLandedCost(items, rate, customsEGP, shippingTotal);
     grandTotalEGP = grandTotals.totalEGP;
 
+    const isEGP = pCurrency === 'EGP';
+    const C = c => isEGP ? 'EGP' : c; // label helper
+
     let html = `<table style="width:100%;border-collapse:collapse;font-size:12px;">
       <thead><tr style="background:#1565C0;color:white;">
         <th style="padding:6px;text-align:left;">Product</th>
         <th style="padding:6px;text-align:center;">Qty</th>
-        <th style="padding:6px;text-align:right;">Cost (USD)</th>
-        <th style="padding:6px;text-align:right;">Total (USD)</th>
-        <th style="padding:6px;text-align:right;">Shipping (USD)</th>
-        <th style="padding:6px;text-align:right;">Subtotal (USD)</th>
+        <th style="padding:6px;text-align:right;">Cost (${C('USD')})</th>
+        <th style="padding:6px;text-align:right;">Total (${C('USD')})</th>
+        <th style="padding:6px;text-align:right;">Shipping (${C('USD')})</th>
+        <th style="padding:6px;text-align:right;">Subtotal (${C('USD')})</th>
         <th style="padding:6px;text-align:right;">Customs (EGP)</th>
         <th style="padding:6px;text-align:right;">Total (EGP)</th>
         <th style="padding:6px;text-align:right;color:#ffd54f;">Cost/Unit (EGP)</th>
@@ -229,20 +268,23 @@ function pCollect() {
             priceUSD: parseFloat(r.querySelector('.p-price')?.value) || 0
         });
     });
-    const rate = parseFloat(document.getElementById('p-rate')?.value) || 1;
+    const pCurrency = document.getElementById('p-currency')?.value || 'USD';
+    const rate = pCurrency === 'EGP' ? 1 : (parseFloat(document.getElementById('p-rate')?.value) || 1);
     const customsEGP = parseFloat(document.getElementById('p-customs')?.value) || 0;
-    const shippingUSD = parseFloat(document.getElementById('p-shipping')?.value) || 0;
+    const shippingVal = parseFloat(document.getElementById('p-shipping')?.value) || 0;
     const validItems = items.filter(it => it.desc && it.qty > 0);
-    const { grandTotals } = validItems.length ? calcLandedCost(validItems, rate, customsEGP, shippingUSD) : { grandTotals: { totalEGP: 0 } };
+    const { grandTotals } = validItems.length ? calcLandedCost(validItems, rate, customsEGP, shippingVal) : { grandTotals: { totalEGP: 0 } };
 
     return {
         id: document.getElementById('p-no')?.value || 'PURCH-' + String(purchNum).padStart(4, '0'),
         date: document.getElementById('p-date')?.value || '',
         supplier: document.getElementById('p-supplier')?.value || '',
         notes: document.getElementById('p-notes')?.value || '',
+        currency: pCurrency,
         exchangeRate: rate,
         customsEGP: customsEGP,
-        shippingUSD: shippingUSD,
+        shippingUSD: pCurrency === 'EGP' ? 0 : shippingVal,
+        shippingEGP: pCurrency === 'EGP' ? shippingVal : 0,
         _items: validItems,
         totalCostEGP: grandTotals.totalEGP
     };
@@ -256,7 +298,9 @@ async function pSave(btn) {
     if (i >= 0) db.purchase_invoices[i] = rec;
     else db.purchase_invoices.push(rec);
     await saveDB('purchase_invoices');
-    const _cr = calcLandedCost(rec._items, rec.exchangeRate, rec.customsEGP, rec.shippingUSD).rows;
+    const _rate = rec.currency === 'EGP' ? 1 : (rec.exchangeRate || 1);
+    const _ship = rec.currency === 'EGP' ? (rec.shippingEGP || 0) : (rec.shippingUSD || 0);
+    const _cr = calcLandedCost(rec._items, _rate, rec.customsEGP, _ship).rows;
     let _cu = 0;
     _cr.forEach(r => {
         const inv = db.inventory?.find(x => x.name?.toLowerCase() === r.desc.toLowerCase());
@@ -285,11 +329,16 @@ function viewPurchaseCost(id) {
     if (!rec) { toast('Purchase invoice not found'); return; }
     if (!rec._items || rec._items.length === 0) { toast('No items in this invoice'); return; }
 
+    const pCurr = rec.currency || 'USD';
+    const isEGP = pCurr === 'EGP';
+    const _rate = isEGP ? 1 : (rec.exchangeRate || 1);
+    const _ship = isEGP ? (rec.shippingEGP || 0) : (rec.shippingUSD || 0);
+
     const { rows, grandTotals } = calcLandedCost(
         rec._items.map(it => ({ desc: it.desc, qty: it.qty, priceUSD: it.priceUSD })),
-        rec.exchangeRate || 1,
+        _rate,
         rec.customsEGP || 0,
-        rec.shippingUSD || 0
+        _ship
     );
 
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
@@ -299,19 +348,20 @@ function viewPurchaseCost(id) {
         <div style="color:var(--text-muted,#666);font-size:13px;margin-bottom:16px;">
           ${rec.supplier ? 'Supplier: ' + escapeHtml(rec.supplier) + ' &middot; ' : ''}
           ${rec.date ? 'Date: ' + escapeHtml(rec.date) + ' &middot; ' : ''}
-          Rate: ${(rec.exchangeRate||1).toFixed(2)} EGP/USD &middot;
+          Currency: ${pCurr} &middot;
+          ${isEGP ? '' : 'Rate: ' + (_rate).toFixed(2) + ' EGP/USD &middot;'}
           Customs: ${(rec.customsEGP||0).toFixed(2)} EGP &middot;
-          Shipping: $${(rec.shippingUSD||0).toFixed(2)}
+          Shipping: ${isEGP ? 'EGP ' + _ship.toFixed(2) : '$' + _ship.toFixed(2)}
         </div>
 
         <table style="width:100%;border-collapse:collapse;font-size:12px;">
           <thead><tr style="background:#1565C0;color:white;">
             <th style="padding:6px;text-align:left;">Product</th>
             <th style="padding:6px;text-align:center;">Qty</th>
-            <th style="padding:6px;text-align:right;">Unit Cost (USD)</th>
-            <th style="padding:6px;text-align:right;">Total (USD)</th>
-            <th style="padding:6px;text-align:right;">Shipping (USD)</th>
-            <th style="padding:6px;text-align:right;">Subtotal (USD)</th>
+            <th style="padding:6px;text-align:right;">Unit Cost (${isEGP?'EGP':'USD'})</th>
+            <th style="padding:6px;text-align:right;">Total (${isEGP?'EGP':'USD'})</th>
+            <th style="padding:6px;text-align:right;">Shipping (${isEGP?'EGP':'USD'})</th>
+            <th style="padding:6px;text-align:right;">Subtotal (${isEGP?'EGP':'USD'})</th>
             <th style="padding:6px;text-align:right;">Customs (EGP)</th>
             <th style="padding:6px;text-align:right;">Total (EGP)</th>
             <th style="padding:6px;text-align:right;color:#ffd54f;">Cost/Unit (EGP)</th>
