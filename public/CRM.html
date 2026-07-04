@@ -7,6 +7,7 @@
 <!-- 512x512 SVG favicon -->
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='80' fill='%231A4325'/%3E%3Ccircle cx='256' cy='200' r='90' fill='none' stroke='%234CAF50' stroke-width='36'/%3E%3Ccircle cx='256' cy='200' r='28' fill='%234CAF50'/%3E%3Cpath d='M120 390 c0-75 60-130 136-130h0c76 0 136 55 136 130' fill='none' stroke='%234CAF50' stroke-width='36' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="apple-touch-icon" sizes="512x512" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='80' fill='%231A4325'/%3E%3Ccircle cx='256' cy='200' r='90' fill='none' stroke='%234CAF50' stroke-width='36'/%3E%3Ccircle cx='256' cy='200' r='28' fill='%234CAF50'/%3E%3Cpath d='M120 390 c0-75 60-130 136-130h0c76 0 136 55 136 130' fill='none' stroke='%234CAF50' stroke-width='36' stroke-linecap='round'/%3E%3C/svg%3E">
+<script src="../js/i18n.js"></script>
 <script src="js/db-client.js"></script>
 <style>
 :root {
@@ -217,22 +218,22 @@ async function initCRM() {
 // STAGES CONFIG
 // ════════════════════════════════
 const STAGES = [
-  { id:'new',         label:'New Lead',      emoji:'🔵', color:'#1565C0' },
-  { id:'contact',     label:'Contacted',     emoji:'📞', color:'#e65100' },
-  { id:'proposal',    label:'Proposal Sent', emoji:'📄', color:'#6a1b9a' },
-  { id:'negotiation', label:'Negotiation',   emoji:'🤝', color:'#2E7D32' },
-  { id:'won',         label:'Won',           emoji:'✅', color:'#1A4325' },
-  { id:'lost',        label:'Lost',          emoji:'❌', color:'#c62828' }
+  { id:'new',         label:__('New Lead'),      emoji:'🔵', color:'#1565C0' },
+  { id:'contact',     label:__('Contacted'),     emoji:'📞', color:'#e65100' },
+  { id:'proposal',    label:__('Proposal Sent'), emoji:'📄', color:'#6a1b9a' },
+  { id:'negotiation', label:__('Negotiation'),   emoji:'🤝', color:'#2E7D32' },
+  { id:'won',         label:__('Won'),           emoji:'✅', color:'#1A4325' },
+  { id:'lost',        label:__('Lost'),          emoji:'❌', color:'#c62828' }
 ];
 
 const ACT_TYPES = {
-  call:         { label:'Phone Call',       emoji:'📞', bg:'#e3f2fd' },
-  email:        { label:'Email',            emoji:'📧', bg:'#fff8e1' },
-  meet:         { label:'Meeting',          emoji:'🤝', bg:'#e8f5e9' },
-  maintenance:  { label:'Maintenance',      emoji:'🔧', bg:'#fce4ec' },
-  installation: { label:'Installation',     emoji:'⚙️',  bg:'#e0f7fa' },
-  supply:       { label:'Supply / Delivery',emoji:'📦', bg:'#f9fbe7' },
-  note:         { label:'Note',             emoji:'📝', bg:'#f3e5f5' }
+  call:         { label:__('Phone Call'),       emoji:'📞', bg:'#e3f2fd' },
+  email:        { label:__('Email'),            emoji:'📧', bg:'#fff8e1' },
+  meet:         { label:__('Meeting'),          emoji:'🤝', bg:'#e8f5e9' },
+  maintenance:  { label:__('Maintenance'),      emoji:'🔧', bg:'#fce4ec' },
+  installation: { label:__('Installation'),     emoji:'⚙️',  bg:'#e0f7fa' },
+  supply:       { label:__('Supply / Delivery'),emoji:'📦', bg:'#f9fbe7' },
+  note:         { label:__('Note'),             emoji:'📝', bg:'#f3e5f5' }
 };
 
 // ════════════════════════════════
@@ -247,19 +248,19 @@ function switchTab(tab) {
     if (el) el.classList.toggle('active', t === tab);
   });
   const titles = {
-    pipeline:   ['🎯 CRM — Sales Pipeline',   'Drag deals between stages'],
-    leads:      ['👤 Leads & Deals',           'Full list of all leads and deals'],
-    activities: ['📋 Activity Log',            'Calls, meetings, maintenance, installations'],
-    analytics:  ['📊 CRM Analytics',           'Performance metrics and conversion stats']
+    pipeline:   ['🎯 ' + __('CRM — Sales Pipeline'),   __('Drag deals between stages')],
+    leads:      ['👤 ' + __('Leads & Deals'),           __('Full list of all leads and deals')],
+    activities: ['📋 ' + __('Activity Log'),            __('Calls, meetings, maintenance, installations')],
+    analytics:  ['📊 ' + __('CRM Analytics'),           __('Performance metrics and conversion stats')]
   };
   const [title, sub] = titles[tab] || ['CRM',''];
   document.getElementById('page-title').textContent = title;
   document.getElementById('page-sub').textContent   = sub;
 
   const actionsMap = {
-    pipeline:   `<button class="btn btn-outline" onclick="openActivityModal()">📋 Log Activity</button><button class="btn btn-primary" onclick="openDealModal()">＋ Add Lead / Deal</button>`,
-    leads:      `<button class="btn btn-outline" onclick="exportCSV('leads')">⬇ Export CSV</button><button class="btn btn-primary" onclick="openDealModal()">＋ Add Lead</button>`,
-    activities: `<button class="btn btn-outline" onclick="exportCSV('activities')">⬇ Export CSV</button><button class="btn btn-primary" onclick="openActivityModal()">＋ Log Activity</button>`,
+    pipeline:   `<button class="btn btn-outline" onclick="openActivityModal()">📋 ${__('Log Activity')}</button><button class="btn btn-primary" onclick="openDealModal()">＋ ${__('Add Lead / Deal')}</button>`,
+    leads:      `<button class="btn btn-outline" onclick="exportCSV('leads')">⬇ ${__('Export CSV')}</button><button class="btn btn-primary" onclick="openDealModal()">＋ ${__('Add Lead')}</button>`,
+    activities: `<button class="btn btn-outline" onclick="exportCSV('activities')">⬇ ${__('Export CSV')}</button><button class="btn btn-primary" onclick="openActivityModal()">＋ ${__('Log Activity')}</button>`,
     analytics:  ''
   };
   document.getElementById('topbar-actions').innerHTML = actionsMap[tab] || '';
@@ -283,13 +284,13 @@ function renderStats() {
   const pendAct = activities.filter(a => !a.done).length;
 
   document.getElementById('crm-stats').innerHTML = `
-    <div class="scard">   <h4>Total Leads</h4>    <p>${leads.length}</p></div>
-    <div class="scard b"> <h4>Open Deals</h4>     <p>${open.length}</p></div>
-    <div class="scard">   <h4>Pipeline Value</h4> <p>EGP ${(total/1000).toFixed(0)}K</p></div>
-    <div class="scard a"> <h4>Won Deals</h4>      <p>${won.length}</p></div>
-    <div class="scard">   <h4>Won Value</h4>      <p>EGP ${(wonV/1000).toFixed(0)}K</p></div>
-    <div class="scard r"> <h4>Conversion</h4>     <p>${cr}%</p></div>
-    <div class="scard p"> <h4>Pending Actions</h4><p>${pendAct}</p></div>`;
+    <div class="scard">   <h4>${__('Total Leads')}</h4>    <p>${leads.length}</p></div>
+    <div class="scard b"> <h4>${__('Open Deals')}</h4>     <p>${open.length}</p></div>
+    <div class="scard">   <h4>${__('Pipeline Value')}</h4> <p>EGP ${(total/1000).toFixed(0)}K</p></div>
+    <div class="scard a"> <h4>${__('Won Deals')}</h4>      <p>${won.length}</p></div>
+    <div class="scard">   <h4>${__('Won Value')}</h4>      <p>EGP ${(wonV/1000).toFixed(0)}K</p></div>
+    <div class="scard r"> <h4>${__('Conversion')}</h4>     <p>${cr}%</p></div>
+    <div class="scard p"> <h4>${__('Pending Actions')}</h4><p>${pendAct}</p></div>`;
   updateBadges();
 }
 
@@ -325,7 +326,7 @@ function renderPipeline() {
                 ondrop="dropDeal(event,'${s.id}')">
               ${cards.map(c => dealCardHTML(c)).join('')}
             </div>
-            <button class="stage-add" onclick="openDealModalStage('${s.id}')">＋ Add deal</button>
+            <button class="stage-add" onclick="openDealModalStage('${s.id}')">＋ ${__('Add deal')}</button>
           </div>`;
         }).join('')}
       </div>
@@ -344,7 +345,7 @@ function dealCardHTML(c) {
       <div class="deal-name">${c.name}</div>
       <div class="deal-company">${c.company||''} ${c.source?'· '+c.source:''}</div>
       <div class="deal-value">EGP ${parseFloat(c.value||0).toLocaleString()}</div>
-      ${daysIn!==null?`<div style="font-size:9px;color:var(--muted);margin-top:4px;">${daysIn}d in stage</div>`:''}
+      ${daysIn!==null?`<div style="font-size:9px;color:var(--muted);margin-top:4px;">${daysIn}${__('d in stage')}</div>`:''}
       <div class="deal-date">${c.closeDate||''}</div>
     </div>`;
 }
@@ -364,23 +365,23 @@ function dropDeal(e, stage) {
 // ════════════════════════════════
 function renderLeadsTable() {
   const pillMap = {new:'pill-new',contact:'pill-contact',proposal:'pill-proposal',negotiation:'pill-nego',won:'pill-won',lost:'pill-lost'};
-  const prioHTML = {high:'<span style="color:#c62828;font-weight:700;">▲ High</span>',medium:'<span style="color:#e65100;">● Medium</span>',low:'<span style="color:#2E7D32;">▼ Low</span>'};
+  const prioHTML = {high:'<span style="color:#c62828;font-weight:700;">▲ ' + __('High') + '</span>',medium:'<span style="color:#e65100;">● ' + __('Medium') + '</span>',low:'<span style="color:#2E7D32;">▼ ' + __('Low') + '</span>'};
   document.getElementById('panel-leads').innerHTML = `
     <div class="section-card">
       <div class="sc-header">
-        <h3>All Leads & Deals (${leads.length})</h3>
+        <h3>${__('All Leads & Deals')} (${leads.length})</h3>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input type="text" placeholder="Search name or company…" oninput="filterLeads(this.value)"
+          <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input type="text" placeholder="${__('Search name or company...')}" oninput="filterLeads(this.value)"
             style="border:1.5px solid var(--border);padding:8px 12px 8px 34px;border-radius:7px;font-size:13px;outline:none;width:220px;box-sizing:border-box;"></div>
-          <button class="btn btn-outline btn-sm" onclick="exportCSV('leads')">⬇ Export CSV</button>
-          <button class="btn btn-primary btn-sm" onclick="openDealModal()">＋ Add Lead</button>
+          <button class="btn btn-outline btn-sm" onclick="exportCSV('leads')">⬇ ${__('Export CSV')}</button>
+          <button class="btn btn-primary btn-sm" onclick="openDealModal()">＋ ${__('Add Lead')}</button>
         </div>
       </div>
       <div style="overflow-x:auto">
         <table class="ct" id="leads-tbl">
           <thead><tr>
-            <th>#</th><th>Contact</th><th>Company</th><th>Phone</th>
-            <th>Value</th><th>Stage</th><th>Priority</th><th>Source</th><th>Close Date</th><th>Actions</th>
+            <th>${__('#')}</th><th>${__('Contact')}</th><th>${__('Company')}</th><th>${__('Phone')}</th>
+            <th>${__('Value')}</th><th>${__('Stage')}</th><th>${__('Priority')}</th><th>${__('Source')}</th><th>${__('Close Date')}</th><th>${__('Actions')}</th>
           </tr></thead>
           <tbody>${leadsRows(leads)}</tbody>
         </table>
@@ -389,9 +390,9 @@ function renderLeadsTable() {
 }
 
 function leadsRows(arr) {
-  if (!arr.length) return `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--muted);">No leads yet — click "＋ Add Lead" to start.</td></tr>`;
+  if (!arr.length) return `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--muted);">${__('No leads yet — click "＋ Add Lead" to start.')}</td></tr>`;
   const pillMap = {new:'pill-new',contact:'pill-contact',proposal:'pill-proposal',negotiation:'pill-nego',won:'pill-won',lost:'pill-lost'};
-  const prioHTML = {high:'<b style="color:#c62828">▲ High</b>',medium:'<span style="color:#e65100">● Med</span>',low:'<span style="color:#2E7D32">▼ Low</span>'};
+  const prioHTML = {high:'<b style="color:#c62828">▲ ' + __('High') + '</b>',medium:'<span style="color:#e65100">● ' + __('Medium') + '</span>',low:'<span style="color:#2E7D32">▼ ' + __('Low') + '</span>'};
   return arr.map((c,i) => `
     <tr>
       <td style="color:var(--muted)">${i+1}</td>
@@ -404,8 +405,8 @@ function leadsRows(arr) {
       <td>${c.source||'—'}</td>
       <td>${c.closeDate||'—'}</td>
       <td style="white-space:nowrap">
-        <button class="btn btn-outline btn-xs" onclick="openEditModal('${c.id}')">Edit</button>
-        <button class="btn btn-danger btn-xs" style="margin-left:4px" onclick="confirmDeleteDeal('${c.id}')">Del</button>
+        <button class="btn btn-outline btn-xs" onclick="openEditModal('${c.id}')">${__('Edit')}</button>
+        <button class="btn btn-danger btn-xs" style="margin-left:4px" onclick="confirmDeleteDeal('${c.id}')">${__('Del')}</button>
       </td>
     </tr>`).join('');
 }
@@ -427,22 +428,22 @@ function renderActivities() {
       <!-- Pending -->
       <div class="section-card">
         <div class="sc-header">
-          <h3><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Pending (${pending.length})</h3>
-          <button class="btn btn-primary btn-sm" onclick="openActivityModal()">＋ Log</button>
+          <h3><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> ${__('Pending')} (${pending.length})</h3>
+          <button class="btn btn-primary btn-sm" onclick="openActivityModal()">＋ ${__('Log')}</button>
         </div>
         <div class="act-list" id="act-pending">
-          ${pending.length ? pending.slice().reverse().map(a => actItemHTML(a)).join('') : `<div class="empty-state"><div class="empty-icon">✅</div><p>All caught up!</p></div>`}
+          ${pending.length ? pending.slice().reverse().map(a => actItemHTML(a)).join('') : `<div class="empty-state"><div class="empty-icon">✅</div><p>${__('All caught up!')}</p></div>`}
         </div>
       </div>
 
       <!-- Completed -->
       <div class="section-card">
         <div class="sc-header">
-          <h3>✅ Completed (${completed.length})</h3>
+          <h3>✅ ${__('Completed')} (${completed.length})</h3>
           <button class="btn btn-outline btn-sm" onclick="exportCSV('activities')">⬇ CSV</button>
         </div>
         <div class="act-list" id="act-done">
-          ${completed.length ? completed.slice().reverse().slice(0,20).map(a => actItemHTML(a)).join('') : `<div class="empty-state"><div class="empty-icon">📋</div><p>No completed activities yet</p></div>`}
+          ${completed.length ? completed.slice().reverse().slice(0,20).map(a => actItemHTML(a)).join('') : `<div class="empty-state"><div class="empty-icon">📋</div><p>${__('No completed activities yet')}</p></div>`}
         </div>
       </div>
 
@@ -466,7 +467,7 @@ function actItemHTML(a) {
       </div>
       <div class="act-actions">
         ${!done
-          ? `<button class="btn btn-success btn-xs" onclick="markActDone('${a.id}')">✓ Done</button>`
+          ? `<button class="btn btn-success btn-xs" onclick="markActDone('${a.id}')">✓ ${__('Done')}</button>`
           : `<button class="btn btn-outline btn-xs" onclick="markActDone('${a.id}')">↩</button>`}
         <button class="btn btn-outline btn-xs" onclick="openEditActivityModal('${a.id}')">✏</button>
         <button class="btn btn-danger btn-xs" onclick="deleteActivity('${a.id}')">×</button>
@@ -483,7 +484,7 @@ function markActDone(id) {
 }
 
 function deleteActivity(id) {
-  if (!confirm('Delete this activity?')) return;
+  if (!confirm(__('Delete this activity?'))) return;
   activities = activities.filter(a => a.id !== id);
   saveActivities();
   renderActivities(); renderStats();
@@ -515,15 +516,15 @@ function renderAnalytics() {
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:16px">
       <div class="section-card" style="padding:20px">
-        <h3 style="margin-bottom:14px;font-size:14px">Pipeline by Stage</h3>
+        <h3 style="margin-bottom:14px;font-size:14px">${__('Pipeline by Stage')}</h3>
         <canvas id="stageChart" height="220"></canvas>
       </div>
       <div class="section-card" style="padding:20px">
-        <h3 style="margin-bottom:14px;font-size:14px">Leads by Source</h3>
+        <h3 style="margin-bottom:14px;font-size:14px">${__('Leads by Source')}</h3>
         <canvas id="sourceChart" height="220"></canvas>
       </div>
       <div class="section-card" style="padding:20px">
-        <h3 style="margin-bottom:14px;font-size:14px">Activity Types</h3>
+        <h3 style="margin-bottom:14px;font-size:14px">${__('Activity Types')}</h3>
         <canvas id="actChart" height="220"></canvas>
       </div>
     </div>`;
@@ -587,38 +588,38 @@ function _renderDealModal(existing, preStage) {
   const stageOpts = STAGES.map(s => `<option value="${s.id}" ${(r.stage||preStage||'new')===s.id?'selected':''}>${s.emoji} ${s.label}</option>`).join('');
   openOverlay(`
     <div class="cm-header">
-      <h3>${existing ? '✏️ Edit Deal' : '＋ New Lead / Deal'}</h3>
+      <h3>${existing ? '✏️ ' + __('Edit Deal') : '＋ ' + __('New Lead / Deal')}</h3>
       <button class="cm-close" onclick="closeOverlay()">×</button>
     </div>
     <div class="cm-body">
       <input type="hidden" id="dm-id" value="${r.id||''}">
       <div class="form-row">
-        <div class="fg" style="grid-column:1/-1"><label>Contact Name *</label><input id="dm-name" type="text" value="${r.name||''}" placeholder="Ahmed Mohamed"></div>
-        <div class="fg"><label>Company</label><input id="dm-company" type="text" value="${r.company||''}"></div>
-        <div class="fg"><label>Phone</label><input id="dm-phone" type="text" value="${r.phone||''}"></div>
-        <div class="fg"><label>Email</label><input id="dm-email" type="email" value="${r.email||''}"></div>
-        <div class="fg"><label>Deal Value (EGP)</label><input id="dm-value" type="number" value="${r.value||''}"></div>
-        <div class="fg"><label>Stage</label><select id="dm-stage">${stageOpts}</select></div>
-        <div class="fg"><label>Priority</label>
+        <div class="fg" style="grid-column:1/-1"><label>${__('Contact Name *')}</label><input id="dm-name" type="text" value="${r.name||''}" placeholder="Ahmed Mohamed"></div>
+        <div class="fg"><label>${__('Company')}</label><input id="dm-company" type="text" value="${r.company||''}"></div>
+        <div class="fg"><label>${__('Phone')}</label><input id="dm-phone" type="text" value="${r.phone||''}"></div>
+        <div class="fg"><label>${__('Email')}</label><input id="dm-email" type="email" value="${r.email||''}"></div>
+        <div class="fg"><label>${__('Deal Value (EGP)')}</label><input id="dm-value" type="number" value="${r.value||''}"></div>
+        <div class="fg"><label>${__('Stage')}</label><select id="dm-stage">${stageOpts}</select></div>
+        <div class="fg"><label>${__('Priority')}</label>
           <select id="dm-priority">
-            <option value="high"   ${r.priority==='high'  ?'selected':''}>▲ High</option>
-            <option value="medium" ${r.priority==='medium'?'selected':''}>● Medium</option>
-            <option value="low"    ${r.priority==='low'   ?'selected':''}>▼ Low</option>
+            <option value="high"   ${r.priority==='high'  ?'selected':''}>▲ ${__('High')}</option>
+            <option value="medium" ${r.priority==='medium'?'selected':''}>● ${__('Medium')}</option>
+            <option value="low"    ${r.priority==='low'   ?'selected':''}>▼ ${__('Low')}</option>
           </select>
         </div>
-        <div class="fg"><label>Source</label>
+        <div class="fg"><label>${__('Source')}</label>
           <select id="dm-source">
-            ${['Referral','Website','Social Media','Cold Call','Exhibition','Other'].map(s=>`<option value="${s.toLowerCase().replace(' ','_')}" ${r.source===s.toLowerCase().replace(' ','_')?'selected':''}>${s}</option>`).join('')}
+            ${['Referral','Website','Social Media','Cold Call','Exhibition','Other'].map(s=>`<option value="${s.toLowerCase().replace(' ','_')}" ${r.source===s.toLowerCase().replace(' ','_')?'selected':''}>${__(s)}</option>`).join('')}
           </select>
         </div>
-        <div class="fg"><label>Expected Close Date</label><input id="dm-close" type="date" value="${r.closeDate||''}"></div>
-        <div class="fg" style="grid-column:1/-1"><label>Notes</label><textarea id="dm-notes">${r.notes||''}</textarea></div>
+        <div class="fg"><label>${__('Expected Close Date')}</label><input id="dm-close" type="date" value="${r.closeDate||''}"></div>
+        <div class="fg" style="grid-column:1/-1"><label>${__('Notes')}</label><textarea id="dm-notes">${r.notes||''}</textarea></div>
       </div>
     </div>
     <div class="cm-footer">
-      ${existing?`<button class="btn btn-danger btn-sm" onclick="confirmDeleteDeal('${r.id}');closeOverlay()">Delete</button>`:''}
-      <button class="btn btn-outline" onclick="closeOverlay()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveDealForm(${existing?'true':'false'})">${existing?'Update':'Save Lead'}</button>
+      ${existing?`<button class="btn btn-danger btn-sm" onclick="confirmDeleteDeal('${r.id}');closeOverlay()">${__('Delete')}</button>`:''}
+      <button class="btn btn-outline" onclick="closeOverlay()">${__('Cancel')}</button>
+      <button class="btn btn-primary" onclick="saveDealForm(${existing?'true':'false'})">${existing?__('Update'):__('Save Lead')}</button>
     </div>`);
 }
 
@@ -629,7 +630,7 @@ function openEditModal(id) {
 
 function saveDealForm(isEdit) {
   const name = document.getElementById('dm-name').value.trim();
-  if (!name) { alert('Contact name is required'); return; }
+  if (!name) { alert(__('Contact name is required')); return; }
   const id = document.getElementById('dm-id').value;
   const rec = {
     id:        id || Date.now().toString(),
@@ -657,7 +658,7 @@ function saveDealForm(isEdit) {
 }
 
 function confirmDeleteDeal(id) {
-  if (!confirm('Delete this lead/deal?')) return;
+  if (!confirm(__('Delete this lead/deal?'))) return;
   leads = leads.filter(l => l.id !== id);
   saveLeads(); closeOverlay();
   renderStats(); renderPipeline();
@@ -672,28 +673,28 @@ function openActivityModal(existing) {
   const today = new Date().toISOString().slice(0,10);
   const typeOpts = Object.entries(ACT_TYPES).map(([k,v]) =>
     `<option value="${k}" ${(a.type||'call')===k?'selected':''}>${v.emoji} ${v.label}</option>`).join('');
-  const leadOpts = '<option value="">— General / No Lead —</option>' +
+  const leadOpts = '<option value="">— ' + __('General / No Lead') + ' —</option>' +
     leads.map(l => `<option value="${l.id}" ${a.leadId===l.id?'selected':''}>${l.name}${l.company?' ('+l.company+')':''}</option>`).join('');
 
   openOverlay(`
     <div class="cm-header">
-      <h3>${existing ? '✏️ Edit Activity' : '📋 Log Activity'}</h3>
+      <h3>${existing ? '✏️ ' + __('Edit Activity') : '📋 ' + __('Log Activity')}</h3>
       <button class="cm-close" onclick="closeOverlay()">×</button>
     </div>
     <div class="cm-body">
       <input type="hidden" id="am-id" value="${a.id||''}">
       <div class="form-row">
-        <div class="fg"><label>Activity Type</label><select id="am-type">${typeOpts}</select></div>
-        <div class="fg"><label>Related Lead</label><select id="am-lead">${leadOpts}</select></div>
-        <div class="fg" style="grid-column:1/-1"><label>Description *</label><textarea id="am-desc" placeholder="What happened or needs to be done?">${a.desc||''}</textarea></div>
-        <div class="fg"><label>Date</label><input id="am-date" type="date" value="${a.date||today}"></div>
-        <div class="fg"><label>Next Action / Follow-up</label><input id="am-next" type="text" value="${a.next||''}" placeholder="Follow up in 3 days…"></div>
+        <div class="fg"><label>${__('Activity Type')}</label><select id="am-type">${typeOpts}</select></div>
+        <div class="fg"><label>${__('Related Lead')}</label><select id="am-lead">${leadOpts}</select></div>
+        <div class="fg" style="grid-column:1/-1"><label>${__('Description *')}</label><textarea id="am-desc" placeholder="${__('What happened or needs to be done?')}">${a.desc||''}</textarea></div>
+        <div class="fg"><label>${__('Date')}</label><input id="am-date" type="date" value="${a.date||today}"></div>
+        <div class="fg"><label>${__('Next Action / Follow-up')}</label><input id="am-next" type="text" value="${a.next||''}" placeholder="${__('Follow up in 3 days...')}"></div>
       </div>
     </div>
     <div class="cm-footer">
-      ${existing?`<button class="btn btn-danger btn-sm" onclick="deleteActivity('${a.id}');closeOverlay()">Delete</button>`:''}
-      <button class="btn btn-outline" onclick="closeOverlay()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveActivityForm(${existing?'true':'false'})">Save Activity</button>
+      ${existing?`<button class="btn btn-danger btn-sm" onclick="deleteActivity('${a.id}');closeOverlay()">${__('Delete')}</button>`:''}
+      <button class="btn btn-outline" onclick="closeOverlay()">${__('Cancel')}</button>
+      <button class="btn btn-primary" onclick="saveActivityForm(${existing?'true':'false'})">${__('Save Activity')}</button>
     </div>`);
 }
 
@@ -704,7 +705,7 @@ function openEditActivityModal(id) {
 
 function saveActivityForm(isEdit) {
   const desc = document.getElementById('am-desc').value.trim();
-  if (!desc) { alert('Description is required'); return; }
+  if (!desc) { alert(__('Description is required')); return; }
   const id     = document.getElementById('am-id').value;
   const leadId = document.getElementById('am-lead').value;
   const rec = {
@@ -736,7 +737,7 @@ function exportCSV(type) {
   if (type === 'leads') {
     filename = `optech_leads_${today()}.csv`;
     rows = [
-      ['#','Name','Company','Phone','Email','Value (EGP)','Stage','Priority','Source','Close Date','Notes','Created'],
+      [__('#'),__('Name'),__('Company'),__('Phone'),__('Email'),__('Value (EGP)'),__('Stage'),__('Priority'),__('Source'),__('Close Date'),__('Notes'),__('Created')],
       ...leads.map((l,i) => [
         i+1, l.name, l.company||'', l.phone||'', l.email||'',
         l.value||0, STAGES.find(s=>s.id===l.stage)?.label||l.stage,
@@ -746,10 +747,10 @@ function exportCSV(type) {
   } else if (type === 'activities') {
     filename = `optech_activities_${today()}.csv`;
     rows = [
-      ['#','Type','Description','Lead','Date','Next Action','Status','Created'],
+      [__('#'),__('Type'),__('Description'),__('Lead'),__('Date'),__('Next Action'),__('Status'),__('Created')],
       ...activities.map((a,i) => [
         i+1, ACT_TYPES[a.type]?.label||a.type, a.desc, a.leadName||'',
-        a.date||'', a.next||'', a.done?'Done':'Pending', a.created?a.created.slice(0,10):''
+        a.date||'', a.next||'', a.done?__('Done'):__('Pending'), a.created?a.created.slice(0,10):''
       ])
     ];
   }

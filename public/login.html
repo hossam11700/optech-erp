@@ -395,6 +395,7 @@ body.dark-mode .login-footer { color: #5a7a6a; }
   </div>
 </div>
 
+<script src="js/i18n.js"></script>
 <script src="js/db-client.js"></script>
 <script>
 // ── Check if already logged in ─────────────────────────────────────────
@@ -404,7 +405,7 @@ async function checkSession() {
 
   if (!DbClient.IS_SERVER) {
     dot.className   = 'conn-dot disconnected';
-    label.textContent = 'File mode — open via http://server-ip:3000 to share data';
+    label.textContent = __('File mode — open via http://server-ip:3000 to share data');
     return;
   }
 
@@ -420,11 +421,11 @@ async function checkSession() {
     const r = await fetch('/api/auth/ping', { cache:'no-store', signal: ctrl.signal });
     clearTimeout(to);
     dot.className = 'conn-dot connected';
-    label.textContent = 'Connected to server — data shared across all devices';
+    label.textContent = __('Connected to server — data shared across all devices');
   } catch {
     clearTimeout(to);
     dot.className = 'conn-dot disconnected';
-    label.textContent = 'Server offline — start with: node server.js';
+    label.textContent = __('Server offline — start with: node server.js');
   }
 }
 
@@ -440,11 +441,11 @@ async function doLogin() {
   const pass = document.getElementById('password').value;
 
   if (!user || !pass) {
-    showError('Please enter your username and password');
+    showError(__('Please enter your username and password'));
     return;
   }
 
-  btn.innerHTML = '<span class="loading-spinner"></span>Signing in…';
+  btn.innerHTML = '<span class="loading-spinner"></span>' + __('Signing in...');
   btn.disabled = true;
   err.classList.remove('show');
 
@@ -460,7 +461,7 @@ async function doLogin() {
         return;
       }
     }
-    showError('Invalid credentials (running in local file mode)');
+    showError(__('Invalid credentials (running in local file mode)'));
     resetBtn(); return;
   }
 
@@ -483,7 +484,7 @@ async function doLogin() {
     } catch(e) { /* ignore logging errors */ }
     window.location.replace('index.html');
   } else {
-    showError(result.error || 'Invalid username or password');
+    showError(result.error || __('Invalid username or password'));
     resetBtn();
   }
 }
@@ -496,7 +497,7 @@ function showError(msg) {
 
 function resetBtn() {
   const btn = document.getElementById('login-btn');
-  btn.innerHTML = 'Sign In';
+  btn.innerHTML = __('Sign In');
   btn.disabled  = false;
 }
 

@@ -28,7 +28,7 @@ function _addTodo() {
     const dueEl = document.getElementById('todo-add-due');
     if (!titleEl) return;
     const title = titleEl.value.trim();
-    if (!title) { toast('Enter a task title', 'warn'); return; }
+    if (!title) { toast(__('Enter a task title'), 'warn'); return; }
     db.todos.unshift({
         id: Date.now().toString(),
         title: title,
@@ -42,7 +42,7 @@ function _addTodo() {
     });
     _todosTrim();
     saveDB('todos');
-    logActivity('todo', 'Added task: ' + title);
+    logActivity('todo', __('Added task: ') + title);
     titleEl.value = '';
     if (dueEl) dueEl.value = '';
     _renderTodoList();
@@ -61,8 +61,8 @@ function _deleteTodo(id) {
     if (idx === -1) return;
     const removed = db.todos.splice(idx, 1)[0];
     saveDB('todos');
-    logActivity('todo', 'Deleted task: ' + removed.title, {action:'delete',collection:'todos',data:JSON.stringify(removed)});
-    toast('Task deleted', 'info');
+    logActivity('todo', __('Deleted task: ') + removed.title, {action:'delete',collection:'todos',data:JSON.stringify(removed)});
+    toast(__('Task deleted'), 'info');
     _renderTodoList();
 }
 
@@ -111,7 +111,7 @@ function _drop(e, targetPriority) {
         t.priority = targetPriority;
     }
     saveDB('todos');
-    logActivity('todo', 'Moved task "' + t.title + '" to ' + targetPriority);
+    logActivity('todo', __('Moved task "') + t.title + __('" to ') + targetPriority);
     _renderTodoList();
 }
 function _todoGroups() {
@@ -135,12 +135,12 @@ function _todoRowHTML(t) {
         <input type="checkbox" ${t.done?'checked':''} onchange="_toggleTodo('${t.id}')" style="cursor:pointer;width:16px;height:16px;accent-color:#2E7D32;flex-shrink:0;">
         <div style="flex:1;min-width:0;cursor:pointer;" onclick="_inlineEditShow(this,'${t.id}','title')">
             <span style="font-size:13px;font-weight:600;${t.done?'text-decoration:line-through;color:var(--text-muted);':''}">${escapeHtml(t.title)}</span>
-            ${isOverdue?`<span style="font-size:10px;color:#c62828;margin-left:6px;">⚠ Overdue</span>`:''}
+            ${isOverdue?`<span style="font-size:10px;color:#c62828;margin-left:6px;">${__('⚠ Overdue')}</span>`:''}
         </div>
         <span style="font-size:10px;background:${catColor}18;color:${catColor};padding:2px 10px;border-radius:8px;font-weight:600;white-space:nowrap;cursor:pointer;" onclick="_inlineEditShow(this,'${t.id}','category')">${t.category||'Admin'}</span>
         <span style="font-size:11px;color:var(--text-muted,#888);white-space:nowrap;cursor:pointer;min-width:75px;text-align:center;" onclick="_inlineEditShow(this,'${t.id}','dueDate')">${t.dueDate || '—'}</span>
         ${t.assignee?`<span style="font-size:10px;color:var(--text-muted);background:var(--border-color,#eee);padding:1px 8px;border-radius:8px;white-space:nowrap;">${escapeHtml(t.assignee)}</span>`:''}
-        <button onclick="_deleteTodo('${t.id}')" style="background:none;border:none;cursor:pointer;color:#c62828;font-size:13px;padding:2px 6px;line-height:1;border-radius:4px;opacity:.4;transition:opacity .15s;" title="Delete" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.4">${_S.x}</button>
+        <button onclick="_deleteTodo('${t.id}')" style="background:none;border:none;cursor:pointer;color:#c62828;font-size:13px;padding:2px 6px;line-height:1;border-radius:4px;opacity:.4;transition:opacity .15s;" title="${__('Delete')}" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.4">${_S.x}</button>
     </div>
     ${t.notes ? `<div style="font-size:11px;color:var(--text-muted,#888);padding:2px 0 4px 36px;font-style:italic;border-left:2px solid var(--border-color,#eee);">${escapeHtml(t.notes)}</div>` : ''}`;
 }
@@ -222,10 +222,10 @@ function _renderTodoList() {
     if (!listEl) return;
     const groups = _todoGroups();
     const groupLabels = {
-        high: { label: 'High Priority', color: '#c62828' },
-        medium: { label: 'Medium Priority', color: '#e65100' },
-        low: { label: 'Low Priority', color: '#888' },
-        done: { label: 'Completed', color: '#2E7D32' }
+        high: { label: __('High Priority'), color: '#c62828' },
+        medium: { label: __('Medium Priority'), color: '#e65100' },
+        low: { label: __('Low Priority'), color: '#888' },
+        done: { label: __('Completed'), color: '#2E7D32' }
     };
 
     let html = '';
@@ -244,7 +244,7 @@ function _renderTodoList() {
         html += '</div>';
     }
     if (!html) {
-        html = '<div style="text-align:center;padding:28px 20px;color:var(--text-muted,#888);font-size:13px;"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:0 auto 10px;"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>No tasks yet — add your first one above.</div>';
+        html = '<div style="text-align:center;padding:28px 20px;color:var(--text-muted,#888);font-size:13px;"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:0 auto 10px;"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>' + __('No tasks yet — add your first one above.') + '</div>';
     }
     listEl.innerHTML = html;
 
@@ -257,17 +257,17 @@ function _renderTodoList() {
             }
         });
         summaryEl.innerHTML = `
-            <div style="font-size:12px;font-weight:700;margin-bottom:6px;">Summary</div>
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px;">${__('Summary')}</div>
             <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
-                <span style="font-size:11px;color:var(--text-muted);">Total: <strong>${stats.total}</strong></span>
-                <span style="font-size:11px;color:#2E7D32;">Done: <strong>${stats.done}</strong></span>
-                <span style="font-size:11px;color:#c62828;">Overdue: <strong>${stats.overdue}</strong></span>
+                <span style="font-size:11px;color:var(--text-muted);">${__('Total: ')}<strong>${stats.total}</strong></span>
+                <span style="font-size:11px;color:#2E7D32;">${__('Done: ')}<strong>${stats.done}</strong></span>
+                <span style="font-size:11px;color:#c62828;">${__('Overdue: ')}<strong>${stats.overdue}</strong></span>
             </div>
             ${catHtml ? '<div style="border-top:1px solid var(--border-color,#eee);padding-top:4px;">' + catHtml + '</div>' : ''}
             <div style="margin-top:8px;display:flex;gap:6px;">
-                <button onclick="_filterTodos('all')" id="todo-f-all" style="font-size:10px;padding:2px 10px;border-radius:10px;border:1px solid var(--border-color,#ddd);background:var(--card-bg,white);cursor:pointer;color:var(--text-color);">All</button>
-                <button onclick="_filterTodos('active')" id="todo-f-active" style="font-size:10px;padding:2px 10px;border-radius:10px;border:1px solid var(--border-color,#ddd);background:var(--card-bg,white);cursor:pointer;color:var(--text-color);">Active</button>
-                <button onclick="_filterTodos('done')" id="todo-f-done" style="font-size:10px;padding:2px 10px;border-radius:10px;border:1px solid var(--border-color,#ddd);background:var(--card-bg,white);cursor:pointer;color:var(--text-color);">Done</button>
+                <button onclick="_filterTodos('all')" id="todo-f-all" style="font-size:10px;padding:2px 10px;border-radius:10px;border:1px solid var(--border-color,#ddd);background:var(--card-bg,white);cursor:pointer;color:var(--text-color);">${__('All')}</button>
+                <button onclick="_filterTodos('active')" id="todo-f-active" style="font-size:10px;padding:2px 10px;border-radius:10px;border:1px solid var(--border-color,#ddd);background:var(--card-bg,white);cursor:pointer;color:var(--text-color);">${__('Active')}</button>
+                <button onclick="_filterTodos('done')" id="todo-f-done" style="font-size:10px;padding:2px 10px;border-radius:10px;border:1px solid var(--border-color,#ddd);background:var(--card-bg,white);cursor:pointer;color:var(--text-color);">${__('Done')}</button>
             </div>`;
     }
 }
@@ -285,24 +285,24 @@ function renderTodoSection(container) {
     container.innerHTML = `
     <div style="background:var(--card-bg,white);padding:20px;border-radius:8px;margin-top:20px;box-shadow:0 2px 10px rgba(0,0,0,.05);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-            <h3 style="margin:0;display:flex;align-items:center;gap:6px;font-size:15px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> Operations Tasks</h3>
+            <h3 style="margin:0;display:flex;align-items:center;gap:6px;font-size:15px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>${__(' Operations Tasks')}</h3>
             <div style="display:flex;gap:6px;align-items:center;">
-                <span style="font-size:11px;color:var(--text-muted);background:var(--border-color);padding:2px 10px;border-radius:10px;font-weight:600;">${stats.active} active</span>
-                <button onclick="document.getElementById('todo-add-bar').style.display='flex';this.style.display='none'" style="background:#1A4325;color:white;border:none;padding:5px 14px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">+ Add Task</button>
+                <span style="font-size:11px;color:var(--text-muted);background:var(--border-color);padding:2px 10px;border-radius:10px;font-weight:600;">${stats.active}${__(' active')}</span>
+                <button onclick="document.getElementById('todo-add-bar').style.display='flex';this.style.display='none'" style="background:#1A4325;color:white;border:none;padding:5px 14px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:600;">${__('+ Add Task')}</button>
             </div>
         </div>
         <div id="todo-add-bar" style="display:none;align-items:center;gap:8px;margin-bottom:12px;padding:10px;background:var(--bg-gray,#f5f5f5);border-radius:8px;flex-wrap:wrap;">
-            <input id="todo-add-title" type="text" placeholder="Task title..." style="flex:1;min-width:140px;border:1.5px solid var(--border-color,#ddd);padding:7px 10px;border-radius:6px;font-size:13px;outline:none;font-family:inherit;background:var(--card-bg,white);">
+            <input id="todo-add-title" type="text" placeholder="${__('Task title...')}" style="flex:1;min-width:140px;border:1.5px solid var(--border-color,#ddd);padding:7px 10px;border-radius:6px;font-size:13px;outline:none;font-family:inherit;background:var(--card-bg,white);">
             <select id="todo-add-cat" style="border:1.5px solid var(--border-color,#ddd);padding:7px 8px;border-radius:6px;font-size:12px;outline:none;background:var(--card-bg,white);">
                 ${TODO_CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('')}
             </select>
             <select id="todo-add-pri" style="border:1.5px solid var(--border-color,#ddd);padding:7px 8px;border-radius:6px;font-size:12px;outline:none;background:var(--card-bg,white);">
-                <option value="low">Low</option>
-                <option value="medium" selected>Medium</option>
-                <option value="high">High</option>
+                <option value="low">${__('Low')}</option>
+                <option value="medium" selected>${__('Medium')}</option>
+                <option value="high">${__('High')}</option>
             </select>
             <input id="todo-add-due" type="date" style="border:1.5px solid var(--border-color,#ddd);padding:6px 8px;border-radius:6px;font-size:12px;outline:none;background:var(--card-bg,white);">
-            <button onclick="_addTodo()" style="background:#2E7D32;color:white;border:none;padding:7px 16px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:700;">+ Add</button>
+            <button onclick="_addTodo()" style="background:#2E7D32;color:white;border:none;padding:7px 16px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:700;">${__('+ Add')}</button>
             <button onclick="document.getElementById('todo-add-bar').style.display='none';document.querySelector('[onclick*=\"Add Task\"]').style.display='inline-block'" style="background:transparent;border:none;cursor:pointer;color:#888;font-size:16px;padding:4px;">×</button>
         </div>
         <div style="display:grid;grid-template-columns:2fr 1fr;gap:16px;">

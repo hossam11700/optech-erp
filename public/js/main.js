@@ -339,11 +339,11 @@ async function deleteRecord(collection,id){
         await saveDB(collection);
         if(rec) logActivity('delete', `Deleted ${collection} #${id}`, {action:'delete',collection,data:JSON.stringify(rec)});
         else logActivity('delete', `Deleted record from ${collection}`);
-        addNotification('delete', 'Record Deleted', `Deleted from ${collection}: ${id}`);
+        addNotification('delete', __('Record Deleted'), `${__('Deleted from ')}${collection}: ${id}`);
         _refreshView();
     } catch (error) {
         console.error('Error deleting record:', error);
-        alert('Error deleting record: ' + error.message);
+        alert(__('Error deleting record: ') + error.message);
     }
 }
 
@@ -398,7 +398,7 @@ async function logActivity(type, description, snapshot){
 
 async function undoActivity(id){
     const idx = db.activities.findIndex(a => a.id === id);
-    if(idx === -1 || !db.activities[idx].undo) return toast('Nothing to undo','warn');
+    if(idx === -1 || !db.activities[idx].undo) return toast(__('Nothing to undo'),'warn');
     const act = db.activities[idx];
     const snap = act.undo;
     try{
@@ -416,9 +416,9 @@ async function undoActivity(id){
         await saveDB(collection);
         act.undo = null;
         await saveDB('activities');
-        toast('Undo successful: ' + act.description,'info');
+        toast(__('Undo successful: ') + act.description,'info');
         _refreshView();
-    }catch(e){toast('Undo failed: ' + e.message,'error');}
+    }catch(e){toast(__('Undo failed: ') + e.message,'error');}
 }
 
 // ═══════════════════════════════════════════
@@ -444,12 +444,12 @@ function toast(msg, type) {
 let _aiOverlay = null;
 
 function showAIAssistant(mode) {
-    const labels = { invoice: 'Invoice', quotation: 'Quotation', inventory: 'Inventory Item', receipt: 'Cash Receipt' };
+    const labels = { invoice: __('Invoice'), quotation: __('Quotation'), inventory: __('Inventory Item'), receipt: __('Cash Receipt') };
     const placeholders = {
-        invoice: 'Describe the invoice, e.g.: "Create invoice for Ahmed Saad, 1x Interactive Display 75" at 79000 EGP, phone +20 101 003 0733"',
-        quotation: 'Describe the quotation, e.g.: "Quotation for Mohamed Ali, 2x Projector Epson at 15000 EGP each, valid 14 days"',
-        inventory: 'Describe the item, e.g.: "New item: Dell Laptop Latitude 5540, SKU LT-001, 10 in stock, cost 15000, sell 18500"',
-        receipt: 'Describe the receipt, e.g.: "Received 5000 EGP in cash from Ahmed Co. for consultation fees"'
+        invoice: __('Describe the invoice, e.g.: "Create invoice for Ahmed Saad, 1x Interactive Display 75" at 79000 EGP, phone +20 101 003 0733"'),
+        quotation: __('Describe the quotation, e.g.: "Quotation for Mohamed Ali, 2x Projector Epson at 15000 EGP each, valid 14 days"'),
+        inventory: __('Describe the item, e.g.: "New item: Dell Laptop Latitude 5540, SKU LT-001, 10 in stock, cost 15000, sell 18500"'),
+        receipt: __('Describe the receipt, e.g.: "Received 5000 EGP in cash from Ahmed Co. for consultation fees"')
     };
     const systemPrompts = {
         invoice: 'You are an ERP assistant. Given a natural language description, return ONLY a valid JSON object with fields: client (string), phone (string), items (array of {desc, qty, price}), _terms (array of strings). Do not include markdown code blocks.',
@@ -464,16 +464,16 @@ function showAIAssistant(mode) {
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10003;display:flex;align-items:center;justify-content:center;padding:20px;';
     overlay.innerHTML = `<div style="background:white;border-radius:14px;padding:24px;max-width:540px;width:100%;box-shadow:0 24px 64px rgba(0,0,0,.3);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-            <h3 style="color:#1A4325;font-size:16px;display:flex;align-items:center;gap:8px;">${icon('a')} AI Assistant — ${labels[mode]||'Form'}</h3>
+            <h3 style="color:#1A4325;font-size:16px;display:flex;align-items:center;gap:8px;">${icon('a')} ${__('AI Assistant')} — ${labels[mode]||__('Form')}</h3>
             <button onclick="closeAIAssistant()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#aaa;line-height:1;">×</button>
         </div>
-        <p style="font-size:12px;color:#888;margin-bottom:10px;">Describe the data you want to enter in natural language. The AI will fill in the form.</p>
-        <textarea id="ai-prompt" placeholder="${placeholders[mode]||'Describe what you want to create...'}" style="width:100%;border:1.5px solid #ddd;padding:10px;border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;min-height:80px;outline:none;box-sizing:border-box;"></textarea>
+        <p style="font-size:12px;color:#888;margin-bottom:10px;">${__('Describe the data you want to enter in natural language. The AI will fill in the form.')}</p>
+        <textarea id="ai-prompt" placeholder="${placeholders[mode]||__('Describe what you want to create...')}" style="width:100%;border:1.5px solid #ddd;padding:10px;border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;min-height:80px;outline:none;box-sizing:border-box;"></textarea>
         <div id="ai-result-area" style="margin-top:10px;display:none;"></div>
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
-            <button onclick="closeAIAssistant()" style="background:white;border:1.5px solid #ddd;padding:9px 18px;border-radius:7px;cursor:pointer;font-size:13px;">Cancel</button>
-            <button id="ai-apply-btn" onclick="applyAIResult('${mode}')" style="background:#2E7D32;color:white;border:none;padding:9px 18px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;display:none;">Apply to Form</button>
-            <button onclick="runAIAssistant('${mode}')" style="background:#9c27b0;color:white;border:none;padding:9px 22px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;">✨ Generate</button>
+            <button onclick="closeAIAssistant()" style="background:white;border:1.5px solid #ddd;padding:9px 18px;border-radius:7px;cursor:pointer;font-size:13px;">${__('Cancel')}</button>
+            <button id="ai-apply-btn" onclick="applyAIResult('${mode}')" style="background:#2E7D32;color:white;border:none;padding:9px 18px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;display:none;">${__('Apply to Form')}</button>
+            <button onclick="runAIAssistant('${mode}')" style="background:#9c27b0;color:white;border:none;padding:9px 22px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;">${__('✨ Generate')}</button>
         </div>
     </div>`;
     overlay.addEventListener('mousedown', e => { if (e.target === overlay) closeAIAssistant(); });
@@ -489,10 +489,10 @@ function closeAIAssistant() {
 async function runAIAssistant(mode) {
     const promptEl = document.getElementById('ai-prompt');
     const prompt = promptEl?.value.trim();
-    if (!prompt) { toast('Please describe what you want to create', 'warn'); return; }
+    if (!prompt) { toast(__('Please describe what you want to create'), 'warn'); return; }
 
     const genBtn = document.querySelector('#ai-assistant-overlay button:last-child');
-    if (genBtn) { genBtn.innerHTML = '<span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Generating...'; genBtn.disabled = true; }
+    if (genBtn) { genBtn.innerHTML = '<span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> ' + __('Generating...'); genBtn.disabled = true; }
 
     const systemPrompts = {
         invoice: 'You are an ERP assistant. Given a natural language description, return ONLY a valid JSON object with fields: client (string), phone (string), items (array of {desc, qty, price}), _terms (array of strings). Do not include markdown code blocks.',
@@ -509,21 +509,21 @@ async function runAIAssistant(mode) {
             body: JSON.stringify({ prompt, systemMessage: systemPrompts[mode] || '' })
         });
         const data = await resp.json();
-        if (data.error) { toast('AI Error: ' + data.error, 'error'); if (genBtn) { genBtn.textContent = '✨ Generate'; genBtn.disabled = false; } return; }
+        if (data.error) { toast(__('AI Error: ') + data.error, 'error'); if (genBtn) { genBtn.textContent = __('✨ Generate'); genBtn.disabled = false; } return; }
 
         window._aiResult = { mode, data: parseAIJSON(data.content) };
         const resultArea = document.getElementById('ai-result-area');
         const applyBtn = document.getElementById('ai-apply-btn');
         if (resultArea) {
             resultArea.style.display = 'block';
-            resultArea.innerHTML = `<div style="background:#f3e5f5;padding:10px 12px;border-radius:8px;font-size:12px;color:#4a148c;max-height:160px;overflow-y:auto;"><strong>AI Result:</strong><pre style="white-space:pre-wrap;margin:6px 0 0;font-size:11px;">${escapeHtml(JSON.stringify(window._aiResult.data, null, 2))}</pre></div>`;
+            resultArea.innerHTML = `<div style="background:#f3e5f5;padding:10px 12px;border-radius:8px;font-size:12px;color:#4a148c;max-height:160px;overflow-y:auto;"><strong>${__('AI Result:')}</strong><pre style="white-space:pre-wrap;margin:6px 0 0;font-size:11px;">${escapeHtml(JSON.stringify(window._aiResult.data, null, 2))}</pre></div>`;
         }
         if (applyBtn) applyBtn.style.display = 'inline-block';
-        toast('AI generated data — click "Apply to Form"');
+        toast(__('AI generated data — click "Apply to Form"'));
     } catch (e) {
-        toast('AI request failed: ' + e.message, 'error');
+        toast(__('AI request failed: ') + e.message, 'error');
     }
-    if (genBtn) { genBtn.textContent = '✨ Generate'; genBtn.disabled = false; }
+    if (genBtn) { genBtn.textContent = __('✨ Generate'); genBtn.disabled = false; }
 }
 
 function parseAIJSON(text) {
@@ -534,14 +534,14 @@ function parseAIJSON(text) {
         if (start === -1 || end === -1) throw new Error('No JSON object found');
         return JSON.parse(cleaned.slice(start, end + 1));
     } catch (e) {
-        toast('Failed to parse AI response: ' + e.message, 'error');
+        toast(__('Failed to parse AI response: ') + e.message, 'error');
         return {};
     }
 }
 
 function applyAIResult(mode) {
     const result = window._aiResult;
-    if (!result || result.mode !== mode || !result.data) { toast('No AI result to apply', 'warn'); return; }
+    if (!result || result.mode !== mode || !result.data) {         toast(__('No AI result to apply'), 'warn'); return; }
     const d = result.data;
 
     if (mode === 'invoice') {
@@ -564,7 +564,7 @@ function applyAIResult(mode) {
             }
         }
         invCalc();
-        toast('Invoice form populated by AI');
+        toast(__('Invoice form populated by AI'));
     } else if (mode === 'quotation') {
         if (d.client) { const el = document.getElementById('q-client'); if (el) el.value = d.client; }
         if (d.phone) { const el = document.getElementById('q-phone'); if (el) el.value = d.phone; }
@@ -588,7 +588,7 @@ function applyAIResult(mode) {
             }
         }
         qCalc();
-        toast('Quotation form populated by AI');
+        toast(__('Quotation form populated by AI'));
     } else if (mode === 'inventory') {
         const fieldMap = {
             'it-name': d.name, 'it-sku': d.sku, 'it-category': d.category, 'it-unit': d.unit,
@@ -606,14 +606,14 @@ function applyAIResult(mode) {
                 }
             }
         });
-        toast('Inventory form populated by AI');
+        toast(__('Inventory form populated by AI'));
     } else if (mode === 'receipt') {
         if (d.from) { const el = document.getElementById('rec-from'); if (el) el.value = d.from; }
         if (d.phone) { const el = document.getElementById('rec-phone'); if (el) el.value = d.phone; }
         if (d.amount) { const el = document.getElementById('rec-amount'); if (el) el.value = d.amount; }
         if (d.method) { const el = document.getElementById('rec-method'); if (el) el.value = d.method; }
         if (d.desc) { const el = document.getElementById('rec-desc'); if (el) el.value = d.desc; }
-        toast('Receipt form populated by AI');
+        toast(__('Receipt form populated by AI'));
     }
     closeAIAssistant();
 }
@@ -665,7 +665,7 @@ function _ensureAIFloatingElements() {
     const icon = document.createElement('div');
     icon.id = 'ai-float-icon';
     icon.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg>';
-    icon.setAttribute('title', 'AI Agent');
+    icon.setAttribute('title', __('AI Agent'));
     icon.addEventListener('click', toggleAIAgent);
     document.body.appendChild(icon);
 
@@ -674,20 +674,20 @@ function _ensureAIFloatingElements() {
     win.id = 'ai-float-window';
     win.style.display = 'none';
     win.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid #eee;flex-shrink:0;">
-            <h3 style="color:#1A4325;font-size:15px;display:flex;align-items:center;gap:8px;margin:0;">${icon('a')} AI Agent</h3>
+            <h3 style="color:#1A4325;font-size:15px;display:flex;align-items:center;gap:8px;margin:0;">${icon('a')} ${__('AI Agent')}</h3>
             <div style="display:flex;gap:6px;">
-                <button onclick="clearAgentChat()" style="background:#f5f5f5;border:none;padding:4px 10px;border-radius:7px;cursor:pointer;font-size:11px;color:#666;">New Chat</button>
+                <button onclick="clearAgentChat()" style="background:#f5f5f5;border:none;padding:4px 10px;border-radius:7px;cursor:pointer;font-size:11px;color:#666;">${__('New Chat')}</button>
                 <button onclick="closeAIAgent()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#aaa;line-height:1;">×</button>
             </div>
         </div>
         <div id="agent-chat-messages" style="flex:1;overflow-y:auto;padding:16px 20px;min-height:0;display:flex;flex-direction:column;gap:10px;">
             <div style="background:#f3e5f5;padding:12px 14px;border-radius:10px;font-size:12px;color:#4a148c;align-self:flex-start;max-width:85%;line-height:1.5;">
-                ${icon('a')} I'm your ERP assistant. I can create invoices, quotations, inventory items, receipts, customers, leads, activities, and look up data. Try a command like:
-                <div style="margin-top:6px;font-size:11px;color:#7b1fa2;">• "Create invoice for Ahmed, 1x Display at 79000 EGP"</div>
-                <div style="font-size:11px;color:#7b1fa2;">• "Add inventory item: Dell laptop, SKU LT-001, 10 in stock"</div>
-                <div style="font-size:11px;color:#7b1fa2;">• "Add lead: Mohamed Ali from ABC Corp, value 50000"</div>
-                <div style="font-size:11px;color:#7b1fa2;">• "Log activity: called client about quotation"</div>
-                <div style="margin-top:6px;font-size:11px;color:#7b1fa2;">${icon('n')} You can also upload an image (business card, note, document) and I'll extract the contact info!</div>
+                ${icon('a')} ${__('I\'m your ERP assistant. I can create invoices, quotations, inventory items, receipts, customers, leads, activities, and look up data. Try a command like:')}
+                <div style="margin-top:6px;font-size:11px;color:#7b1fa2;">• ${__('"Create invoice for Ahmed, 1x Display at 79000 EGP"')}</div>
+                <div style="font-size:11px;color:#7b1fa2;">• ${__('"Add inventory item: Dell laptop, SKU LT-001, 10 in stock"')}</div>
+                <div style="font-size:11px;color:#7b1fa2;">• ${__('"Add lead: Mohamed Ali from ABC Corp, value 50000"')}</div>
+                <div style="font-size:11px;color:#7b1fa2;">• ${__('"Log activity: called client about quotation"')}</div>
+                <div style="margin-top:6px;font-size:11px;color:#7b1fa2;">${icon('n')} ${__('You can also upload an image (business card, note, document) and I\'ll extract the contact info!')}</div>
             </div>
         </div>
         <div id="agent-image-preview" style="display:none;padding:8px 20px 0 20px;flex-shrink:0;">
@@ -698,9 +698,9 @@ function _ensureAIFloatingElements() {
             </div>
         </div>
         <div style="border-top:1px solid #eee;padding:12px 20px;display:flex;gap:8px;flex-shrink:0;">
-            <textarea id="agent-chat-input" rows="1" placeholder="Type a command... (Ctrl+Enter to send)" style="flex:1;border:1.5px solid #ddd;padding:9px 12px;border-radius:8px;font-size:13px;outline:none;font-family:inherit;resize:none;overflow-y:auto;line-height:1.4;max-height:100px;"></textarea>
-            <button id="agent-image-btn" onclick="document.getElementById('agent-image-input').click()" style="background:#7b1fa2;color:white;border:none;padding:9px 12px;border-radius:7px;cursor:pointer;font-size:16px;line-height:1;" title="Upload image to extract contact info">${icon('n')}</button>
-            <button id="agent-send-btn" onclick="sendAgentMessage()" style="background:#9c27b0;color:white;border:none;padding:9px 16px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;white-space:nowrap;">Send</button>
+            <textarea id="agent-chat-input" rows="1" placeholder="${__('Type a command... (Ctrl+Enter to send)')}" style="flex:1;border:1.5px solid #ddd;padding:9px 12px;border-radius:8px;font-size:13px;outline:none;font-family:inherit;resize:none;overflow-y:auto;line-height:1.4;max-height:100px;"></textarea>
+            <button id="agent-image-btn" onclick="document.getElementById('agent-image-input').click()" style="background:#7b1fa2;color:white;border:none;padding:9px 12px;border-radius:7px;cursor:pointer;font-size:16px;line-height:1;" title="${__('Upload image to extract contact info')}">${icon('n')}</button>
+            <button id="agent-send-btn" onclick="sendAgentMessage()" style="background:#9c27b0;color:white;border:none;padding:9px 16px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;white-space:nowrap;">${__('Send')}</button>
         </div>`;
     document.body.appendChild(win);
 
@@ -785,18 +785,18 @@ async function handleImageUpload() {
 
         document.getElementById('agent-chat-input')?.focus();
     } catch (e) {
-        addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} Error reading image:</strong> ${escapeHtml(e.message)}`);
+        addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${__('Error reading image:')}</strong> ${escapeHtml(e.message)}`);
     }
 }
 
 function agentAddFromImage(type, data) {
     const input = document.getElementById('agent-chat-input');
-    let cmd = type === 'lead' ? `Add lead: ${data.name || 'Unknown'}` : `Add customer: ${data.name || 'Unknown'}`;
-    if (data.phone) cmd += `, phone: ${data.phone}`;
-    if (data.company) cmd += `, company: ${data.company}`;
-    if (data.email) cmd += `, email: ${data.email}`;
-    if (data.notes) cmd += `, notes: ${data.notes}`;
-    if (data.address) cmd += `, address: ${data.address}`;
+    let cmd = type === 'lead' ? `${__('Add lead: ')}${data.name || __('Unknown')}` : `${__('Add customer: ')}${data.name || __('Unknown')}`;
+    if (data.phone) cmd += `${__(', phone: ')}${data.phone}`;
+    if (data.company) cmd += `${__(', company: ')}${data.company}`;
+    if (data.email) cmd += `${__(', email: ')}${data.email}`;
+    if (data.notes) cmd += `${__(', notes: ')}${data.notes}`;
+    if (data.address) cmd += `${__(', address: ')}${data.address}`;
     if (input) input.value = cmd;
     sendAgentMessage();
 }
@@ -829,7 +829,7 @@ function addAgentMessage(role, html) {
 async function sendAgentMessage() {
     const input = document.getElementById('agent-chat-input');
     const command = input?.value.trim();
-    if (!command && !_pendingImage) { toast('Please enter a command', 'warn'); return; }
+    if (!command && !_pendingImage) { toast(__('Please enter a command'), 'warn'); return; }
 
     let userContent = '';
     if (_pendingImage) {
@@ -847,7 +847,7 @@ async function sendAgentMessage() {
     const sendBtn = document.getElementById('agent-send-btn');
     if (sendBtn) sendBtn.disabled = true;
 
-    addAgentMessage('bot', '<span style="color:#888;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Processing...</span>');
+    addAgentMessage('bot', '<span style="color:#888;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> ' + __('Processing...') + '</span>');
 
     try {
         const token = typeof DbClient.getToken === 'function' ? DbClient.getToken() : '';
@@ -871,11 +871,11 @@ async function sendAgentMessage() {
             const token = data.confirmToken;
             addAgentMessage('bot',
                 `<div data-confirm="${token}" style="background:#fff3e0;border:1.5px solid #ff9800;border-radius:10px;padding:12px;margin:0;">
-                    <div style="color:#e65100;font-weight:700;font-size:13px;margin-bottom:6px;">${icon('w')} Confirmation Required</div>
+                    <div style="color:#e65100;font-weight:700;font-size:13px;margin-bottom:6px;">${icon('w')} ${__('Confirmation Required')}</div>
                     <div style="color:#555;font-size:12px;line-height:1.5;margin-bottom:10px;">${escapeHtml(data.message)}</div>
                     <div style="display:flex;gap:8px;">
-                        <button onclick="agentConfirmDelete('${token}')" style="background:#2E7D32;color:#fff;border:none;padding:6px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">${icon('t')} Confirm Delete</button>
-                        <button onclick="agentCancelDelete('${token}')" style="background:#bdbdbd;color:#333;border:none;padding:6px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">Cancel</button>
+                        <button onclick="agentConfirmDelete('${token}')" style="background:#2E7D32;color:#fff;border:none;padding:6px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">${icon('t')} ${__('Confirm Delete')}</button>
+                        <button onclick="agentCancelDelete('${token}')" style="background:#bdbdbd;color:#333;border:none;padding:6px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">${__('Cancel')}</button>
                     </div>
                 </div>`);
         } else if (data.exportData) {
@@ -884,7 +884,7 @@ async function sendAgentMessage() {
             const a = document.createElement('a');
             a.href = url; a.download = data.exportFilename || 'export.csv'; a.click();
             URL.revokeObjectURL(url);
-            addAgentMessage('bot', `<strong style="color:#2E7D32;">📥 Downloaded: ${escapeHtml(data.exportFilename)}</strong><br><span style="font-size:12px;color:#555;">${escapeHtml(data.message)}</span>`);
+            addAgentMessage('bot', `<strong style="color:#2E7D32;">${__('📥 Downloaded:')} ${escapeHtml(data.exportFilename)}</strong><br><span style="font-size:12px;color:#555;">${escapeHtml(data.message)}</span>`);
         } else if (data.ok) {
             let detailHtml = '';
             if (data.data) {
@@ -892,13 +892,13 @@ async function sendAgentMessage() {
             }
             addAgentMessage('bot', `<strong style="color:#2E7D32;">${icon('t')} ${escapeHtml(data.message)}</strong>${detailHtml}`);
             const msgShort = (data.message || '').slice(0, 80);
-            addNotification('ai_agent', 'AI Agent Action', msgShort);
+            addNotification('ai_agent', __('AI Agent Action'), msgShort);
             await initDB();
             _refreshView();
         } else {
             let errDetail = '';
             if (data.raw) errDetail = `<pre style="white-space:pre-wrap;margin:8px 0 0;font-size:11px;color:#888;background:#f9f9f9;padding:8px;border-radius:6px;">${escapeHtml(data.raw)}</pre>`;
-            addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${escapeHtml(data.error || data.message || 'Command failed')}</strong>${errDetail}`);
+            addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${escapeHtml(data.error || data.message || __('Command failed'))}</strong>${errDetail}`);
         }
     } catch (e) {
         const msgs = document.getElementById('agent-chat-messages');
@@ -906,7 +906,7 @@ async function sendAgentMessage() {
             const last = msgs.lastElementChild;
             if (last && last.textContent.includes('Processing...')) last.remove();
         }
-        addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} Error:</strong> ${escapeHtml(e.message)}`);
+        addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${__('Error:')}</strong> ${escapeHtml(e.message)}`);
     }
     input.disabled = false;
     input.focus();
@@ -926,7 +926,7 @@ async function agentConfirmDelete(token) {
         const confirmCard = msgs.querySelector(`[data-confirm="${token}"]`);
         if (confirmCard) confirmCard.remove();
     }
-    addAgentMessage('bot', '<span style="color:#888;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Deleting...</span>');
+    addAgentMessage('bot', '<span style="color:#888;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> ' + __('Deleting...') + '</span>');
     try {
         const t = typeof DbClient.getToken === 'function' ? DbClient.getToken() : '';
         const resp = await fetch('/api/ai/agent/confirm', {
@@ -944,14 +944,14 @@ async function agentConfirmDelete(token) {
             await initDB();
             _refreshView();
         } else {
-            addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${escapeHtml(data.error || 'Delete failed')}</strong>`);
+            addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${escapeHtml(data.error || __('Delete failed'))}</strong>`);
         }
     } catch (e) {
         if (msgs) {
             const last = msgs.lastElementChild;
             if (last && last.textContent.includes('Deleting...')) last.remove();
         }
-        addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} Error:</strong> ${escapeHtml(e.message)}`);
+        addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${__('Error:')}</strong> ${escapeHtml(e.message)}`);
     }
 }
 
@@ -961,21 +961,21 @@ function agentCancelDelete(token) {
         const confirmCard = msgs.querySelector(`[data-confirm="${token}"]`);
         if (confirmCard) confirmCard.remove();
     }
-    addAgentMessage('bot', `<span style="color:#888;">${icon('k')} Deletion cancelled.</span>`);
+    addAgentMessage('bot', `<span style="color:#888;">${icon('k')} ${__('Deletion cancelled.')}</span>`);
 }
 
 function formatDataForDisplay(arr) {
     if (!Array.isArray(arr) || arr.length === 0) return '';
     const sample = arr[0];
-    let label = 'Records';
-    if (sample.client !== undefined && sample._items !== undefined) label = 'Invoice';
-    else if (sample.from !== undefined) label = 'Receipt';
-    else if (sample.name !== undefined && sample.sku !== undefined) label = 'Inventory Item';
-    else if (sample.name !== undefined && sample.stage !== undefined) label = 'Lead';
-    else if (sample.name !== undefined && sample.created !== undefined) label = 'Customer';
-    else if (sample.type !== undefined && sample.description !== undefined) label = 'Activity';
-    else if (sample.name !== undefined && sample.category !== undefined) label = 'Supplier';
-    else if (sample.client !== undefined && sample._tax !== undefined) label = 'Quotation';
+    let label = __('Records');
+    if (sample.client !== undefined && sample._items !== undefined) label = __('Invoice');
+    else if (sample.from !== undefined) label = __('Receipt');
+    else if (sample.name !== undefined && sample.sku !== undefined) label = __('Inventory Item');
+    else if (sample.name !== undefined && sample.stage !== undefined) label = __('Lead');
+    else if (sample.name !== undefined && sample.created !== undefined) label = __('Customer');
+    else if (sample.type !== undefined && sample.description !== undefined) label = __('Activity');
+    else if (sample.name !== undefined && sample.category !== undefined) label = __('Supplier');
+    else if (sample.client !== undefined && sample._tax !== undefined) label = __('Quotation');
 
     const rows = arr.slice(0, 20).map(r => {
         if (label === 'Invoice') return `  ${icon('f')} #${r.id} — ${r.client}, EGP ${(r.total || 0).toLocaleString()} (${r.date || ''})`;
@@ -989,7 +989,7 @@ function formatDataForDisplay(arr) {
         return `  • ${r.name || r.id || JSON.stringify(r).slice(0, 60)}`;
     }).join('\n');
 
-    const more = arr.length > 20 ? `\n  ...and ${arr.length - 20} more` : '';
+    const more = arr.length > 20 ? `\n  ${__('...and ')}${arr.length - 20}${__(' more')}` : '';
     return `<pre style="white-space:pre-wrap;margin:8px 0 0;font-size:12px;color:#333;background:#f9f9f9;padding:10px;border-radius:8px;line-height:1.6;">${escapeHtml(rows + more)}</pre>`;
 }
 
@@ -1057,15 +1057,15 @@ function _renderNotifPanel() {
     const hasItems = _notifications.length > 0;
     panel.innerHTML = `
         <div class="notif-header">
-            <span class="notif-header-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:6px;"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>Notifications</span>
+            <span class="notif-header-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;margin-right:6px;"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>${__('Notifications')}</span>
             <div class="notif-header-actions">
-                ${unread ? `<button class="notif-btn" onclick="markAllNotifRead()">${icon('t')} Mark all read</button>` : ''}
-                ${hasItems ? `<button class="notif-btn" onclick="clearAllNotif()">${icon('x')} Clear all</button>` : ''}
+                ${unread ? `<button class="notif-btn" onclick="markAllNotifRead()">${icon('t')} ${__('Mark all read')}</button>` : ''}
+                ${hasItems ? `<button class="notif-btn" onclick="clearAllNotif()">${icon('x')} ${__('Clear all')}</button>` : ''}
             </div>
         </div>
         <div class="notif-body">
             ${hasItems ? _notifications.map(n => _notifItemHTML(n)).join('') :
-                '<div class="notif-empty">✨ No notifications yet</div>'}
+                '<div class="notif-empty">' + __('✨ No notifications yet') + '</div>'}
         </div>`;
     panel.style.display = 'flex';
 }
@@ -1086,11 +1086,11 @@ function _notifItemHTML(n) {
 
 function _timeAgo(ts) {
     const sec = Math.floor((Date.now() - new Date(ts).getTime()) / 1000);
-    if (sec < 60) return 'just now';
-    if (sec < 3600) return Math.floor(sec / 60) + 'm ago';
-    if (sec < 86400) return Math.floor(sec / 3600) + 'h ago';
+    if (sec < 60) return __('just now');
+    if (sec < 3600) return Math.floor(sec / 60) + __('m ago');
+    if (sec < 86400) return Math.floor(sec / 3600) + __('h ago');
     const d = Math.floor(sec / 86400);
-    return d + 'd ago';
+    return d + __('d ago');
 }
 
 function markNotifRead(id) {
@@ -1127,7 +1127,7 @@ function _checkSystemNotif() {
     for (const i of invDue) {
         const key = 'notif_inv_' + i.id;
         if (_ls(key)) continue;
-        addNotification('payment', 'Invoice Payment Due', `#${i.id} — ${i.client}, balance EGP ${((i.total||0)-(i._paid||0)).toLocaleString()}`, '');
+        addNotification('payment', __('Invoice Payment Due'), `#${i.id} — ${i.client}, ${__('balance EGP ')}${((i.total||0)-(i._paid||0)).toLocaleString()}`, '');
         _lss(key, '1');
     }
     const stock = db.inventory || [];
@@ -1135,7 +1135,7 @@ function _checkSystemNotif() {
     for (const i of low) {
         const key = 'notif_stock_' + i.id;
         if (_ls(key)) continue;
-        addNotification('low_stock', 'Low Stock Alert', `${i.name} — ${i.currentStock||0} ${i.unit||'pcs'} remaining (min: ${i.minStock})`, '');
+        addNotification('low_stock', __('Low Stock Alert'), `${i.name} — ${i.currentStock||0} ${i.unit||__('pcs')} ${__('remaining (min: ')}${i.minStock})`, '');
         _lss(key, '1');
     }
     const acts = db.activities || [];
@@ -1143,7 +1143,7 @@ function _checkSystemNotif() {
     for (const a of pending) {
         const key = 'notif_act_' + a.id;
         if (_ls(key)) continue;
-        addNotification('crm', 'Pending Activity', `${a.description || 'Activity'} — next: ${a.next}`, '');
+        addNotification('crm', __('Pending Activity'), `${a.description || __('Activity')} — ${__('next: ')}${a.next}`, '');
         _lss(key, '1');
     }
     _checkWCOrders();
@@ -1162,7 +1162,7 @@ async function _checkWCOrders() {
             if (_ls(key)) continue;
             const customer = ((o.billing?.first_name || '') + ' ' + (o.billing?.last_name || '')).trim() || 'Guest';
             const amount = parseFloat(o.total || 0).toLocaleString();
-            addNotification('info', `${icon('m')} New WooCommerce Order`, `Order #${o.id} — ${customer}, EGP ${amount}`, '');
+            addNotification('info', `${icon('m')} ${__('New WooCommerce Order')}`, `${__('Order #')}${o.id} — ${customer}, EGP ${amount}`, '');
             _lss(key, '1');
         }
     } catch (_) {}
@@ -1180,7 +1180,7 @@ async function _checkOdooOrders() {
             if (_ls(key)) continue;
             const customer = o.partner_id ? (o.partner_id[1] || 'Guest') : 'Guest';
             const amount = parseFloat(o.amount_total || 0).toLocaleString();
-            addNotification('info', `${icon('z')} New Odoo Order`, `${o.name || 'Order #' + o.id} — ${customer}, ${amount}`, '');
+            addNotification('info', `${icon('z')} ${__('New Odoo Order')}`, `${o.name || __('Order #') + o.id} — ${customer}, ${amount}`, '');
             _lss(key, '1');
         }
     } catch (_) {}
@@ -1206,7 +1206,7 @@ let _notifCheckInterval = null;
         console.log('[Boot] view-container content length:', _vc ? _vc.innerHTML.length : 'null');
         if (_vc && !_vc.innerHTML.trim()) {
             console.warn('[Boot] view-container empty — forcing fallback');
-            _vc.innerHTML = '<div class="skel-stats" style="text-align:center;padding:40px;color:var(--text-muted,#888);"><h2 style="font-size:22px;">Dashboard</h2><p style="margin-top:12px;font-size:14px;">Loading failed — <a href="javascript:location.reload()" style="color:var(--accent-green);">reload page</a></p></div>';
+            _vc.innerHTML = '<div class="skel-stats" style="text-align:center;padding:40px;color:var(--text-muted,#888);"><h2 style="font-size:22px;">' + __('Dashboard') + '</h2><p style="margin-top:12px;font-size:14px;">' + __('Loading failed — ') + '<a href="javascript:location.reload()" style="color:var(--accent-green);">' + __('reload page') + '</a></p></div>';
         }
         _ensureAIFloatingElements();
         initNotifications();
@@ -1261,25 +1261,25 @@ function _refreshView(){
 
 function _invStatusBadge(inv){
     var p=parseFloat(inv._paid||0),t=parseFloat(inv.total||0);
-    if(p>=t) return '<span style="background:#4CAF50;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">Paid</span> <a href="javascript:void(0)" onclick="toggleInvoicePaid(\''+inv.id+'\')" style="color:#888;font-size:10px;margin-left:4px;text-decoration:none;font-weight:600;">\u21a9</a>';
-    if(p>0) return '<span style="background:#ffa000;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">Partial</span> <a href="javascript:void(0)" onclick="toggleInvoicePaid(\''+inv.id+'\')" style="color:#2E7D32;font-size:10px;margin-left:4px;text-decoration:none;font-weight:600;">Pay</a>';
-    return '<span style="background:#c62828;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">Unpaid</span> <a href="javascript:void(0)" onclick="toggleInvoicePaid(\''+inv.id+'\')" style="color:#4CAF50;font-size:10px;margin-left:4px;text-decoration:none;font-weight:600;">Pay</a>';
+    if(p>=t) return '<span style="background:#4CAF50;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">' + __('Paid') + '</span> <a href="javascript:void(0)" onclick="toggleInvoicePaid(\''+inv.id+'\')" style="color:#888;font-size:10px;margin-left:4px;text-decoration:none;font-weight:600;">\u21a9</a>';
+    if(p>0) return '<span style="background:#ffa000;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">' + __('Partial') + '</span> <a href="javascript:void(0)" onclick="toggleInvoicePaid(\''+inv.id+'\')" style="color:#2E7D32;font-size:10px;margin-left:4px;text-decoration:none;font-weight:600;">' + __('Pay') + '</a>';
+    return '<span style="background:#c62828;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">' + __('Unpaid') + '</span> <a href="javascript:void(0)" onclick="toggleInvoicePaid(\''+inv.id+'\')" style="color:#4CAF50;font-size:10px;margin-left:4px;text-decoration:none;font-weight:600;">' + __('Pay') + '</a>';
 }
-function renderInvoices(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">        <h1>Invoice Management</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="Search invoices..." oninput="filterInvoices(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportInvoicesCSV()">⬇ CSV</button><button class="btn-primary" onclick="openInvoiceModal()">+ New Invoice</button></div></div><table class="data-table" id="inv-table"><thead><tr><th>#</th><th>Client</th><th>Date</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>${db.invoices.map(inv=>`<tr><td>${inv.id}</td><td>${inv.client}</td><td>${inv.date}</td><td>${parseFloat(inv.total).toLocaleString()} EGP</td><td style="text-align:right;white-space:nowrap;">${_invStatusBadge(inv)}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openInvoiceModal(db.invoices.find(x=>x.id===\'${inv.id}\'))">View / Edit</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateInvoice('${inv.id}')">Dup</button><button style="background:#4CAF50;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="printInvoiceDirect('${inv.id}')">Print</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadInvoicePDF('${inv.id}')">PDF</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${inv.phone||''}','Invoice','${inv.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="setTimeout(() => deleteRecord('invoices',\'${inv.id}\'), 0)">Delete</button></td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;padding:30px;color:#aaa;">Click "+ New Invoice" to get started</td></tr>'}</tbody></table>`;}
+function renderInvoices(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">        <h1>${__('Invoice Management')}</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search invoices...')}" oninput="filterInvoices(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportInvoicesCSV()">${__('⬇ CSV')}</button><button class="btn-primary" onclick="openInvoiceModal()">${__('+ New Invoice')}</button></div></div><table class="data-table" id="inv-table"><thead><tr><th>${__('#')}</th><th>${__('Client')}</th><th>${__('Date')}</th><th>${__('Total')}</th><th>${__('Status')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.invoices.map(inv=>`<tr><td>${inv.id}</td><td>${inv.client}</td><td>${inv.date}</td><td>${parseFloat(inv.total).toLocaleString()} EGP</td><td style="text-align:right;white-space:nowrap;">${_invStatusBadge(inv)}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openInvoiceModal(db.invoices.find(x=>x.id===\'${inv.id}\'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateInvoice('${inv.id}')">${__('Dup')}</button><button style="background:#4CAF50;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="printInvoiceDirect('${inv.id}')">${__('Print')}</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadInvoicePDF('${inv.id}')">${__('PDF')}</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${inv.phone||''}','Invoice','${inv.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="setTimeout(() => deleteRecord('invoices',\'${inv.id}\'), 0)">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;padding:30px;color:#aaa;">' + __('Click "+ New Invoice" to get started') + '</td></tr>'}</tbody></table>`;}
 function filterInvoices(q){const tbl=document.querySelector('#inv-table tbody');if(!tbl)return;const rows=tbl.querySelectorAll('tr'),lq=q.toLowerCase();rows.forEach(r=>{r.style.display=!lq||r.textContent.toLowerCase().includes(lq)?'':'none';});}
-function exportInvoicesCSV(){const rows=[['#','Client','Phone','Date','Due','Total','Paid','Balance'],...db.invoices.map(inv=>[inv.id,inv.client,inv.phone||'',inv.date,inv.due||'',inv.total,inv._paid||0,parseFloat(inv.total)-(inv._paid||0)])];const csv=rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_invoices_${_isoToday()}.csv`;a.click();}
+function exportInvoicesCSV(){const rows=[[__('#'),__('Client'),__('Phone'),__('Date'),__('Due'),__('Total'),__('Paid'),__('Balance')],...db.invoices.map(inv=>[inv.id,inv.client,inv.phone||'',inv.date,inv.due||'',inv.total,inv._paid||0,parseFloat(inv.total)-(inv._paid||0)])];const csv=rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_invoices_${_isoToday()}.csv`;a.click();}
 
 async function toggleInvoicePaid(id){const inv=db.invoices.find(x=>x.id===id);if(!inv)return;if((parseFloat(inv._paid)||0)>=(parseFloat(inv.total)||0))inv._paid=0;else inv._paid=parseFloat(inv.total)||0;await saveDB('invoices');renderInvoices(document.getElementById('view-container'));}
-function _qValidityBadge(validUntil,date){if(!validUntil)return'';const today=_isoToday();if(validUntil<today)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#c62828;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">Expired</span>`;const d1=new Date(today),d2=new Date(validUntil),diffDays=Math.ceil((d2-d1)/864e5);if(diffDays<=3)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#e65100;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">${diffDays}d left</span>`;if(date){const d3=new Date(date),daysSinceCreated=Math.ceil((d1-d3)/864e5);if(daysSinceCreated<=7)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#2E7D32;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">New</span>`;}return'';}
-function renderQuotations(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>Quotations / \u0639\u0631\u0648\u0636 \u0627\u0644\u0623\u0633\u0639\u0627\u0631</h1><div style="display:flex;gap:8px;align-items:center;">    <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="Search quotations..." oninput="filterQuotations(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportQuotationsCSV()">⬇ CSV</button><button class="btn-primary" onclick="openQuotationModal()">+ New Quotation</button></div></div><table class="data-table" id="q-table"><thead><tr><th>#</th><th>Client</th><th>Date</th><th>Valid Until</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead><tbody>${db.quotations.map(q=>`<tr><td>${q.id}</td><td>${q.client}</td><td>${q.date}</td><td>${q.validUntil||'—'}${_qValidityBadge(q.validUntil, q.date)}</td><td>${parseFloat(q.total||0).toLocaleString()} EGP</td><td><select onchange="updateQuotationStatus('${q.id}',this.value)" style="border:1px solid #ddd;padding:3px 8px;border-radius:4px;font-size:12px;font-weight:600;color:${STATUS_COLORS[q.status||'pending']};">${Object.keys(STATUS_LABELS).map(k=>`<option value="${k}" ${q.status===k?'selected':''}>${STATUS_LABELS[k]}</option>`).join('')}</select></td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openQuotationModal(db.quotations.find(x=>x.id==='${q.id}'))">View / Edit</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateQuotation('${q.id}')">Dup</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadQuotationPDF('${q.id}')">PDF</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${q.phone||''}','Quotation','${q.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('quotations','${q.id}')">Delete</button></td></tr>`).join('')||'<tr><td colspan="7" style="text-align:center;padding:30px;color:#aaa;">No quotations yet</td></tr>'}</tbody></table>`;}
+function _qValidityBadge(validUntil,date){if(!validUntil)return'';const today=_isoToday();if(validUntil<today)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#c62828;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">${__('Expired')}</span>`;const d1=new Date(today),d2=new Date(validUntil),diffDays=Math.ceil((d2-d1)/864e5);if(diffDays<=3)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#e65100;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">${diffDays}${__('d left')}</span>`;if(date){const d3=new Date(date),daysSinceCreated=Math.ceil((d1-d3)/864e5);if(daysSinceCreated<=7)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#2E7D32;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">${__('New')}</span>`;}return'';}
+function renderQuotations(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>${__('Quotations / عروض الأسعار')}</h1><div style="display:flex;gap:8px;align-items:center;">    <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search quotations...')}" oninput="filterQuotations(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportQuotationsCSV()">${__('⬇ CSV')}</button><button class="btn-primary" onclick="openQuotationModal()">${__('+ New Quotation')}</button></div></div><table class="data-table" id="q-table"><thead><tr><th>${__('#')}</th><th>${__('Client')}</th><th>${__('Date')}</th><th>${__('Valid Until')}</th><th>${__('Total')}</th><th>${__('Status')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.quotations.map(q=>`<tr><td>${q.id}</td><td>${q.client}</td><td>${q.date}</td><td>${q.validUntil||'—'}${_qValidityBadge(q.validUntil, q.date)}</td><td>${parseFloat(q.total||0).toLocaleString()} EGP</td><td><select onchange="updateQuotationStatus('${q.id}',this.value)" style="border:1px solid #ddd;padding:3px 8px;border-radius:4px;font-size:12px;font-weight:600;color:${STATUS_COLORS[q.status||'pending']};">${Object.keys(STATUS_LABELS).map(k=>`<option value="${k}" ${q.status===k?'selected':''}>${__(STATUS_LABELS[k])}</option>`).join('')}</select></td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openQuotationModal(db.quotations.find(x=>x.id==='${q.id}'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateQuotation('${q.id}')">${__('Dup')}</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadQuotationPDF('${q.id}')">${__('PDF')}</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${q.phone||''}','Quotation','${q.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('quotations','${q.id}')">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="7" style="text-align:center;padding:30px;color:#aaa;">' + __('No quotations yet') + '</td></tr>'}</tbody></table>`;}
 function filterQuotations(q){const tbl=document.querySelector('#q-table tbody');if(!tbl)return;const rows=tbl.querySelectorAll('tr'),lq=q.toLowerCase();rows.forEach(r=>{r.style.display=!lq||r.textContent.toLowerCase().includes(lq)?'':'none';});}
-function exportQuotationsCSV(){const rows=[['#','Client','Phone','Email','Date','Valid Until','Total','Status'],...db.quotations.map(q=>[q.id,q.client,q.phone||'',q.email||'',q.date,q.validUntil||'',q.total||0,q.status||'pending'])];const csv=rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_quotations_${_isoToday()}.csv`;a.click();}
+function exportQuotationsCSV(){const rows=[[__('#'),__('Client'),__('Phone'),__('Email'),__('Date'),__('Valid Until'),__('Total'),__('Status')],...db.quotations.map(q=>[q.id,q.client,q.phone||'',q.email||'',q.date,q.validUntil||'',q.total||0,q.status||'pending'])];const csv=rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_quotations_${_isoToday()}.csv`;a.click();}
 
-async function updateQuotationStatus(id,status){const q=db.quotations.find(x=>x.id===id);if(q){q.status=status;await saveDB('quotations');addNotification('update','Quotation Status Changed',`#${id} — ${q.client}: ${status}`);}}
-async function sendWhatsApp(phone,type,id){let num=(phone||'').replace(/[^0-9]/g,'');if(num&&num.startsWith('01'))num='2'+num;if(!num&&type!=='Test'){toast('No phone number for '+type+' #'+id,'warn');return;}try{const t=DbClient.getToken();const ep=type==='Quotation'?'quotation':'invoice';const r=await fetch('/api/pdf/'+ep+'/'+id,{headers:{'x-auth-token':t}});if(!r.ok){toast('Failed to generate PDF','error');return;}const b=await r.blob();const cd=r.headers.get('Content-Disposition');const m=cd&&cd.match(/filename="?(.+?)"?$/);const fn=m?m[1]:ep+'_'+id+'.pdf';const f=new File([b],fn,{type:'application/pdf'});if(navigator.share&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:fn});return;}catch(e){}}const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(a.href);toast('PDF downloaded. Send it to the client via WhatsApp.','info');}catch(e){toast('Error: '+e.message,'error');}}
+async function updateQuotationStatus(id,status){const q=db.quotations.find(x=>x.id===id);if(q){q.status=status;await saveDB('quotations');addNotification('update',__('Quotation Status Changed'),`#${id} — ${q.client}: ${status}`);}}
+async function sendWhatsApp(phone,type,id){let num=(phone||'').replace(/[^0-9]/g,'');if(num&&num.startsWith('01'))num='2'+num;if(!num&&type!=='Test'){toast(__('No phone number for ')+type+' #'+id,'warn');return;}try{const t=DbClient.getToken();const ep=type==='Quotation'?'quotation':'invoice';const r=await fetch('/api/pdf/'+ep+'/'+id,{headers:{'x-auth-token':t}});if(!r.ok){toast(__('Failed to generate PDF'),'error');return;}const b=await r.blob();const cd=r.headers.get('Content-Disposition');const m=cd&&cd.match(/filename="?(.+?)"?$/);const fn=m?m[1]:ep+'_'+id+'.pdf';const f=new File([b],fn,{type:'application/pdf'});if(navigator.share&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:fn});return;}catch(e){}}const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(a.href);toast(__('PDF downloaded. Send it to the client via WhatsApp.'),'info');}catch(e){toast(__('Error: ')+e.message,'error');}}
 
-function renderReceipts(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>Cash Receipts</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="Search receipts..." oninput="filterReceipts(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportReceiptsCSV()">⬇ CSV</button><button class="btn-primary" onclick="openReceiptModal()">+ New Receipt</button></div></div><table class="data-table" id="rec-table"><thead><tr><th>Ref No.</th><th>Received From</th><th>Amount</th><th>Date</th><th>Actions</th></tr></thead><tbody>${db.receipts.map(rec=>`<tr><td>${rec.id}</td><td>${rec.from}</td><td>${rec.amount}</td><td>${rec.date}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openReceiptModal(db.receipts.find(x=>x.id==='${rec.id}'))">View / Edit</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateReceipt('${rec.id}')">Dup</button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('receipts','${rec.id}')">Delete</button></td></tr>`).join('')||'<tr><td colspan="5" style="text-align:center;padding:30px;color:#aaa;">No receipts yet</td></tr>'}</tbody></table>`;}
+function renderReceipts(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>${__('Cash Receipts')}</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search receipts...')}" oninput="filterReceipts(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportReceiptsCSV()">${__('⬇ CSV')}</button><button class="btn-primary" onclick="openReceiptModal()">${__('+ New Receipt')}</button></div></div><table class="data-table" id="rec-table"><thead><tr><th>${__('Ref No.')}</th><th>${__('Received From')}</th><th>${__('Amount')}</th><th>${__('Date')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.receipts.map(rec=>`<tr><td>${rec.id}</td><td>${rec.from}</td><td>${rec.amount}</td><td>${rec.date}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openReceiptModal(db.receipts.find(x=>x.id==='${rec.id}'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateReceipt('${rec.id}')">${__('Dup')}</button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('receipts','${rec.id}')">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="5" style="text-align:center;padding:30px;color:#aaa;">' + __('No receipts yet') + '</td></tr>'}</tbody></table>`;}
 function filterReceipts(q){const tbl=document.querySelector('#rec-table tbody');if(!tbl)return;const rows=tbl.querySelectorAll('tr'),lq=q.toLowerCase();rows.forEach(r=>{r.style.display=!lq||r.textContent.toLowerCase().includes(lq)?'':'none';});}
-function exportReceiptsCSV(){const rows=[['#','Received From','Phone','Email','Amount','Method','Description','Date'],...db.receipts.map(rec=>[rec.id,rec.from,rec.phone||'',rec.email||'',rec.amount,rec.method||'',rec.desc||'',rec.date])];const csv=rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_receipts_${_isoToday()}.csv`;a.click();}
+function exportReceiptsCSV(){const rows=[[__('#'),__('Received From'),__('Phone'),__('Email'),__('Amount'),__('Method'),__('Description'),__('Date')],...db.receipts.map(rec=>[rec.id,rec.from,rec.phone||'',rec.email||'',rec.amount,rec.method||'',rec.desc||'',rec.date])];const csv=rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_receipts_${_isoToday()}.csv`;a.click();}
 
 // ... (rest of the code remains the same)

@@ -3,22 +3,22 @@
 // ═══════════════════════════════════════════
 
 const STAGES = [
-  { id:'new',         label:'New Lead',      emoji:'🔵', color:'#1565C0' },
-  { id:'contact',     label:'Contacted',     emoji:`${icon('?')}`, color:'#e65100' },
-  { id:'proposal',    label:'Proposal Sent', emoji:`${icon('f')}`, color:'#6a1b9a' },
-  { id:'negotiation', label:'Negotiation',   emoji:`${icon('u')}`, color:'#2E7D32' },
-  { id:'won',         label:'Won',           emoji:`${icon('t')}`, color:'#4CAF50' },
-  { id:'lost',        label:'Lost',          emoji:`${icon('x')}`, color:'#c62828' }
+  { id:'new',         label:__('New Lead'),      emoji:'🔵', color:'#1565C0' },
+  { id:'contact',     label:__('Contacted'),     emoji:`${icon('?')}`, color:'#e65100' },
+  { id:'proposal',    label:__('Proposal Sent'), emoji:`${icon('f')}`, color:'#6a1b9a' },
+  { id:'negotiation', label:__('Negotiation'),   emoji:`${icon('u')}`, color:'#2E7D32' },
+  { id:'won',         label:__('Won'),           emoji:`${icon('t')}`, color:'#4CAF50' },
+  { id:'lost',        label:__('Lost'),          emoji:`${icon('x')}`, color:'#c62828' }
 ];
 
 const ACT_TYPES = {
-  call:         { label:'Phone Call',       emoji:`${icon('?')}`, bg:'var(--act-call-bg)' },
-  email:        { label:'Email',            emoji:`${icon('i')}`, bg:'var(--act-email-bg)' },
-  meet:         { label:'Meeting',          emoji:`${icon('u')}`, bg:'var(--act-meet-bg)' },
-  maintenance:  { label:'Maintenance',      emoji:`${icon('k')}`, bg:'var(--act-maint-bg)' },
-  installation: { label:'Installation',     emoji:`${icon('o')}`,  bg:'var(--act-install-bg)' },
-  supply:       { label:'Supply / Delivery',emoji:`${icon('p')}`, bg:'var(--act-supply-bg)' },
-  note:         { label:'Note',             emoji:`${icon('i')}`, bg:'var(--act-note-bg)' }
+  call:         { label:__('Phone Call'),       emoji:`${icon('?')}`, bg:'var(--act-call-bg)' },
+  email:        { label:__('Email'),            emoji:`${icon('i')}`, bg:'var(--act-email-bg)' },
+  meet:         { label:__('Meeting'),          emoji:`${icon('u')}`, bg:'var(--act-meet-bg)' },
+  maintenance:  { label:__('Maintenance'),      emoji:`${icon('k')}`, bg:'var(--act-maint-bg)' },
+  installation: { label:__('Installation'),     emoji:`${icon('o')}`,  bg:'var(--act-install-bg)' },
+  supply:       { label:__('Supply / Delivery'),emoji:`${icon('p')}`, bg:'var(--act-supply-bg)' },
+  note:         { label:__('Note'),             emoji:`${icon('i')}`, bg:'var(--act-note-bg)' }
 };
 
 let _crmTab = 'pipeline';
@@ -29,19 +29,19 @@ function renderCRM(container, tab) {
     <div style="margin-bottom:20px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
         <div>
-          <h1 style="font-size:22px;" id="crm-title">${icon('j')} CRM — Sales Pipeline</h1>
-          <p style="color:var(--text-muted,#888);font-size:13px;" id="crm-sub">Manage leads, deals and client relationships</p>
+          <h1 style="font-size:22px;" id="crm-title">${icon('j')} ${__('CRM — Sales Pipeline')}</h1>
+          <p style="color:var(--text-muted,#888);font-size:13px;" id="crm-sub">${__('Manage leads, deals and client relationships')}</p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap" id="crm-actions">
-          <button class="btn btn-outline" onclick="openActivityModal()">${icon('c')} Log Activity</button>
-          <button class="btn btn-primary" onclick="openDealModal()">＋ Add Lead / Deal</button>
+          <button class="btn btn-outline" onclick="openActivityModal()">${icon('c')} ${__('Log Activity')}</button>
+          <button class="btn btn-primary" onclick="openDealModal()">＋ ${__('Add Lead / Deal')}</button>
         </div>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:16px;border-bottom:1px solid var(--border-color,#eee);padding-bottom:8px;">
-        <button class="crm-tab ${_crmTab==='pipeline'?'active':''}" onclick="switchCRMTab('pipeline')">${icon('j')} Pipeline</button>
-        <button class="crm-tab ${_crmTab==='leads'?'active':''}" onclick="switchCRMTab('leads')">${icon('u')} Leads & Deals <span class="crm-badge" id="leads-badge">${(db.leads||[]).length}</span></button>
-        <button class="crm-tab ${_crmTab==='activities'?'active':''}" onclick="switchCRMTab('activities')">${icon('c')} Activities <span class="crm-badge" id="act-badge" style="background:#e65100;">${(db.activities||[]).filter(a=>!a.done).length}</span></button>
-        <button class="crm-tab ${_crmTab==='analytics'?'active':''}" onclick="switchCRMTab('analytics')">${icon('g')} Analytics</button>
+        <button class="crm-tab ${_crmTab==='pipeline'?'active':''}" onclick="switchCRMTab('pipeline')">${icon('j')} ${__('Pipeline')}</button>
+        <button class="crm-tab ${_crmTab==='leads'?'active':''}" onclick="switchCRMTab('leads')">${icon('u')} ${__('Leads & Deals')} <span class="crm-badge" id="leads-badge">${(db.leads||[]).length}</span></button>
+        <button class="crm-tab ${_crmTab==='activities'?'active':''}" onclick="switchCRMTab('activities')">${icon('c')} ${__('Activities')} <span class="crm-badge" id="act-badge" style="background:#e65100;">${(db.activities||[]).filter(a=>!a.done).length}</span></button>
+        <button class="crm-tab ${_crmTab==='analytics'?'active':''}" onclick="switchCRMTab('analytics')">${icon('g')} ${__('Analytics')}</button>
       </div>
       <div class="stats-row" id="crm-stats"></div>
     </div>
@@ -57,17 +57,17 @@ function switchCRMTab(tab) {
   ));
   if (btn) btn.classList.add('active');
   const titles = {
-    pipeline:   [`${icon('j')} CRM — Sales Pipeline`,   'Drag deals between stages'],
-    leads:      [`${icon('u')} Leads & Deals`,           'Full list of all leads and deals'],
-    activities: [`${icon('c')} Activity Log`,            'Calls, meetings, maintenance, installations'],
-    analytics:  [`${icon('g')} CRM Analytics`,           'Performance metrics and conversion stats']
+    pipeline:   [__('CRM — Sales Pipeline'),   __('Drag deals between stages')],
+    leads:      [__('Leads & Deals'),           __('Full list of all leads and deals')],
+    activities: [__('Activity Log'),            __('Calls, meetings, maintenance, installations')],
+    analytics:  [__('CRM Analytics'),           __('Performance metrics and conversion stats')]
   };
   document.getElementById('crm-title').textContent = titles[tab][0];
   document.getElementById('crm-sub').textContent = titles[tab][1];
   const actionsMap = {
-    pipeline:   `<button class="btn btn-outline" onclick="openActivityModal()">${icon('c')} Log Activity</button><button class="btn btn-primary" onclick="openDealModal()">＋ Add Lead / Deal</button>`,
-    leads:      `<button class="btn btn-outline" onclick="exportCRMCSV('leads')">⬇ Export CSV</button><button class="btn btn-primary" onclick="openDealModal()">＋ Add Lead</button>`,
-    activities: `<button class="btn btn-outline" onclick="exportCRMCSV('activities')">⬇ Export CSV</button><button class="btn btn-primary" onclick="openActivityModal()">＋ Log Activity</button>`,
+    pipeline:   `<button class="btn btn-outline" onclick="openActivityModal()">${icon('c')} ${__('Log Activity')}</button><button class="btn btn-primary" onclick="openDealModal()">＋ ${__('Add Lead / Deal')}</button>`,
+    leads:      `<button class="btn btn-outline" onclick="exportCRMCSV('leads')">⬇ ${__('Export CSV')}</button><button class="btn btn-primary" onclick="openDealModal()">＋ ${__('Add Lead')}</button>`,
+    activities: `<button class="btn btn-outline" onclick="exportCRMCSV('activities')">⬇ ${__('Export CSV')}</button><button class="btn btn-primary" onclick="openActivityModal()">＋ ${__('Log Activity')}</button>`,
     analytics:  ``
   };
   document.getElementById('crm-actions').innerHTML = actionsMap[tab] || '';
@@ -94,13 +94,13 @@ function renderCRMStats() {
   const el = document.getElementById('crm-stats');
   if (!el) return;
   el.innerHTML = `
-    <div class="scard">   <h4>Total Leads</h4>    <p>${leads.length}</p></div>
-    <div class="scard b"> <h4>Open Deals</h4>     <p>${open.length}</p></div>
-    <div class="scard">   <h4>Pipeline Value</h4> <p>EGP ${(total/1000).toFixed(0)}K</p></div>
-    <div class="scard a"> <h4>Won Deals</h4>      <p>${won.length}</p></div>
-    <div class="scard">   <h4>Won Value</h4>      <p>EGP ${(wonV/1000).toFixed(0)}K</p></div>
-    <div class="scard r"> <h4>Conversion</h4>     <p>${cr}%</p></div>
-    <div class="scard p"> <h4>Pending Actions</h4><p>${pendAct}</p></div>`;
+    <div class="scard">   <h4>${__('Total Leads')}</h4>    <p>${leads.length}</p></div>
+    <div class="scard b"> <h4>${__('Open Deals')}</h4>     <p>${open.length}</p></div>
+    <div class="scard">   <h4>${__('Pipeline Value')}</h4> <p>EGP ${(total/1000).toFixed(0)}K</p></div>
+    <div class="scard a"> <h4>${__('Won Deals')}</h4>      <p>${won.length}</p></div>
+    <div class="scard">   <h4>${__('Won Value')}</h4>      <p>EGP ${(wonV/1000).toFixed(0)}K</p></div>
+    <div class="scard r"> <h4>${__('Conversion')}</h4>     <p>${cr}%</p></div>
+    <div class="scard p"> <h4>${__('Pending Actions')}</h4><p>${pendAct}</p></div>`;
   updateBadges();
 }
 
@@ -139,7 +139,7 @@ function renderPipeline() {
               ${cards.map(c => dealCardHTML(c)).join('')}
             </div>
             <button style="padding:7px 12px;border:none;background:transparent;color:var(--text-muted,#888);cursor:pointer;font-size:12px;border-top:1px solid var(--border-color,#eee);width:100%;text-align:left;"
-              onclick="openDealModalStage('${s.id}')">＋ Add deal</button>
+              onclick="openDealModalStage('${s.id}')">＋ ${__('Add deal')}</button>
           </div>`;
         }).join('')}
       </div>
@@ -158,7 +158,7 @@ function dealCardHTML(c) {
       <div style="font-size:12px;font-weight:700;margin-bottom:2px;padding-right:12px;">${c.name}</div>
       <div style="font-size:10px;color:var(--text-muted,#888);margin-bottom:6px;">${c.company||''} ${c.source?'· '+c.source:''}</div>
       <div style="font-size:13px;font-weight:700;color:var(--accent-green,#2E7D32);">EGP ${parseFloat(c.value||0).toLocaleString()}</div>
-      ${daysIn!==null?`<div style="font-size:9px;color:var(--text-muted,#888);margin-top:4px;">${daysIn}d in stage</div>`:''}
+      ${daysIn!==null?`<div style="font-size:9px;color:var(--text-muted,#888);margin-top:4px;">${daysIn}${__('d in stage')}</div>`:''}
       <div style="font-size:9px;color:var(--text-muted,#888);float:right;margin-top:2px;">${c.closeDate||''}</div>
     </div>`;
 }
@@ -178,23 +178,23 @@ async function dropDeal(e, stage) {
 function renderLeadsTable() {
   const leads = db.leads || [];
   const pillMap = {new:'pill-new',contact:'pill-contact',proposal:'pill-proposal',negotiation:'pill-nego',won:'pill-won',lost:'pill-lost'};
-  const prioHTML = {high:'<span style="color:#c62828;font-weight:700;">▲ High</span>',medium:'<span style="color:#e65100;">● Medium</span>',low:'<span style="color:#66BB6A;">▼ Low</span>'};
+  const prioHTML = {high:'<span style="color:#c62828;font-weight:700;">▲ ' + __('High') + '</span>',medium:'<span style="color:#e65100;">● ' + __('Medium') + '</span>',low:'<span style="color:#66BB6A;">▼ ' + __('Low') + '</span>'};
   document.getElementById('crm-panel').innerHTML = `
     <div style="background:var(--card-bg,#fff);border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.05);overflow:hidden;">
       <div style="padding:16px 20px;border-bottom:1px solid var(--border-color,#eee);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-        <h3 style="font-size:15px;font-weight:700;">All Leads & Deals (${leads.length})</h3>
+        <h3 style="font-size:15px;font-weight:700;">${__('All Leads & Deals')} (${leads.length})</h3>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input type="text" placeholder="Search name or company…" oninput="filterLeads(this.value)"
+          <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input type="text" placeholder="${__('Search name or company…')}" oninput="filterLeads(this.value)"
             style="border:1.5px solid var(--border-color,#ddd);padding:8px 12px 8px 34px;border-radius:7px;font-size:13px;outline:none;width:220px;background:var(--card-bg,#fff);color:var(--text-main,#333);box-sizing:border-box;"></div>
-          <button class="btn btn-outline btn-sm" onclick="exportCRMCSV('leads')">⬇ Export CSV</button>
-          <button class="btn btn-primary btn-sm" onclick="openDealModal()">＋ Add Lead</button>
+          <button class="btn btn-outline btn-sm" onclick="exportCRMCSV('leads')">⬇ ${__('Export CSV')}</button>
+          <button class="btn btn-primary btn-sm" onclick="openDealModal()">＋ ${__('Add Lead')}</button>
         </div>
       </div>
       <div style="overflow-x:auto">
         <table class="ct" id="leads-tbl">
           <thead><tr>
-            <th>#</th><th>Contact</th><th>Company</th><th>Phone</th>
-            <th>Value</th><th>Stage</th><th>Priority</th><th>Source</th><th>Close Date</th><th>Actions</th>
+            <th>${__('#')}</th><th>${__('Contact')}</th><th>${__('Company')}</th><th>${__('Phone')}</th>
+            <th>${__('Value')}</th><th>${__('Stage')}</th><th>${__('Priority')}</th><th>${__('Source')}</th><th>${__('Close Date')}</th><th>${__('Actions')}</th>
           </tr></thead>
           <tbody>${leadsRows(leads)}</tbody>
         </table>
@@ -203,9 +203,9 @@ function renderLeadsTable() {
 }
 
 function leadsRows(arr) {
-  if (!arr.length) return `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--text-muted,#888);">No leads yet — click "＋ Add Lead" to start.</td></tr>`;
+  if (!arr.length) return `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--text-muted,#888);">${__('No leads yet — click "＋ Add Lead" to start.')}</td></tr>`;
   const pillMap = {new:'pill-new',contact:'pill-contact',proposal:'pill-proposal',negotiation:'pill-nego',won:'pill-won',lost:'pill-lost'};
-  const prioHTML = {high:'<b style="color:#c62828">▲ High</b>',medium:'<span style="color:#e65100">● Med</span>',low:'<span style="color:#66BB6A">▼ Low</span>'};
+  const prioHTML = {high:'<b style="color:#c62828">▲ ' + __('High') + '</b>',medium:'<span style="color:#e65100">● ' + __('Med') + '</span>',low:'<span style="color:#66BB6A">▼ ' + __('Low') + '</span>'};
   return arr.map((c,i) => `
     <tr>
       <td style="color:var(--text-muted,#888)">${i+1}</td>
@@ -218,8 +218,8 @@ function leadsRows(arr) {
       <td>${c.source||'—'}</td>
       <td>${c.closeDate||'—'}</td>
       <td style="white-space:nowrap">
-        <button class="btn btn-outline btn-xs" onclick="openEditModal('${c.id}')">Edit</button>
-        <button class="btn btn-danger btn-xs" style="margin-left:4px" onclick="confirmDeleteDeal('${c.id}')">Del</button>
+        <button class="btn btn-outline btn-xs" onclick="openEditModal('${c.id}')">${__('Edit')}</button>
+        <button class="btn btn-danger btn-xs" style="margin-left:4px" onclick="confirmDeleteDeal('${c.id}')">${__('Del')}</button>
       </td>
     </tr>`).join('');
 }
@@ -239,20 +239,20 @@ function renderActivities() {
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px">
       <div style="background:var(--card-bg,#fff);border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.05);overflow:hidden;">
         <div style="padding:16px 20px;border-bottom:1px solid var(--border-color,#eee);display:flex;justify-content:space-between;align-items:center;">
-          <h3 style="font-size:15px;font-weight:700;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Pending (${pending.length})</h3>
-          <button class="btn btn-primary btn-sm" onclick="openActivityModal()">＋ Log</button>
+          <h3 style="font-size:15px;font-weight:700;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> ${__('Pending')} (${pending.length})</h3>
+          <button class="btn btn-primary btn-sm" onclick="openActivityModal()">＋ ${__('Log')}</button>
         </div>
         <div style="padding:14px 18px;display:flex;flex-direction:column;gap:10px;">
-          ${pending.length ? pending.slice().reverse().map(a => actItemHTML(a)).join('') : '<div style="text-align:center;padding:36px 20px;color:var(--text-muted,#888);"><div style="font-size:36px;margin-bottom:10px;">' + icon('t') + '</div><p>All caught up!</p></div>'}
+          ${pending.length ? pending.slice().reverse().map(a => actItemHTML(a)).join('') : '<div style="text-align:center;padding:36px 20px;color:var(--text-muted,#888);"><div style="font-size:36px;margin-bottom:10px;">' + icon('t') + '</div><p>' + __('All caught up!') + '</p></div>'}
         </div>
       </div>
       <div style="background:var(--card-bg,#fff);border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,.05);overflow:hidden;">
         <div style="padding:16px 20px;border-bottom:1px solid var(--border-color,#eee);display:flex;justify-content:space-between;align-items:center;">
-          <h3 style="font-size:15px;font-weight:700;">${icon('t')} Completed (${completed.length})</h3>
-          <button class="btn btn-outline btn-sm" onclick="exportCRMCSV('activities')">⬇ CSV</button>
+          <h3 style="font-size:15px;font-weight:700;">${icon('t')} ${__('Completed')} (${completed.length})</h3>
+          <button class="btn btn-outline btn-sm" onclick="exportCRMCSV('activities')">${__('⬇')} ${__('CSV')}</button>
         </div>
         <div style="padding:14px 18px;display:flex;flex-direction:column;gap:10px;">
-          ${completed.length ? completed.slice().reverse().slice(0,20).map(a => actItemHTML(a)).join('') : '<div style="text-align:center;padding:36px 20px;color:var(--text-muted,#888);"><div style="font-size:36px;margin-bottom:10px;">' + icon('c') + '</div><p>No completed activities yet</p></div>'}
+          ${completed.length ? completed.slice().reverse().slice(0,20).map(a => actItemHTML(a)).join('') : '<div style="text-align:center;padding:36px 20px;color:var(--text-muted,#888);"><div style="font-size:36px;margin-bottom:10px;">' + icon('c') + '</div><p>' + __('No completed activities yet') + '</p></div>'}
         </div>
       </div>
     </div>`;
@@ -276,7 +276,7 @@ function actItemHTML(a) {
       </div>
       <div style="display:flex;gap:5px;flex-shrink:0;margin-top:2px;">
         ${!done
-          ? `<button class="btn btn-success btn-xs" onclick="markActDone('${a.id}')">✓ Done</button>`
+          ? `<button class="btn btn-success btn-xs" onclick="markActDone('${a.id}')">✓ ${__('Done')}</button>`
           : `<button class="btn btn-outline btn-xs" onclick="markActDone('${a.id}')">↩</button>`}
         <button class="btn btn-outline btn-xs" onclick="openEditActivityModal('${a.id}')">${icon('e')}</button>
         <button class="btn btn-danger btn-xs" onclick="deleteActivity('${a.id}')">×</button>
@@ -326,15 +326,15 @@ function renderAnalytics() {
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;">
       <div style="background:var(--card-bg,#fff);border-radius:10px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
-        <h3 style="margin-bottom:14px;font-size:14px;">Pipeline by Stage</h3>
+        <h3 style="margin-bottom:14px;font-size:14px;">${__('Pipeline by Stage')}</h3>
         <canvas id="stageChart" height="220"></canvas>
       </div>
       <div style="background:var(--card-bg,#fff);border-radius:10px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
-        <h3 style="margin-bottom:14px;font-size:14px;">Leads by Source</h3>
+        <h3 style="margin-bottom:14px;font-size:14px;">${__('Leads by Source')}</h3>
         <canvas id="sourceChart" height="220"></canvas>
       </div>
       <div style="background:var(--card-bg,#fff);border-radius:10px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
-        <h3 style="margin-bottom:14px;font-size:14px;">Activity Types</h3>
+        <h3 style="margin-bottom:14px;font-size:14px;">${__('Activity Types')}</h3>
         <canvas id="actChart" height="220"></canvas>
       </div>
     </div>`;
@@ -396,38 +396,38 @@ function _renderDealModal(existing, preStage) {
   const stageOpts = STAGES.map(s => `<option value="${s.id}" ${(r.stage||preStage||'new')===s.id?'selected':''}>${s.emoji} ${s.label}</option>`).join('');
   openOverlay(`
     <div class="cm-header">
-      <h3>${existing ? `${icon('e')} Edit Deal` : '＋ New Lead / Deal'}</h3>
+      <h3>${existing ? `${icon('e')} ${__('Edit Deal')}` : `＋ ${__('New Lead / Deal')}`}</h3>
       <button class="cm-close" onclick="closeOverlay()">×</button>
     </div>
     <div class="cm-body">
       <input type="hidden" id="dm-id" value="${r.id||''}">
       <div class="form-row">
-        <div class="fg" style="grid-column:1/-1"><label>Contact Name *</label><input id="dm-name" type="text" value="${r.name||''}" placeholder="Ahmed Mohamed"></div>
-        <div class="fg"><label>Company</label><input id="dm-company" type="text" value="${r.company||''}"></div>
-        <div class="fg"><label>Phone</label><input id="dm-phone" type="text" value="${r.phone||''}"></div>
-        <div class="fg"><label>Email</label><input id="dm-email" type="email" value="${r.email||''}"></div>
-        <div class="fg"><label>Deal Value (EGP)</label><input id="dm-value" type="number" value="${r.value||''}"></div>
-        <div class="fg"><label>Stage</label><select id="dm-stage">${stageOpts}</select></div>
-        <div class="fg"><label>Priority</label>
+        <div class="fg" style="grid-column:1/-1"><label>${__('Contact Name *')}</label><input id="dm-name" type="text" value="${r.name||''}" placeholder="Ahmed Mohamed"></div>
+        <div class="fg"><label>${__('Company')}</label><input id="dm-company" type="text" value="${r.company||''}"></div>
+        <div class="fg"><label>${__('Phone')}</label><input id="dm-phone" type="text" value="${r.phone||''}"></div>
+        <div class="fg"><label>${__('Email')}</label><input id="dm-email" type="email" value="${r.email||''}"></div>
+        <div class="fg"><label>${__('Deal Value (EGP)')}</label><input id="dm-value" type="number" value="${r.value||''}"></div>
+        <div class="fg"><label>${__('Stage')}</label><select id="dm-stage">${stageOpts}</select></div>
+        <div class="fg"><label>${__('Priority')}</label>
           <select id="dm-priority">
-            <option value="high"   ${r.priority==='high'  ?'selected':''}>▲ High</option>
-            <option value="medium" ${r.priority==='medium'?'selected':''}>● Medium</option>
-            <option value="low"    ${r.priority==='low'   ?'selected':''}>▼ Low</option>
+            <option value="high"   ${r.priority==='high'  ?'selected':''}>▲ ${__('High')}</option>
+            <option value="medium" ${r.priority==='medium'?'selected':''}>● ${__('Medium')}</option>
+            <option value="low"    ${r.priority==='low'   ?'selected':''}>▼ ${__('Low')}</option>
           </select>
         </div>
-        <div class="fg"><label>Source</label>
+        <div class="fg"><label>${__('Source')}</label>
           <select id="dm-source">
-            ${['Referral','Website','Social Media','Cold Call','Exhibition','Other'].map(s=>`<option value="${s.toLowerCase().replace(' ','_')}" ${r.source===s.toLowerCase().replace(' ','_')?'selected':''}>${s}</option>`).join('')}
+            ${[__('Referral'),__('Website'),__('Social Media'),__('Cold Call'),__('Exhibition'),__('Other')].map(s=>`<option value="${s.toLowerCase().replace(' ','_')}" ${r.source===s.toLowerCase().replace(' ','_')?'selected':''}>${s}</option>`).join('')}
           </select>
         </div>
-        <div class="fg"><label>Expected Close Date</label><input id="dm-close" type="date" value="${r.closeDate||''}"></div>
-        <div class="fg" style="grid-column:1/-1"><label>Notes</label><textarea id="dm-notes">${r.notes||''}</textarea></div>
+        <div class="fg"><label>${__('Expected Close Date')}</label><input id="dm-close" type="date" value="${r.closeDate||''}"></div>
+        <div class="fg" style="grid-column:1/-1"><label>${__('Notes')}</label><textarea id="dm-notes">${r.notes||''}</textarea></div>
       </div>
     </div>
     <div class="cm-footer">
-      ${existing?`<button class="btn btn-danger btn-sm" onclick="confirmDeleteDeal('${r.id}');closeOverlay()">Delete</button>`:''}
-      <button class="btn btn-outline" onclick="closeOverlay()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveDealForm(${existing?'true':'false'})">${existing?'Update':'Save Lead'}</button>
+      ${existing?`<button class="btn btn-danger btn-sm" onclick="confirmDeleteDeal('${r.id}');closeOverlay()">${__('Delete')}</button>`:''}
+      <button class="btn btn-outline" onclick="closeOverlay()">${__('Cancel')}</button>
+      <button class="btn btn-primary" onclick="saveDealForm(${existing?'true':'false'})">${existing?__('Update'):__('Save Lead')}</button>
     </div>`);
 }
 
@@ -438,7 +438,7 @@ function openEditModal(id) {
 
 async function saveDealForm(isEdit) {
   const name = document.getElementById('dm-name').value.trim();
-  if (!name) { alert('Contact name is required'); return; }
+  if (!name) { alert(__('Contact name is required')); return; }
   const id = document.getElementById('dm-id').value;
   const rec = {
     id:        id || Date.now().toString(),
@@ -481,28 +481,28 @@ function openActivityModal(existing) {
   const typeOpts = Object.entries(ACT_TYPES).map(([k,v]) =>
     `<option value="${k}" ${(a.type||'call')===k?'selected':''}>${v.emoji} ${v.label}</option>`).join('');
   const leads = db.leads || [];
-  const leadOpts = '<option value="">— General / No Lead —</option>' +
+  const leadOpts = '<option value="">' + __('— General / No Lead —') + '</option>' +
     leads.map(l => `<option value="${l.id}" ${a.leadId===l.id?'selected':''}>${l.name}${l.company?' ('+l.company+')':''}</option>`).join('');
 
   openOverlay(`
     <div class="cm-header">
-      <h3>${existing ? `${icon('e')} Edit Activity` : `${icon('c')} Log Activity`}</h3>
+      <h3>${existing ? `${icon('e')} ${__('Edit Activity')}` : `${icon('c')} ${__('Log Activity')}`}</h3>
       <button class="cm-close" onclick="closeOverlay()">×</button>
     </div>
     <div class="cm-body">
       <input type="hidden" id="am-id" value="${a.id||''}">
       <div class="form-row">
-        <div class="fg"><label>Activity Type</label><select id="am-type">${typeOpts}</select></div>
-        <div class="fg"><label>Related Lead</label><select id="am-lead">${leadOpts}</select></div>
-        <div class="fg" style="grid-column:1/-1"><label>Description *</label><textarea id="am-desc" placeholder="What happened or needs to be done?">${a.desc||a.description||''}</textarea></div>
-        <div class="fg"><label>Date</label><input id="am-date" type="date" value="${a.date||today}"></div>
-        <div class="fg"><label>Next Action / Follow-up</label><input id="am-next" type="text" value="${a.next||''}" placeholder="Follow up in 3 days…"></div>
+        <div class="fg"><label>${__('Activity Type')}</label><select id="am-type">${typeOpts}</select></div>
+        <div class="fg"><label>${__('Related Lead')}</label><select id="am-lead">${leadOpts}</select></div>
+        <div class="fg" style="grid-column:1/-1"><label>${__('Description *')}</label><textarea id="am-desc" placeholder="${__('What happened or needs to be done?')}">${a.desc||a.description||''}</textarea></div>
+        <div class="fg"><label>${__('Date')}</label><input id="am-date" type="date" value="${a.date||today}"></div>
+        <div class="fg"><label>${__('Next Action / Follow-up')}</label><input id="am-next" type="text" value="${a.next||''}" placeholder="${__('Follow up in 3 days…')}"></div>
       </div>
     </div>
     <div class="cm-footer">
-      ${existing?`<button class="btn btn-danger btn-sm" onclick="deleteActivity('${a.id}');closeOverlay()">Delete</button>`:''}
-      <button class="btn btn-outline" onclick="closeOverlay()">Cancel</button>
-      <button class="btn btn-primary" onclick="saveActivityForm(${existing?'true':'false'})">Save Activity</button>
+      ${existing?`<button class="btn btn-danger btn-sm" onclick="deleteActivity('${a.id}');closeOverlay()">${__('Delete')}</button>`:''}
+      <button class="btn btn-outline" onclick="closeOverlay()">${__('Cancel')}</button>
+      <button class="btn btn-primary" onclick="saveActivityForm(${existing?'true':'false'})">${__('Save Activity')}</button>
     </div>`);
 }
 
@@ -513,7 +513,7 @@ function openEditActivityModal(id) {
 
 async function saveActivityForm(isEdit) {
   const desc = document.getElementById('am-desc').value.trim();
-  if (!desc) { alert('Description is required'); return; }
+  if (!desc) { alert(__('Description is required')); return; }
   const id     = document.getElementById('am-id').value;
   const leadId = document.getElementById('am-lead').value;
   const leads = db.leads || [];
@@ -549,7 +549,7 @@ function exportCRMCSV(type) {
   if (type === 'leads') {
     filename = `optech_leads_${todayStr}.csv`;
     rows = [
-      ['#','Name','Company','Phone','Email','Value (EGP)','Stage','Priority','Source','Close Date','Notes','Created'],
+      [__('#'),__('Name'),__('Company'),__('Phone'),__('Email'),__('Value (EGP)'),__('Stage'),__('Priority'),__('Source'),__('Close Date'),__('Notes'),__('Created')],
       ...leads.map((l,i) => [
         i+1, l.name, l.company||'', l.phone||'', l.email||'',
         l.value||0, STAGES.find(s=>s.id===l.stage)?.label||l.stage,
@@ -559,10 +559,10 @@ function exportCRMCSV(type) {
   } else if (type === 'activities') {
     filename = `optech_activities_${todayStr}.csv`;
     rows = [
-      ['#','Type','Description','Lead','Date','Next Action','Status','Created'],
+      [__('#'),__('Type'),__('Description'),__('Lead'),__('Date'),__('Next Action'),__('Status'),__('Created')],
       ...activities.map((a,i) => [
         i+1, ACT_TYPES[a.type]?.label||a.type, a.desc||a.description||'', a.leadName||'',
-        a.date||'', a.next||'', a.done?'Done':'Pending', a.created?a.created.slice(0,10):''
+        a.date||'', a.next||'', a.done?__('Done'):__('Pending'), a.created?a.created.slice(0,10):''
       ])
     ];
   }

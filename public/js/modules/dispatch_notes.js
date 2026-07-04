@@ -2,28 +2,28 @@ var _dispatchNum = parseInt(_ls('lastDispatchNum')) || 1;
 
 function renderDispatchNotes(container) {
   var html = '<div style="padding:20px;">';
-  html += '<div class="section-header"><h2 style="margin:0;"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-4px;margin-left:8px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg> أذون الصرف</h2>';
-  html += '<button onclick="openDispatchModal()" style="'+B('#1A4325')+'margin-right:12px;">+ إذن صرف جديد</button></div>';
+  html += '<div class="section-header"><h2 style="margin:0;"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-4px;margin-left:8px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg> ' + __('أذون الصرف') + '</h2>';
+  html += '<button onclick="openDispatchModal()" style="'+B('#1A4325')+'margin-right:12px;">' + __('+ إذن صرف جديد') + '</button></div>';
 
   var notes = db.dispatch_notes || [];
   // Stats row
   var pending = notes.filter(function(n){return n.status !== 'delivered'}).length;
   html += '<div class="stats-row" style="display:flex;gap:12px;margin:20px 0;flex-wrap:wrap;">';
-  html += '<div class="stat-card" style="flex:1;min-width:140px;background:var(--card-bg,white);border-radius:10px;padding:18px;box-shadow:0 2px 8px rgba(0,0,0,.08);text-align:center;border-right:3px solid #1A4325;"><div style="font-size:28px;font-weight:700;color:var(--text-color,#333);">'+notes.length+'</div><div style="font-size:12px;color:var(--text-muted,#888);margin-top:4px;">📋 إجمالي الأذون</div></div>';
-  html += '<div class="stat-card" style="flex:1;min-width:140px;background:var(--card-bg,white);border-radius:10px;padding:18px;box-shadow:0 2px 8px rgba(0,0,0,.08);text-align:center;border-right:3px solid #e65100;"><div style="font-size:28px;font-weight:700;color:#e65100;">'+pending+'</div><div style="font-size:12px;color:var(--text-muted,#888);margin-top:4px;">⏳ قيد التنفيذ</div></div>';
+  html += '<div class="stat-card" style="flex:1;min-width:140px;background:var(--card-bg,white);border-radius:10px;padding:18px;box-shadow:0 2px 8px rgba(0,0,0,.08);text-align:center;border-right:3px solid #1A4325;"><div style="font-size:28px;font-weight:700;color:var(--text-color,#333);">'+notes.length+'</div><div style="font-size:12px;color:var(--text-muted,#888);margin-top:4px;">' + __('📋 إجمالي الأذون') + '</div></div>';
+  html += '<div class="stat-card" style="flex:1;min-width:140px;background:var(--card-bg,white);border-radius:10px;padding:18px;box-shadow:0 2px 8px rgba(0,0,0,.08);text-align:center;border-right:3px solid #e65100;"><div style="font-size:28px;font-weight:700;color:#e65100;">'+pending+'</div><div style="font-size:12px;color:var(--text-muted,#888);margin-top:4px;">' + __('⏳ قيد التنفيذ') + '</div></div>';
   var totalItems = 0;
   for (var i = 0; i < notes.length; i++) {
     if (notes[i]._items) totalItems += notes[i]._items.length;
   }
-  html += '<div class="stat-card" style="flex:1;min-width:140px;background:var(--card-bg,white);border-radius:10px;padding:18px;box-shadow:0 2px 8px rgba(0,0,0,.08);text-align:center;border-right:3px solid #1565C0;"><div style="font-size:28px;font-weight:700;color:var(--text-color,#333);">'+totalItems+'</div><div style="font-size:12px;color:var(--text-muted,#888);margin-top:4px;">📦 إجمالي الأصناف</div></div>';
+  html += '<div class="stat-card" style="flex:1;min-width:140px;background:var(--card-bg,white);border-radius:10px;padding:18px;box-shadow:0 2px 8px rgba(0,0,0,.08);text-align:center;border-right:3px solid #1565C0;"><div style="font-size:28px;font-weight:700;color:var(--text-color,#333);">'+totalItems+'</div><div style="font-size:12px;color:var(--text-muted,#888);margin-top:4px;">' + __('📦 إجمالي الأصناف') + '</div></div>';
   html += '</div>';
 
   // Search bar
-  html += '<div style="margin:12px 0;"><input id="dispatch-search" type="text" placeholder="🔍 بحث في أذون الصرف..." oninput="filterDispatch()" style="width:100%;max-width:380px;padding:10px 14px;border:1px solid var(--border-color,#ddd);border-radius:8px;font-size:14px;background:var(--card-bg,white);color:var(--text-color,#333);outline:none;"></div>';
+  html += '<div style="margin:12px 0;"><input id="dispatch-search" type="text" placeholder="' + __('🔍 بحث في أذون الصرف...') + '" oninput="filterDispatch()" style="width:100%;max-width:380px;padding:10px 14px;border:1px solid var(--border-color,#ddd);border-radius:8px;font-size:14px;background:var(--card-bg,white);color:var(--text-color,#333);outline:none;"></div>';
 
   // Table
   html += '<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr>';
-  html += '<th style="'+TH()+'">رقم</th><th style="'+TH()+'">التاريخ</th><th style="'+TH()+'">المستودع</th><th style="'+TH()+'">جهة الصرف</th><th style="'+TH()+'">الأصناف</th><th style="'+TH()+'">الحالة</th><th style="'+TH()+'">إجراءات</th>';
+  html += '<th style="'+TH()+'">' + __('رقم') + '</th><th style="'+TH()+'">' + __('التاريخ') + '</th><th style="'+TH()+'">' + __('المستودع') + '</th><th style="'+TH()+'">' + __('جهة الصرف') + '</th><th style="'+TH()+'">' + __('الأصناف') + '</th><th style="'+TH()+'">' + __('الحالة') + '</th><th style="'+TH()+'">' + __('إجراءات') + '</th>';
   html += '</tr></thead><tbody id="dispatch-tbody">';
 
   // Sort by date desc, then by id desc
@@ -32,8 +32,8 @@ function renderDispatchNotes(container) {
     var n = sorted[i];
     var itemCount = n._items ? n._items.length : 0;
     var statusBadge = n.status === 'delivered'
-      ? '<span style="background:#4CAF50;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">تم التسليم</span>'
-      : '<span style="background:#e65100;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">قيد التنفيذ</span>';
+      ? '<span style="background:#4CAF50;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">' + __('تم التسليم') + '</span>'
+      : '<span style="background:#e65100;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">' + __('قيد التنفيذ') + '</span>';
     html += '<tr ondblclick="openDispatchModal(\''+escapeHtml(n.id)+'\')" style="cursor:pointer;">';
     html += '<td style="'+TD()+'text-align:center;font-weight:600;">'+escapeHtml(n.id)+'</td>';
     html += '<td style="'+TD()+'text-align:center;">'+escapeHtml(n.date)+'</td>';
@@ -43,7 +43,7 @@ function renderDispatchNotes(container) {
     html += '<td style="'+TD()+'text-align:center;">'+statusBadge+'</td>';
     html += '<td style="'+TD()+'text-align:center;white-space:nowrap;">';
     html += '<button onclick="event.stopPropagation();openDispatchModal(\''+escapeHtml(n.id)+'\')" style="background:#1565C0;color:white;border:none;padding:3px 10px;border-radius:4px;cursor:pointer;font-size:11px;">✏️</button> ';
-    html += '<button onclick="event.stopPropagation();duplicateDispatch(\''+escapeHtml(n.id)+'\')" style="background:#ff9800;color:white;border:none;padding:3px 10px;border-radius:4px;cursor:pointer;font-size:11px;">Dup</button> ';
+    html += '<button onclick="event.stopPropagation();duplicateDispatch(\''+escapeHtml(n.id)+'\')" style="background:#ff9800;color:white;border:none;padding:3px 10px;border-radius:4px;cursor:pointer;font-size:11px;">' + __('Dup') + '</button> ';
     html += '<button onclick="event.stopPropagation();deleteDispatch(\''+escapeHtml(n.id)+'\')" style="background:#c62828;color:white;border:none;padding:3px 10px;border-radius:4px;cursor:pointer;font-size:11px;">🗑️</button>';
     html += '</td></tr>';
   }
@@ -89,60 +89,60 @@ function openDispatchModal(existingId) {
   var statusHtml = '';
   for (var i = 0; i < statusOpts.length; i++) {
     var sel = (rec.status || 'pending') === statusOpts[i] ? 'selected' : '';
-    statusHtml += '<option value="' + statusOpts[i] + '" ' + sel + '>' + (statusOpts[i] === 'pending' ? 'قيد التنفيذ' : 'تم التسليم') + '</option>';
+    statusHtml += '<option value="' + statusOpts[i] + '" ' + sel + '>' + (statusOpts[i] === 'pending' ? __('قيد التنفيذ') : __('تم التسليم')) + '</option>';
   }
 
   openModalShell('<div style="position:relative;width:100%;max-width:960px;margin:auto;">' +
     '<button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;color:var(--text-color,#333);">×</button>' +
     '<div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">' +
-      '<button onclick="dispatchSaveAndPrint()" style="' + B('#1A4325') + '">🖨️ Print & Save</button>' +
-      '<button onclick="dispatchSaveOnly(this)" style="' + B('#e65100') + '">💾 حفظ</button>' +
+      '<button onclick="dispatchSaveAndPrint()" style="' + B('#1A4325') + '">' + __('🖨️ Print & Save') + '</button>' +
+      '<button onclick="dispatchSaveOnly(this)" style="' + B('#e65100') + '">' + __('💾 حفظ') + '</button>' +
     '</div>' +
     '<div id="dispatch-modal-card" style="background:var(--card-bg,white);border:1px solid var(--border-color,#999);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:\'Segoe UI\',Roboto,sans-serif;overflow:hidden;">' +
       // Header
       '<div style="display:flex;align-items:stretch;border-bottom:2px solid #1A4325;">' +
         '<div style="background:#1A4325;width:140px;padding:14px;display:flex;align-items:center;justify-content:center;"><img src="optech-green-dot copy.png" alt="" style="width:100%;height:auto;" onerror="this.style.display=\'none\'"></div>' +
         '<div style="flex:1;text-align:center;padding:20px;background:var(--card-bg,white);">' +
-          '<div style="font-family:\'Times New Roman\',serif;color:#1A4325;font-size:38px;text-transform:uppercase;letter-spacing:2px;font-weight:700;line-height:1.1;">إذن صرف</div>' +
-          '<div style="color:var(--text-muted,#555);font-size:14px;margin-top:6px;">Dispatch Note — Ref: <strong>' + refNo + '</strong></div>' +
+          '<div style="font-family:\'Times New Roman\',serif;color:#1A4325;font-size:38px;text-transform:uppercase;letter-spacing:2px;font-weight:700;line-height:1.1;">' + __('إذن صرف') + '</div>' +
+          '<div style="color:var(--text-muted,#555);font-size:14px;margin-top:6px;">' + __('Dispatch Note — Ref:') + ' <strong>' + refNo + '</strong></div>' +
         '</div>' +
       '</div>' +
       // Body
       '<div style="padding:28px 36px;display:flex;flex-direction:column;gap:18px;">' +
         // Date + status
         '<div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">' +
-          '<div style="display:flex;align-items:center;gap:8px;"><span style="font-size:14px;font-weight:600;color:#1A4325;">التاريخ:</span><input id="disp-d" type="text" value="' + dd + '" style="' + DI('50px') + '"> / <input id="disp-m" type="text" value="' + mm + '" style="' + DI('50px') + '"> / <input id="disp-y" type="text" value="' + yy + '" style="' + DI('70px') + '"></div>' +
-          '<div style="display:flex;align-items:center;gap:8px;"><span style="font-size:14px;font-weight:600;color:#1A4325;">الحالة:</span><select id="disp-status" style="padding:6px 12px;border:1px solid var(--border-color,#ccc);border-radius:4px;font-size:14px;background:var(--card-bg,white);color:var(--text-color,#333);">' + statusHtml + '</select></div>' +
+          '<div style="display:flex;align-items:center;gap:8px;"><span style="font-size:14px;font-weight:600;color:#1A4325;">' + __('التاريخ:') + '</span><input id="disp-d" type="text" value="' + dd + '" style="' + DI('50px') + '"> / <input id="disp-m" type="text" value="' + mm + '" style="' + DI('50px') + '"> / <input id="disp-y" type="text" value="' + yy + '" style="' + DI('70px') + '"></div>' +
+          '<div style="display:flex;align-items:center;gap:8px;"><span style="font-size:14px;font-weight:600;color:#1A4325;">' + __('الحالة:') + '</span><select id="disp-status" style="padding:6px 12px;border:1px solid var(--border-color,#ccc);border-radius:4px;font-size:14px;background:var(--card-bg,white);color:var(--text-color,#333);">' + statusHtml + '</select></div>' +
         '</div>' +
         // Section + Manager
         '<div style="display:flex;gap:24px;flex-wrap:wrap;">' +
-          fld('القسم:', 'disp-section', rec.section||'', 'rtl', true) +
-          fld('المدير المسؤول:', 'disp-manager', rec.manager||'', 'rtl', true) +
+          fld(__('القسم:'), 'disp-section', rec.section||'', 'rtl', true) +
+          fld(__('المدير المسؤول:'), 'disp-manager', rec.manager||'', 'rtl', true) +
         '</div>' +
         // Warehouse + Destination
         '<div style="display:flex;gap:24px;flex-wrap:wrap;">' +
-          fld('المستودع:', 'disp-warehouse', rec.warehouse||'', 'rtl', true) +
-          fld('جهة الصرف:', 'disp-destination', rec.destination||'', 'rtl', true) +
+          fld(__('المستودع:'), 'disp-warehouse', rec.warehouse||'', 'rtl', true) +
+          fld(__('جهة الصرف:'), 'disp-destination', rec.destination||'', 'rtl', true) +
         '</div>' +
         // Items table
         '<div style="margin-top:8px;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
-            '<span style="font-size:15px;font-weight:700;color:#1A4325;">الأصناف</span>' +
+            '<span style="font-size:15px;font-weight:700;color:#1A4325;">' + __('الأصناف') + '</span>' +
             '<div style="display:flex;gap:6px;">' +
-              '<button onclick="dispAddRow()" style="background:#2E7D32;color:white;border:none;padding:6px 14px;border-radius:5px;cursor:pointer;font-size:12px;">+ إضافة صنف</button>' +
-              '<button onclick="showInventoryPicker()" style="background:#1565C0;color:white;border:none;padding:6px 14px;border-radius:5px;cursor:pointer;font-size:12px;">📦 من المخزن</button>' +
+              '<button onclick="dispAddRow()" style="background:#2E7D32;color:white;border:none;padding:6px 14px;border-radius:5px;cursor:pointer;font-size:12px;">' + __('+ إضافة صنف') + '</button>' +
+              '<button onclick="showInventoryPicker()" style="background:#1565C0;color:white;border:none;padding:6px 14px;border-radius:5px;cursor:pointer;font-size:12px;">' + __('📦 من المخزن') + '</button>' +
             '</div>' +
           '</div>' +
           '<div style="overflow-x:auto;">' +
             '<table style="width:100%;border-collapse:collapse;font-size:13px;" id="disp-items-table">' +
               '<thead><tr>' +
-                '<th style="' + TH() + 'width:40px;">م</th>' +
-                '<th style="' + TH() + '">الكود</th>' +
-                '<th style="' + TH() + '">اسم الصنف</th>' +
-                '<th style="' + TH() + 'width:80px;">الوحدة</th>' +
-                '<th style="' + TH() + 'width:80px;">الكمية</th>' +
-                '<th style="' + TH() + '">مركز التكلفة</th>' +
-                '<th style="' + TH() + '">ملاحظات</th>' +
+                '<th style="' + TH() + 'width:40px;">' + __('م') + '</th>' +
+                '<th style="' + TH() + '">' + __('الكود') + '</th>' +
+                '<th style="' + TH() + '">' + __('اسم الصنف') + '</th>' +
+                '<th style="' + TH() + 'width:80px;">' + __('الوحدة') + '</th>' +
+                '<th style="' + TH() + 'width:80px;">' + __('الكمية') + '</th>' +
+                '<th style="' + TH() + '">' + __('مركز التكلفة') + '</th>' +
+                '<th style="' + TH() + '">' + __('ملاحظات') + '</th>' +
                 '<th style="' + TH() + 'width:40px;"></th>' +
               '</tr></thead>' +
               '<tbody id="disp-items-body">' + itemsHtml + '</tbody>' +
@@ -151,16 +151,16 @@ function openDispatchModal(existingId) {
         '</div>' +
         // Receiving section
         '<div style="margin-top:12px;padding:16px;background:var(--card-bg,#f9f9f9);border:1px solid var(--border-color,#ddd);border-radius:8px;">' +
-          '<div style="font-size:14px;font-weight:700;color:#1A4325;margin-bottom:10px;">📝 استلام الأصناف</div>' +
-          '<div style="font-size:12px;color:var(--text-muted,#666);margin-bottom:12px;">تم استلام الأصناف بدون كسر وتسلم بحالة جيدة.</div>' +
+          '<div style="font-size:14px;font-weight:700;color:#1A4325;margin-bottom:10px;">' + __('📝 استلام الأصناف') + '</div>' +
+          '<div style="font-size:12px;color:var(--text-muted,#666);margin-bottom:12px;">' + __('تم استلام الأصناف بدون كسر وتسلم بحالة جيدة.') + '</div>' +
           '<div style="display:flex;gap:24px;flex-wrap:wrap;">' +
-            fld('المستلم:', 'disp-received-by', rec.receivedBy||'', 'rtl', true) +
-            fld('تاريخ الاستلام:', 'disp-received-date', rec.receivedDate||(dd+'/'+mm+'/'+yy), '', true) +
-            fld('مسؤول المخزن:', 'disp-warehouse-officer', rec.warehouseOfficer||'', 'rtl', true) +
+            fld(__('المستلم:'), 'disp-received-by', rec.receivedBy||'', 'rtl', true) +
+            fld(__('تاريخ الاستلام:'), 'disp-received-date', rec.receivedDate||(dd+'/'+mm+'/'+yy), '', true) +
+            fld(__('مسؤول المخزن:'), 'disp-warehouse-officer', rec.warehouseOfficer||'', 'rtl', true) +
           '</div>' +
         '</div>' +
         // Notes
-        fld('ملاحظات:', 'disp-notes', rec.notes||'', 'rtl', false) +
+        fld(__('ملاحظات:'), 'disp-notes', rec.notes||'', 'rtl', false) +
       '</div>' +
       // Footer
       '<div style="display:flex;height:10px;width:100%;"><div style="background:#0b2414;flex:1;"></div><div style="background:#1A4325;flex:1;"></div><div style="background:#2E7D32;flex:1;"></div><div style="background:#4CAF50;flex:1;"></div></div>' +
@@ -213,7 +213,7 @@ function dispRemoveRow(btn) {
 
 function showInventoryPicker() {
   var inv = db.inventory || [];
-  if (inv.length === 0) { toast('المخزن فارغ — أضف أصناف أولاً'); return; }
+  if (inv.length === 0) { toast(__('المخزن فارغ — أضف أصناف أولاً')); return; }
   var opts = '';
   for (var i = 0; i < inv.length; i++) {
     var it = inv[i];
@@ -223,11 +223,11 @@ function showInventoryPicker() {
   var sel = document.createElement('div');
   sel.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:10002;';
   sel.innerHTML = '<div style="background:var(--card-bg,white);padding:24px;border-radius:12px;max-width:500px;width:90%;box-shadow:0 10px 40px rgba(0,0,0,.3);">' +
-    '<h3 style="margin:0 0 16px;color:#1A4325;">📦 اختيار من المخزن</h3>' +
+    '<h3 style="margin:0 0 16px;color:#1A4325;">' + __('📦 اختيار من المخزن') + '</h3>' +
     '<select id="inv-picker-select" style="width:100%;padding:10px;border:1px solid var(--border-color,#ccc);border-radius:6px;font-size:14px;background:var(--card-bg,white);color:var(--text-color,#333);margin-bottom:16px;" size="8">' + opts + '</select>' +
     '<div style="display:flex;gap:10px;justify-content:flex-end;">' +
-      '<button onclick="this.closest(\'div[style]\').remove()" style="background:#888;color:white;border:none;padding:8px 18px;border-radius:6px;cursor:pointer;">إلغاء</button>' +
-      '<button onclick="addSelectedInventoryItem()" style="background:#1A4325;color:white;border:none;padding:8px 18px;border-radius:6px;cursor:pointer;">+ إضافة</button>' +
+      '<button onclick="this.closest(\'div[style]\').remove()" style="background:#888;color:white;border:none;padding:8px 18px;border-radius:6px;cursor:pointer;">' + __('إلغاء') + '</button>' +
+      '<button onclick="addSelectedInventoryItem()" style="background:#1A4325;color:white;border:none;padding:8px 18px;border-radius:6px;cursor:pointer;">' + __('+ إضافة') + '</button>' +
     '</div></div>';
   document.body.appendChild(sel);
   window._invPickerEl = sel;
@@ -302,15 +302,15 @@ async function _pushDispatch(rec) {
     _lss('lastDispatchNum', _dispatchNum);
   }
   await saveDB('dispatch_notes');
-  addNotification(i >= 0 ? 'update' : 'add', 'إذن صرف ' + (i >= 0 ? 'تحديث' : 'إضافة'), '#' + rec.id + ' — ' + rec.destination + ' (' + rec.date + ')');
+  addNotification(i >= 0 ? 'update' : 'add', (i >= 0 ? __('إذن صرف تم التحديث') : __('إذن صرف تم الإضافة')), '#' + rec.id + ' — ' + rec.destination + ' (' + rec.date + ')');
   _refreshView();
 }
 
 async function dispatchSaveOnly(btn) {
-  showBtnSpinner(btn, 'جاري الحفظ…');
+  showBtnSpinner(btn, __('جاري الحفظ…'));
   await _pushDispatch(dispatchCollect());
-  toast('✅ تم حفظ إذن الصرف');
-  if (btn) { btn.textContent = '✅ تم الحفظ!'; btn.style.background = '#2E7D32'; btn.disabled = false; setTimeout(function(){ btn.textContent = '💾 حفظ'; btn.style.background = '#e65100'; }, 2000); }
+  toast(__('✅ تم حفظ إذن الصرف'));
+  if (btn) { btn.textContent = __('✅ تم الحفظ!'); btn.style.background = '#2E7D32'; btn.disabled = false; setTimeout(function(){ btn.textContent = __('💾 حفظ'); btn.style.background = '#e65100'; }, 2000); }
 }
 
 async function dispatchSaveAndPrint() {
@@ -330,13 +330,13 @@ async function dispatchSaveAndPrint() {
 }
 
 async function deleteDispatch(id) {
-  if (!confirm('هل أنت متأكد من حذف إذن الصرف ' + id + '؟')) return;
+  if (!confirm(__('هل أنت متأكد من حذف إذن الصرف ') + id + __('؟'))) return;
   db.dispatch_notes = db.dispatch_notes.filter(function(x){return x.id !== id;});
   try {
     await saveDB('dispatch_notes');
-    addNotification('delete', 'إذن صرف محذوف', '#' + id);
+    addNotification('delete', __('إذن صرف محذوف'), '#' + id);
   } catch(e) {
-    toast('❌ فشل الحذف');
+    toast(__('❌ فشل الحذف'));
   }
   _refreshView();
 }

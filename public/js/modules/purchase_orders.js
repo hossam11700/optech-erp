@@ -3,7 +3,7 @@
 let poNum = parseInt(_ls('lastPONum')) || 1001;
 
 function statusBadge(st) {
-    const m = { pending: ['#ffa000','Pending'], ordered: ['#1565C0','Ordered'], received: ['#2E7D32','Received'], cancelled: ['#c62828','Cancelled'] };
+    const m = { pending: ['#ffa000',__('Pending')], ordered: ['#1565C0',__('Ordered')], received: ['#2E7D32',__('Received')], cancelled: ['#c62828',__('Cancelled')] };
     const c = m[st] || m.pending;
     return `<span style="background:${c[0]}20;color:${c[0]};padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;white-space:nowrap;">${c[1]}</span>`;
 }
@@ -16,21 +16,21 @@ function renderPurchaseOrders(container) {
 
     container.innerHTML = `
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">
-      <h1>📦 Purchase Orders</h1>
+      <h1>📦 ${__('Purchase Orders')}</h1>
       <div style="display:flex;gap:8px;align-items:center;">
-        <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="Search..." oninput="filterPO(this.value)" style="padding:8px 8px 8px 32px;border:1px solid var(--border-color,#ddd);border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div>
-        <button class="btn-primary" onclick="openPOModal()">+ New Purchase Order</button>
+        <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search...')}" oninput="filterPO(this.value)" style="padding:8px 8px 8px 32px;border:1px solid var(--border-color,#ddd);border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div>
+        <button class="btn-primary" onclick="openPOModal()">${__('+ New Purchase Order')}</button>
       </div>
     </div>
     <div class="stats-row" style="margin-bottom:16px;">
-      <div class="stat-card"><h3>📋 Orders</h3><p>${pos.length}</p></div>
-      <div class="stat-card" style="border-right-color:#ffa000;"><h3><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Pending</h3><p style="color:#e65100;">${pendingCount}</p></div>
-      <div class="stat-card" style="border-right-color:#1565C0;"><h3>📦 Items</h3><p>${totalItems}</p></div>
-      <div class="stat-card" style="border-right-color:#c62828;"><h3>💵 Total Cost</h3><p style="color:#1565C0;font-weight:700;">EGP ${totalEGP.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>
+      <div class="stat-card"><h3>📋 ${__('Orders')}</h3><p>${pos.length}</p></div>
+      <div class="stat-card" style="border-right-color:#ffa000;"><h3><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> ${__('Pending')}</h3><p style="color:#e65100;">${pendingCount}</p></div>
+      <div class="stat-card" style="border-right-color:#1565C0;"><h3>📦 ${__('Items')}</h3><p>${totalItems}</p></div>
+      <div class="stat-card" style="border-right-color:#c62828;"><h3>💵 ${__('Total Cost')}</h3><p style="color:#1565C0;font-weight:700;">EGP ${totalEGP.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>
     </div>
     <table class="data-table" id="po-table">
       <thead><tr>
-        <th>PO#</th><th>Date</th><th>Supplier</th><th>Items</th><th>Total (EGP)</th><th>Status</th><th>Actions</th>
+        <th>${__('PO#')}</th><th>${__('Date')}</th><th>${__('Supplier')}</th><th>${__('Items')}</th><th>${__('Total (EGP)')}</th><th>${__('Status')}</th><th>${__('Actions')}</th>
       </tr></thead>
       <tbody>${pos.map(p => `
         <tr>
@@ -41,12 +41,12 @@ function renderPurchaseOrders(container) {
           <td style="text-align:right;font-weight:700;color:#1565C0;">${(p.totalCostEGP || 0).toLocaleString(undefined,{minimumFractionDigits:2})}</td>
           <td>${statusBadge(p.status || 'pending')}</td>
           <td style="display:flex;gap:6px;">
-            <button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openPOModal(db.purchase_orders.find(x=>x.id==='${p.id}'))">Edit</button>
-            <button style="background:#4CAF50;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="printPO('${p.id}')">Print</button>
-            <button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicatePO('${p.id}')">Dup</button>
+            <button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openPOModal(db.purchase_orders.find(x=>x.id==='${p.id}'))">${__('Edit')}</button>
+            <button style="background:#4CAF50;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="printPO('${p.id}')">${__('Print')}</button>
+            <button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicatePO('${p.id}')">${__('Dup')}</button>
             <button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deletePO('${p.id}')">×</button>
           </td>
-        </tr>`).join('') || '<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--text-muted,#aaa);">No purchase orders yet. Click "+ New Purchase Order" to create one.</td></tr>'}
+        </tr>`).join('') || '<tr><td colspan="7" style="text-align:center;padding:30px;color:var(--text-muted,#aaa);">' + __('No purchase orders yet. Click "+ New Purchase Order" to create one.') + '</td></tr>'}
       </tbody>
     </table>`;
 }
@@ -69,53 +69,53 @@ function openPOModal(existing) {
     ).join('');
 
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
-      <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
+      <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">${__('×')}</button>
       <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
-        <button onclick="poAddRow()" style="${B('#4CAF50')}">+ Add Item</button>
-        <button onclick="poRemoveRow()" style="${B('#f44336')}">− Remove</button>
-        <button onclick="poSaveAndPrint()" style="${B('#1A4325')}">Print & Save</button>
-        <button onclick="poSaveOnly(this)" style="${B('#e65100')}">Save Only</button>
+        <button onclick="poAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button>
+        <button onclick="poRemoveRow()" style="${B('#f44336')}">${__('− Remove')}</button>
+        <button onclick="poSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button>
+        <button onclick="poSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button>
       </div>
       <div id="po-modal-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;">
         <div style="height:8px;background:linear-gradient(to right,#0b2414,#2E7D32);"></div>
         <div style="padding:14px 36px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:1px solid var(--border-color,#eee);">
-          <div><div style="color:#1A4325;font-size:20px;font-weight:700;margin-bottom:3px;">Optech IT Solutions</div><div style="font-size:11px;color:var(--text-muted,#666);">+20 1121450646 • info@optech-eg.com</div></div>
-          <div style="text-align:center;"><div style="color:#1A4325;letter-spacing:5px;font-size:30px;font-weight:700;">PURCHASE ORDER</div></div>
+          <div><div style="color:#1A4325;font-size:20px;font-weight:700;margin-bottom:3px;">${__('Optech IT Solutions')}</div><div style="font-size:11px;color:var(--text-muted,#666);">+20 1121450646 • info@optech-eg.com</div></div>
+          <div style="text-align:center;"><div style="color:#1A4325;letter-spacing:5px;font-size:30px;font-weight:700;">${__('PURCHASE ORDER')}</div></div>
           <div style="text-align:right;"><img src="optech-green-dot copy 2.png" alt="" style="width:80px;height:auto;" onerror="this.style.display='none'"></div>
         </div>
         <div style="padding:8px 36px;font-size:12px;color:var(--text-muted,#666);display:flex;justify-content:space-between;border-bottom:1px solid var(--border-color,#eee);background:var(--card-bg,#fafafa);">
-          <span>21/2 Oriana Mall, Al-Mokattam, Cairo, Egypt</span>
+          <span>${__('21/2 Oriana Mall, Al-Mokattam, Cairo, Egypt')}</span>
           <span>www.optech-eg.com</span>
         </div>
 
         <div style="padding:14px 36px;display:grid;grid-template-columns:1fr 1fr;gap:24px;border-bottom:1px solid var(--border-color,#eee);">
           <div>
-            <div style="color:#1A4325;font-size:14px;font-weight:700;margin-bottom:8px;border-bottom:2px solid #2E7D32;display:inline-block;padding-bottom:2px;">VENDOR</div>
+            <div style="color:#1A4325;font-size:14px;font-weight:700;margin-bottom:8px;border-bottom:2px solid #2E7D32;display:inline-block;padding-bottom:2px;">${__('VENDOR')}</div>
             <select id="po-supplier" onchange="poSyncSupplier()" style="display:block;width:100%;border:1px solid #a5d6a7;padding:6px;border-radius:4px;font-size:13px;font-family:inherit;background:var(--card-bg,white);margin-bottom:4px;">
-              <option value="">— Select Supplier —</option>
+              <option value="">${__('— Select Supplier —')}</option>
               ${supplierOpts}
             </select>
-            <input id="po-supplier-custom" type="text" value="${escapeHtml(rec.supplier || '')}" placeholder="Or type supplier name" style="display:block;width:100%;border:none;background:transparent;padding:4px 0;font-size:14px;outline:none;border-bottom:1px dashed var(--border-color,#ccc);font-family:inherit;margin-top:4px;">
-            <input id="po-phone" type="text" value="${escapeHtml(rec.supplierPhone || '')}" placeholder="Phone" style="display:block;width:100%;border:none;background:transparent;padding:4px 0;font-size:14px;outline:none;border-bottom:1px dashed var(--border-color,#ccc);font-family:inherit;margin-top:4px;">
-            <input id="po-email" type="text" value="${escapeHtml(rec.supplierEmail || '')}" placeholder="Email" style="display:block;width:100%;border:none;background:transparent;padding:4px 0;font-size:14px;outline:none;border-bottom:1px dashed var(--border-color,#ccc);font-family:inherit;margin-top:4px;">
+            <input id="po-supplier-custom" type="text" value="${escapeHtml(rec.supplier || '')}" placeholder="${__('Or type supplier name')}" style="display:block;width:100%;border:none;background:transparent;padding:4px 0;font-size:14px;outline:none;border-bottom:1px dashed var(--border-color,#ccc);font-family:inherit;margin-top:4px;">
+            <input id="po-phone" type="text" value="${escapeHtml(rec.supplierPhone || '')}" placeholder="${__('Phone')}" style="display:block;width:100%;border:none;background:transparent;padding:4px 0;font-size:14px;outline:none;border-bottom:1px dashed var(--border-color,#ccc);font-family:inherit;margin-top:4px;">
+            <input id="po-email" type="text" value="${escapeHtml(rec.supplierEmail || '')}" placeholder="${__('Email')}" style="display:block;width:100%;border:none;background:transparent;padding:4px 0;font-size:14px;outline:none;border-bottom:1px dashed var(--border-color,#ccc);font-family:inherit;margin-top:4px;">
           </div>
           <div>
-            <div style="color:#1A4325;font-size:14px;font-weight:700;margin-bottom:8px;border-bottom:2px solid #2E7D32;display:inline-block;padding-bottom:2px;">SHIP TO</div>
-            <input id="po-ship-to" type="text" value="${escapeHtml(rec.shipTo || '')}" placeholder="Shipping address" style="display:block;width:100%;border:none;background:transparent;padding:4px 0;font-size:14px;outline:none;border-bottom:1px dashed var(--border-color,#ccc);font-family:inherit;margin-bottom:4px;">
+            <div style="color:#1A4325;font-size:14px;font-weight:700;margin-bottom:8px;border-bottom:2px solid #2E7D32;display:inline-block;padding-bottom:2px;">${__('SHIP TO')}</div>
+            <input id="po-ship-to" type="text" value="${escapeHtml(rec.shipTo || '')}" placeholder="${__('Shipping address')}" style="display:block;width:100%;border:none;background:transparent;padding:4px 0;font-size:14px;outline:none;border-bottom:1px dashed var(--border-color,#ccc);font-family:inherit;margin-bottom:4px;">
             <div style="display:flex;gap:36px;margin-top:6px;">
-              <div>${metaRow('po-no', rec.id || 'PO-' + String(poNum).padStart(4, '0'), 'PO Number')}</div>
-              <div>${metaRow('po-date', rec.date || _isoDate(t), 'Order Date')}</div>
+              <div>${metaRow('po-no', rec.id || 'PO-' + String(poNum).padStart(4, '0'), __('PO Number'))}</div>
+              <div>${metaRow('po-date', rec.date || _isoDate(t), __('Order Date'))}</div>
             </div>
             <div style="display:flex;gap:36px;margin-top:2px;">
-              <div>${metaRow('po-delivery', rec.deliveryDate || '', 'Delivery Date')}</div>
+              <div>${metaRow('po-delivery', rec.deliveryDate || '', __('Delivery Date'))}</div>
               <div style="display:flex;gap:6px;margin-bottom:5px;justify-content:flex-end;align-items:center;">
                 <select id="po-status" style="width:120px;border:1px solid var(--border-color,#ddd);padding:3px 6px;border-radius:4px;text-align:center;font-size:12px;font-family:inherit;">
-                  <option value="pending" ${(rec.status||'pending')==='pending'?'selected':''}>Pending</option>
-                  <option value="ordered" ${rec.status==='ordered'?'selected':''}>Ordered</option>
-                  <option value="received" ${rec.status==='received'?'selected':''}>Received</option>
-                  <option value="cancelled" ${rec.status==='cancelled'?'selected':''}>Cancelled</option>
+                  <option value="pending" ${(rec.status||'pending')==='pending'?'selected':''}>${__('Pending')}</option>
+                  <option value="ordered" ${rec.status==='ordered'?'selected':''}>${__('Ordered')}</option>
+                  <option value="received" ${rec.status==='received'?'selected':''}>${__('Received')}</option>
+                  <option value="cancelled" ${rec.status==='cancelled'?'selected':''}>${__('Cancelled')}</option>
                 </select>
-                <label style="font-weight:700;color:#1A4325;font-size:12px;">Status</label>
+                <label style="font-weight:700;color:#1A4325;font-size:12px;">${__('Status')}</label>
               </div>
             </div>
           </div>
@@ -123,99 +123,99 @@ function openPOModal(existing) {
 
         <div style="padding:8px 36px;display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;background:var(--light-green,#D6F0E0);border-bottom:1px solid #c8e6c9;">
           <label style="display:flex;flex-direction:column;gap:2px;font-size:11px;font-weight:600;color:#1A4325;">
-            Requisitioner
-            <input id="po-req" type="text" value="${escapeHtml(rec.requisitioner || '')}" placeholder="Who requested" style="width:100%;border:1px solid #a5d6a7;padding:4px 6px;border-radius:4px;font-size:12px;font-family:inherit;background:var(--card-bg,white);">
+            ${__('Requisitioner')}
+            <input id="po-req" type="text" value="${escapeHtml(rec.requisitioner || '')}" placeholder="${__('Who requested')}" style="width:100%;border:1px solid #a5d6a7;padding:4px 6px;border-radius:4px;font-size:12px;font-family:inherit;background:var(--card-bg,white);">
           </label>
           <label style="display:flex;flex-direction:column;gap:2px;font-size:11px;font-weight:600;color:#1A4325;">
-            Ship Via
-            <input id="po-shipvia" type="text" value="${escapeHtml(rec.shipVia || '')}" placeholder="Shipping method" style="width:100%;border:1px solid #a5d6a7;padding:4px 6px;border-radius:4px;font-size:12px;font-family:inherit;background:var(--card-bg,white);">
+            ${__('Ship Via')}
+            <input id="po-shipvia" type="text" value="${escapeHtml(rec.shipVia || '')}" placeholder="${__('Shipping method')}" style="width:100%;border:1px solid #a5d6a7;padding:4px 6px;border-radius:4px;font-size:12px;font-family:inherit;background:var(--card-bg,white);">
           </label>
           <label style="display:flex;flex-direction:column;gap:2px;font-size:11px;font-weight:600;color:#1A4325;">
-            F.O.B.
-            <input id="po-fob" type="text" value="${escapeHtml(rec.fob || '')}" placeholder="FOB terms" style="width:100%;border:1px solid #a5d6a7;padding:4px 6px;border-radius:4px;font-size:12px;font-family:inherit;background:var(--card-bg,white);">
+            ${__('F.O.B.')}
+            <input id="po-fob" type="text" value="${escapeHtml(rec.fob || '')}" placeholder="${__('FOB terms')}" style="width:100%;border:1px solid #a5d6a7;padding:4px 6px;border-radius:4px;font-size:12px;font-family:inherit;background:var(--card-bg,white);">
           </label>
           <label style="display:flex;flex-direction:column;gap:2px;font-size:11px;font-weight:600;color:#1A4325;">
-            Shipping Terms
-            <input id="po-terms" type="text" value="${escapeHtml(rec.paymentTerms || '')}" placeholder="e.g. Net 30" style="width:100%;border:1px solid #a5d6a7;padding:4px 6px;border-radius:4px;font-size:12px;font-family:inherit;background:var(--card-bg,white);">
+            ${__('Shipping Terms')}
+            <input id="po-terms" type="text" value="${escapeHtml(rec.paymentTerms || '')}" placeholder="${__('e.g. Net 30')}" style="width:100%;border:1px solid #a5d6a7;padding:4px 6px;border-radius:4px;font-size:12px;font-family:inherit;background:var(--card-bg,white);">
           </label>
         </div>
 
         <div style="padding:8px 36px;display:flex;gap:14px;flex-wrap:wrap;background:var(--card-bg,#e3f2fd);border-bottom:1px solid var(--border-color,#bbdefb);">
           <label style="display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:600;color:#1A4325;">
-            S &amp; H (EGP)
+            ${__('S & H (EGP)')}
             <input type="number" id="po-shipping" value="${rec.shippingEGP || rec.shippingUSD || '0'}" step="1" min="0" oninput="poCalc()" style="width:120px;border:1px solid #a5d6a7;padding:4px 8px;border-radius:4px;font-size:13px;font-weight:700;background:var(--card-bg,white);">
           </label>
           <label style="display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:600;color:#1A4325;">
-            Customs / Other (EGP)
+            ${__('Customs / Other (EGP)')}
             <input type="number" id="po-customs" value="${rec.customsEGP || '0'}" step="1" min="0" oninput="poCalc()" style="width:120px;border:1px solid #a5d6a7;padding:4px 8px;border-radius:4px;font-size:13px;font-weight:700;background:var(--card-bg,white);">
           </label>
           <label style="display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:600;color:#1A4325;">
-            VAT Rate (%)
+            ${__('VAT Rate (%)')}
             <input type="number" id="po-taxrate" value="${rec.taxRate || '0'}" step="0.1" min="0" max="100" oninput="poCalc()" style="width:80px;border:1px solid #a5d6a7;padding:4px 8px;border-radius:4px;font-size:13px;font-weight:700;background:var(--card-bg,white);">
           </label>
         </div>
 
         <table id="po-items" style="width:calc(100% - 72px);margin:10px 36px;border-collapse:collapse;">
           <thead><tr>
-            <th style="${TH()}width:6%;">#</th>
-            <th style="${TH()}width:52%;">Description</th>
-            <th style="${TH()}width:10%;">Qty</th>
-            <th style="${TH()}width:16%;">Unit Price (EGP)</th>
-            <th style="${TH()}width:16%;">Total (EGP)</th>
+            <th style="${TH()}width:6%;">${__('#')}</th>
+            <th style="${TH()}width:52%;">${__('Description')}</th>
+            <th style="${TH()}width:10%;">${__('Qty')}</th>
+            <th style="${TH()}width:16%;">${__('Unit Price (EGP)')}</th>
+            <th style="${TH()}width:16%;">${__('Total (EGP)')}</th>
           </tr></thead>
           <tbody>${items.map((it, i) => poRowHTML(it.desc, it.qty, it.priceEGP, i + 1)).join('')}</tbody>
         </table>
 
         <div style="padding:10px 36px;display:flex;flex-wrap:wrap;gap:20px;">
           <div style="width:50%;min-width:280px;flex:1;">
-            <div style="color:#1A4325;font-weight:700;font-size:13px;margin-bottom:6px;">Comments / Special Instructions</div>
+            <div style="color:#1A4325;font-weight:700;font-size:13px;margin-bottom:6px;">${__('Comments / Special Instructions')}</div>
             <textarea id="po-notes" style="width:100%;border:1px solid var(--border-color,#ddd);padding:6px;border-radius:4px;font-size:12px;font-family:inherit;resize:vertical;min-height:60px;background:var(--card-bg,white);color:var(--text-color,#333);">${escapeHtml(rec.notes || '')}</textarea>
             <div style="margin-top:10px;border-top:1px solid var(--border-color,#eee);padding-top:8px;">
-              <div style="color:#1A4325;font-weight:700;font-size:13px;margin-bottom:6px;">Terms & Conditions / شروط وأحكام</div>
-              <div id="po-term-items">${(rec._terms||['الأسعار صالحة لمدة 7 أيام من تاريخ الطلب.','الضمان وفق الشروط المعتمدة.','الأسعار شاملة ضريبة القيمة المضافة 14%.']).map(t=>poTermLine(t)).join('')}</div>
-              <div class="no-print-in-modal" style="margin-top:4px;"><button onclick="poAddTerm()" style="background:var(--card-bg,#D6F0E0);border:1px solid #2E7D32;color:#1A4325;padding:2px 8px;border-radius:7px;cursor:pointer;font-size:10px;font-weight:700;">+ Add Term</button></div>
+              <div style="color:#1A4325;font-weight:700;font-size:13px;margin-bottom:6px;">${__('Terms & Conditions / شروط وأحكام')}</div>
+              <div id="po-term-items">${(rec._terms||[__('الأسعار صالحة لمدة 7 أيام من تاريخ الطلب.'),__('الضمان وفق الشروط المعتمدة.'),__('الأسعار شاملة ضريبة القيمة المضافة 14%.')]).map(t=>poTermLine(t)).join('')}</div>
+              <div class="no-print-in-modal" style="margin-top:4px;"><button onclick="poAddTerm()" style="background:var(--card-bg,#D6F0E0);border:1px solid #2E7D32;color:#1A4325;padding:2px 8px;border-radius:7px;cursor:pointer;font-size:10px;font-weight:700;">${__('+ Add Term')}</button></div>
             </div>
           </div>
           <div style="width:35%;min-width:220px;">
             <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;border-bottom:1px solid var(--border-color,#eee);font-size:12px;">
               <span id="po-sub">0.00</span>
-              <span>Subtotal (EGP)</span>
+              <span>${__('Subtotal (EGP)')}</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;border-bottom:1px solid var(--border-color,#eee);font-size:12px;">
               <span id="po-tax-val">0.00</span>
-              <span>VAT</span>
+              <span>${__('VAT')}</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;border-bottom:1px solid var(--border-color,#eee);font-size:12px;">
               <span id="po-ship">0.00</span>
-              <span>S &amp; H</span>
+              <span>${__('S & H')}</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0;border-bottom:1px solid var(--border-color,#eee);font-size:12px;">
               <span id="po-customs-display">0.00</span>
-              <span>Customs / Other</span>
+              <span>${__('Customs / Other')}</span>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;background:var(--light-green,#D6F0E0);padding:8px;margin-top:5px;font-weight:700;font-size:15px;color:#1A4325;">
               <span id="po-grand">EGP 0.00</span>
-              <span>TOTAL</span>
+              <span>${__('TOTAL')}</span>
             </div>
           </div>
         </div>
 
         <div style="padding:14px 36px 10px;display:flex;justify-content:space-between;align-items:flex-end;border-top:1px solid var(--border-color,#eee);">
           <div style="width:55%;font-size:11px;color:var(--text-muted,#666);">
-            <p>If you have any questions about this purchase order, please contact</p>
-            <p style="margin-top:2px;"><strong style="color:#1A4325;">Optech IT Solutions</strong> — +20 1121450646 — info@optech-eg.com</p>
+            <p>${__('If you have any questions about this purchase order, please contact')}</p>
+            <p style="margin-top:2px;"><strong style="color:#1A4325;">${__('Optech IT Solutions')}</strong> — +20 1121450646 — info@optech-eg.com</p>
           </div>
           <div style="text-align:center;">
-            <img src="optech_stamp.png" alt="Stamp" style="width:80px;height:80px;object-fit:contain;display:block;margin:0 auto 4px;" onerror="this.style.display='none'">
-            <span style="font-size:10px;color:var(--text-muted,#888);">Official Stamp</span>
+            <img src="optech_stamp.png" alt="${__('Stamp')}" style="width:80px;height:80px;object-fit:contain;display:block;margin:0 auto 4px;" onerror="this.style.display='none'">
+            <span style="font-size:10px;color:var(--text-muted,#888);">${__('Official Stamp')}</span>
           </div>
           <div style="text-align:center;min-width:160px;">
-            <img src="Signature.png" alt="Signature" style="width:120px;height:auto;margin-bottom:-8px;position:relative;z-index:1;" onerror="this.style.display='none'">
-            <div style="border-top:2px solid #1A4325;width:100%;padding-top:5px;font-weight:700;font-size:12px;color:#1A4325;">Authorized Signature</div>
+            <img src="Signature.png" alt="${__('Signature')}" style="width:120px;height:auto;margin-bottom:-8px;position:relative;z-index:1;" onerror="this.style.display='none'">
+            <div style="border-top:2px solid #1A4325;width:100%;padding-top:5px;font-weight:700;font-size:12px;color:#1A4325;">${__('Authorized Signature')}</div>
           </div>
         </div>
         <div style="text-align:center;padding:6px 36px 12px;font-size:10px;color:var(--text-muted,#999);border-top:1px solid var(--border-color,#eee);">
-          OPTECH IT Solutions — 21/2 Oriana Mall, Al-Mokattam, Cairo — +20 1121450646 — info@optech-eg.com
+          ${__('OPTECH IT Solutions — 21/2 Oriana Mall, Al-Mokattam, Cairo — +20 1121450646 — info@optech-eg.com')}
         </div>
       </div>
     </div>`);
@@ -244,7 +244,7 @@ function poRowHTML(desc, qty, priceEGP, idx) {
     const inS = 'width:100%;border:none;padding:5px;font-size:12px;background:var(--card-bg,#f9f9f9);border-radius:3px;font-family:inherit;';
     return `<tr>
       <td style="${TD()}text-align:center;font-weight:600;font-size:13px;color:#1A4325;">${idx || ''}</td>
-      <td style="${TD()}"><input type="text" class="po-desc" value="${(desc||'').replace(/"/g, '&quot;')}" placeholder="Product description..." style="${inS}text-align:right;"></td>
+      <td style="${TD()}"><input type="text" class="po-desc" value="${(desc||'').replace(/"/g, '&quot;')}" placeholder="${__('Product description...')}" style="${inS}text-align:right;"></td>
       <td style="${TD()}"><input type="number" class="po-qty" value="${qty||1}" oninput="poCalc()" style="${inS}text-align:center;font-weight:700;"></td>
       <td style="${TD()}"><input type="number" class="po-price" value="${priceEGP||0}" step="0.01" min="0" oninput="poCalc()" style="${inS}text-align:center;font-weight:700;"></td>
       <td style="${TD()}font-weight:700;text-align:center;font-size:14px;color:#2E7D32;" class="po-total">0.00</td>
@@ -340,26 +340,26 @@ async function _pushPO(rec) {
     if (i >= 0) db.purchase_orders[i] = rec;
     else db.purchase_orders.push(rec);
     await saveDB('purchase_orders');
-    addNotification(i >= 0 ? 'update' : 'add', 'Purchase Order ' + (i >= 0 ? 'Updated' : 'Created'),
-        '#' + rec.id + ' — ' + (rec.supplier || 'Unknown') + ', EGP ' + (rec.totalCostEGP || 0).toLocaleString());
+    addNotification(i >= 0 ? 'update' : 'add', (i >= 0 ? __('Purchase Order Updated') : __('Purchase Order Created')),
+        '#' + rec.id + ' — ' + (rec.supplier || __('Unknown')) + ', ' + __('EGP') + ' ' + (rec.totalCostEGP || 0).toLocaleString());
     _refreshView();
 }
 
 async function poSaveOnly(btn) {
-    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…'; }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> ' + __('Saving…'); }
     const rec = poCollect();
-    if (rec._items.length === 0) { toast('Add at least one item'); if (btn) { btn.disabled = false; btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save'; } return; }
+    if (rec._items.length === 0) { toast(__('Add at least one item')); if (btn) { btn.disabled = false; btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> ' + __('Save'); } return; }
     await _pushPO(rec);
-    toast('Purchase order saved');
+    toast(__('Purchase order saved'));
     closeModalShell();
-    logActivity('add', (db.purchase_orders.find(x => x.id === rec.id) ? 'Updated' : 'Created') + ' purchase order #' + rec.id);
+    logActivity('add', (db.purchase_orders.find(x => x.id === rec.id) ? __('Updated') : __('Created')) + ' ' + __('purchase order #') + rec.id);
     renderPurchaseOrders(document.getElementById('view-container'));
-    if (btn) { btn.textContent = 'Saved!'; btn.style.background = '#2E7D32'; btn.disabled = false; setTimeout(() => { btn.textContent = 'Save Only'; btn.style.background = '#e65100'; }, 2000); }
+    if (btn) { btn.textContent = __('Saved!'); btn.style.background = '#2E7D32'; btn.disabled = false; setTimeout(() => { btn.textContent = __('Save Only'); btn.style.background = '#e65100'; }, 2000); }
 }
 
 async function poSaveAndPrint() {
     const rec = poCollect();
-    if (rec._items.length === 0) { toast('Add at least one item'); return; }
+    if (rec._items.length === 0) { toast(__('Add at least one item')); return; }
     _lss('printPOData', JSON.stringify(rec));
     const supplier = (rec.supplier || 'Supplier').trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
     const num = (rec.id || '000').replace(/\//g, '-');
@@ -381,7 +381,7 @@ async function poSaveAndPrint() {
 
 function printPO(id) {
     const rec = db.purchase_orders.find(x => x.id === id);
-    if (!rec) { toast('Purchase order not found'); return; }
+    if (!rec) { toast(__('Purchase order not found')); return; }
     _lss('printPOData', JSON.stringify(rec));
     const supplier = (rec.supplier || 'Supplier').trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
     const num = (rec.id || '000').replace(/\//g, '-');
@@ -414,6 +414,6 @@ async function deletePO(id) {
     const rec = db.purchase_orders.find(p => p.id === id);
     db.purchase_orders = db.purchase_orders.filter(p => p.id !== id);
     await saveDB('purchase_orders');
-    logActivity('delete', 'Deleted purchase order #' + id, rec ? {action:'delete',collection:'purchase_orders',data:JSON.stringify(rec)} : null);
+    logActivity('delete', __('Deleted purchase order #') + id, rec ? {action:'delete',collection:'purchase_orders',data:JSON.stringify(rec)} : null);
     renderPurchaseOrders(document.getElementById('view-container'));
 }

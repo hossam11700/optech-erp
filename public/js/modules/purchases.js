@@ -4,10 +4,10 @@ let purchNum = parseInt(_ls('lastPurchNum')) || 1001;
 
 function renderPurchases(container) {
     container.innerHTML = `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">
-      <h1>📦 Purchase Costs</h1>
+      <h1>📦 ${__('Purchase Costs')}</h1>
       <div style="display:flex;gap:8px;align-items:center;">
-        <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="Search..." oninput="filterPurchases(this.value)" style="padding:8px 8px 8px 32px;border:1px solid var(--border-color,#ddd);border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div>
-        <button class="btn-primary" onclick="openPurchaseModal()">+ New Purchase Invoice</button>
+        <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search...')}" oninput="filterPurchases(this.value)" style="padding:8px 8px 8px 32px;border:1px solid var(--border-color,#ddd);border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div>
+        <button class="btn-primary" onclick="openPurchaseModal()">${__('+ New Purchase Invoice')}</button>
       </div>
     </div>
     <div class="stats-row" style="margin-bottom:16px;">${
@@ -23,16 +23,16 @@ function renderPurchases(container) {
         if (totalShippingEGP > 0) shipParts.push('EGP ' + totalShippingEGP.toFixed(2));
         const shipDisplay = shipParts.length ? shipParts.join(' + ') : '0.00';
         return `
-          <div class="stat-card"><h3>📋 Invoices</h3><p>${invs.length}</p></div>
-          <div class="stat-card" style="border-right-color:#1565C0;"><h3>📦 Items</h3><p>${totalItems}</p></div>
-          <div class="stat-card" style="border-right-color:#ffa000;"><h3>🚢 Shipping</h3><p>${shipDisplay}</p></div>
-          <div class="stat-card" style="border-right-color:#6a1b9a;"><h3>🏛️ Customs</h3><p>EGP ${totalCustoms.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>
-          <div class="stat-card" style="border-right-color:#c62828;"><h3>💵 Company Expenses</h3><p style="color:#1565C0;font-weight:700;">EGP ${totalCost.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>`;
+          <div class="stat-card"><h3>📋 ${__('Invoices')}</h3><p>${invs.length}</p></div>
+          <div class="stat-card" style="border-right-color:#1565C0;"><h3>📦 ${__('Items')}</h3><p>${totalItems}</p></div>
+          <div class="stat-card" style="border-right-color:#ffa000;"><h3>🚢 ${__('Shipping')}</h3><p>${shipDisplay}</p></div>
+          <div class="stat-card" style="border-right-color:#6a1b9a;"><h3>🏛️ ${__('Customs')}</h3><p>EGP ${totalCustoms.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>
+          <div class="stat-card" style="border-right-color:#c62828;"><h3>💵 ${__('Company Expenses')}</h3><p style="color:#1565C0;font-weight:700;">EGP ${totalCost.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>`;
       })()
     }</div>
     <table class="data-table" id="purch-table">
       <thead><tr>
-        <th>#</th><th>Date</th><th>Supplier</th><th>Items</th><th>Shipping</th><th>Rate</th><th>Customs</th><th>Total (EGP)</th><th>Curr.</th><th>Actions</th>
+        <th>${__('#')}</th><th>${__('Date')}</th><th>${__('Supplier')}</th><th>${__('Items')}</th><th>${__('Shipping')}</th><th>${__('Rate')}</th><th>${__('Customs')}</th><th>${__('Total (EGP)')}</th><th>${__('Curr.')}</th><th>${__('Actions')}</th>
       </tr></thead>
       <tbody>${(db.purchase_invoices||[]).map(p => `
         <tr>
@@ -46,11 +46,11 @@ function renderPurchases(container) {
           <td style="text-align:right;font-weight:700;color:#1565C0;">${(p.totalCostEGP||0).toLocaleString(undefined,{minimumFractionDigits:2})}</td>
           <td style="text-align:center;"><span style="background:${(p.currency||'USD')==='EGP'?'#ffa000':'#1565C0'}20;color:${(p.currency||'USD')==='EGP'?'#ffa000':'#1565C0'};padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">${p.currency||'USD'}</span></td>
           <td style="display:flex;gap:6px;">
-            <button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openPurchaseModal(db.purchase_invoices.find(x=>x.id==='${p.id}'))">View / Edit</button>
-            <button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="viewPurchaseCost('${p.id}')">📊 Cost</button>
-            <button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="setTimeout(() => deletePurchase('${p.id}'), 0)">Delete</button>
+            <button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openPurchaseModal(db.purchase_invoices.find(x=>x.id==='${p.id}'))">${__('View / Edit')}</button>
+            <button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="viewPurchaseCost('${p.id}')">📊 ${__('Cost Calc')}</button>
+            <button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="setTimeout(() => deletePurchase('${p.id}'), 0)">${__('Delete')}</button>
           </td>
-        </tr>`).join('') || '<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--text-muted,#aaa);">No purchase invoices yet. Click "+ New Purchase Invoice" to add one.</td></tr>'}
+        </tr>`).join('') || '<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--text-muted,#aaa);">' + __('No purchase invoices yet. Click "+ New Purchase Invoice" to add one.') + '</td></tr>'}
       </tbody>
     </table>`;
 }
@@ -73,20 +73,20 @@ function openPurchaseModal(existing) {
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
       <div style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;padding:20px 28px;">
-        <h2 style="color:#1565C0;margin:0 0 16px;font-size:20px;">📦 ${existing ? 'Edit' : 'New'} Purchase Invoice</h2>
+        <h2 style="color:#1565C0;margin:0 0 16px;font-size:20px;">📦 ${existing ? __('Edit') : __('New')} ${__('Purchase Invoice')}</h2>
 
         <div style="display:flex;gap:14px;margin-bottom:16px;flex-wrap:wrap;">
-          <label style="font-size:12px;font-weight:600;color:#1565C0;">Invoice No
+          <label style="font-size:12px;font-weight:600;color:#1565C0;">${__('Invoice No')}
             <input id="p-no" type="text" value="${rec.id || 'PURCH-' + String(purchNum).padStart(4, '0')}" style="width:120px;border:1px solid #90caf9;padding:6px;border-radius:4px;font-size:13px;display:block;">
           </label>
-          <label style="font-size:12px;font-weight:600;color:#1565C0;">Date
+          <label style="font-size:12px;font-weight:600;color:#1565C0;">${__('Date')}
             <input id="p-date" type="text" value="${rec.date || _isoDate(t)}" style="width:120px;border:1px solid #90caf9;padding:6px;border-radius:4px;font-size:13px;display:block;">
           </label>
-          <label style="font-size:12px;font-weight:600;color:#1565C0;">Supplier
-            <input id="p-supplier" type="text" value="${escapeHtml(rec.supplier || '')}" placeholder="Supplier name" style="width:200px;border:1px solid #90caf9;padding:6px;border-radius:4px;font-size:13px;display:block;">
+          <label style="font-size:12px;font-weight:600;color:#1565C0;">${__('Supplier')}
+            <input id="p-supplier" type="text" value="${escapeHtml(rec.supplier || '')}" placeholder="${__('Supplier name')}" style="width:200px;border:1px solid #90caf9;padding:6px;border-radius:4px;font-size:13px;display:block;">
           </label>
           <div style="display:flex;flex-direction:column;gap:4px;">
-            <span style="font-size:12px;font-weight:600;color:#1565C0;">Currency</span>
+            <span style="font-size:12px;font-weight:600;color:#1565C0;">${__('Currency')}</span>
             <input type="hidden" id="p-currency" value="${pCurr}">
             <div style="display:flex;gap:2px;">
               <button class="p-curr-btn" data-curr="USD" onclick="setPCurrency('USD')" style="padding:5px 16px;border:2px solid #90caf9;border-radius:6px;cursor:pointer;font-size:13px;font-weight:700;background:${pCurr==='USD'?'#1565C0':'var(--card-bg,white)'};color:${pCurr==='USD'?'white':'#1565C0'};">USD</button>
@@ -97,38 +97,38 @@ function openPurchaseModal(existing) {
 
         <div id="p-rate-section" style="display:${pCurr==='EGP'?'none':''};flex-wrap:wrap;gap:14px;margin-bottom:16px;background:var(--card-bg,#e3f2fd);padding:14px;border-radius:8px;border:1px solid var(--border-color,#bbdefb);">
           <label style="display:inline-flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
-            Exchange Rate (USD → EGP)
+            ${__('Exchange Rate (USD → EGP)')}
             <input type="number" id="p-rate" value="${rec.exchangeRate || '50'}" step="0.01" min="0.01" oninput="pCalc()" style="width:130px;padding:6px;border:1px solid #90caf9;border-radius:4px;font-size:13px;font-weight:700;">
           </label>
         </div>
 
         <div style="display:flex;gap:14px;margin-bottom:16px;flex-wrap:wrap;background:var(--card-bg,#e3f2fd);padding:14px;border-radius:8px;border:1px solid var(--border-color,#bbdefb);">
           <label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
-            Customs (EGP)
+            ${__('Customs (EGP)')}
             <input type="number" id="p-customs" value="${rec.customsEGP || '0'}" step="1" min="0" oninput="pCalc()" style="width:130px;padding:6px;border:1px solid #90caf9;border-radius:4px;font-size:13px;font-weight:700;">
           </label>
           <label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
-            <span id="p-ship-label">Shipping Cost (${pCurr})</span>
+            <span id="p-ship-label">${__('Shipping Cost')} (${pCurr})</span>
             <input type="number" id="p-shipping" value="${pCurr==='EGP'?(rec.shippingEGP||'0'):(rec.shippingUSD||'0')}" step="1" min="0" oninput="pCalc()" style="width:130px;padding:6px;border:1px solid #90caf9;border-radius:4px;font-size:13px;font-weight:700;">
           </label>
           <label style="display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:600;color:#1565C0;">
-            Notes
-            <input id="p-notes" type="text" value="${escapeHtml(rec.notes || '')}" placeholder="Optional notes" style="width:200px;border:1px solid #90caf9;padding:6px;border-radius:4px;font-size:13px;">
+            ${__('Notes')}
+            <input id="p-notes" type="text" value="${escapeHtml(rec.notes || '')}" placeholder="${__('Optional notes')}" style="width:200px;border:1px solid #90caf9;padding:6px;border-radius:4px;font-size:13px;">
           </label>
         </div>
 
         <div class="no-print-in-modal" style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
-          <button onclick="pAddRow()" style="${B('#4CAF50')}">+ Add Item</button>
-          <button onclick="pRemoveRow()" style="${B('#f44336')}">− Remove</button>
-          <button onclick="pSave(this)" style="${B('#1565C0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save Purchase Invoice</button>
+          <button onclick="pAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button>
+          <button onclick="pRemoveRow()" style="${B('#f44336')}">${__('− Remove')}</button>
+          <button onclick="pSave(this)" style="${B('#1565C0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> ${__('Save Purchase Invoice')}</button>
         </div>
 
         <table style="width:100%;border-collapse:collapse;font-size:13px;" id="p-items">
           <thead><tr style="background:#1565C0;color:white;">
-            <th style="${TH()}width:48%;">Product Description</th>
-            <th style="${TH()}width:12%;">Qty</th>
-            <th style="${TH()}width:20%;"><span id="p-unit-header">Unit Cost${pCurr==='EGP'?'':' (USD)'}</span></th>
-            <th style="${TH()}width:20%;">Total</th>
+            <th style="${TH()}width:48%;">${__('Product Description')}</th>
+            <th style="${TH()}width:12%;">${__('Qty')}</th>
+            <th style="${TH()}width:20%;"><span id="p-unit-header">${__('Unit Cost')}${pCurr==='EGP'?'':' (' + __('USD') + ')'}</span></th>
+            <th style="${TH()}width:20%;">${__('Total')}</th>
           </tr></thead>
           <tbody>${items.map(it => pRowHTML(it.desc, it.qty, it.priceUSD)).join('')}</tbody>
         </table>
@@ -136,7 +136,7 @@ function openPurchaseModal(existing) {
         <div id="p-cost-results" style="margin-top:12px;background:var(--card-bg,#e3f2fd);border-radius:8px;padding:14px;border:1px solid var(--border-color,#bbdefb);"></div>
 
         <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
-          <button onclick="closeModalShell()" style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);padding:8px 20px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--text-color,#333);">Close</button>
+          <button onclick="closeModalShell()" style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);padding:8px 20px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--text-color,#333);">${__('Close')}</button>
         </div>
       </div>
     </div>`);
@@ -146,9 +146,9 @@ function openPurchaseModal(existing) {
         const rateSection = document.getElementById('p-rate-section');
         if (rateSection) rateSection.style.display = isEGP ? 'none' : 'flex';
         const shipLabel = document.getElementById('p-ship-label');
-        if (shipLabel) shipLabel.textContent = 'Shipping Cost (' + curr + ')';
+        if (shipLabel) shipLabel.textContent = __('Shipping Cost') + ' (' + curr + ')';
         const unitHeader = document.getElementById('p-unit-header');
-        if (unitHeader) unitHeader.textContent = 'Unit Cost' + (isEGP ? '' : ' (USD)');
+        if (unitHeader) unitHeader.textContent = __('Unit Cost') + (isEGP ? '' : ' (' + __('USD') + ')');
         document.querySelectorAll('.p-curr-btn').forEach(function(b) {
             var active = b.dataset.curr === curr;
             b.style.background = active ? '#1565C0' : 'var(--card-bg,white)';
@@ -163,7 +163,7 @@ function openPurchaseModal(existing) {
 function pRowHTML(desc, qty, priceUSD) {
     const inS = 'width:100%;border:none;padding:6px;font-size:13px;background:var(--card-bg,#f9f9f9);border-radius:3px;font-family:inherit;';
     return `<tr>
-      <td style="${TD()}"><input type="text" class="p-desc" value="${(desc||'').replace(/"/g, '&quot;')}" placeholder="Product name..." style="${inS}text-align:right;"></td>
+      <td style="${TD()}"><input type="text" class="p-desc" value="${(desc||'').replace(/"/g, '&quot;')}" placeholder="${__('Product name...')}" style="${inS}text-align:right;"></td>
       <td style="${TD()}"><input type="number" class="p-qty" value="${qty||1}" oninput="pCalc()" style="${inS}text-align:center;font-weight:700;"></td>
       <td style="${TD()}"><input type="number" class="p-price" value="${priceUSD||0}" step="0.01" min="0" oninput="pCalc()" style="${inS}text-align:center;font-weight:700;"></td>
       <td style="${TD()}font-weight:700;text-align:center;font-size:14px;color:#1565C0;" class="p-total">0.00</td>
@@ -206,7 +206,7 @@ function pCalc() {
     let grandTotalEGP = 0;
     const resultsDiv = document.getElementById('p-cost-results');
     if (items.length === 0) {
-        if (resultsDiv) resultsDiv.innerHTML = '<div style="color:var(--text-muted,#888);text-align:center;padding:10px;">Add items to see cost breakdown</div>';
+        if (resultsDiv) resultsDiv.innerHTML = '<div style="color:var(--text-muted,#888);text-align:center;padding:10px;">' + __('Add items to see cost breakdown') + '</div>';
         return;
     }
 
@@ -218,15 +218,15 @@ function pCalc() {
 
     let html = `<table style="width:100%;border-collapse:collapse;font-size:12px;">
       <thead><tr style="background:#1565C0;color:white;">
-        <th style="padding:6px;text-align:left;">Product</th>
-        <th style="padding:6px;text-align:center;">Qty</th>
-        <th style="padding:6px;text-align:right;">Cost (${C('USD')})</th>
-        <th style="padding:6px;text-align:right;">Total (${C('USD')})</th>
-        <th style="padding:6px;text-align:right;">Shipping (${C('USD')})</th>
-        <th style="padding:6px;text-align:right;">Subtotal (${C('USD')})</th>
-        <th style="padding:6px;text-align:right;">Customs (EGP)</th>
-        <th style="padding:6px;text-align:right;">Total (EGP)</th>
-        <th style="padding:6px;text-align:right;color:#ffd54f;">Cost/Unit (EGP)</th>
+        <th style="padding:6px;text-align:left;">${__('Product')}</th>
+        <th style="padding:6px;text-align:center;">${__('Qty')}</th>
+        <th style="padding:6px;text-align:right;">${__('Cost')} (${C('USD')})</th>
+        <th style="padding:6px;text-align:right;">${__('Total')} (${C('USD')})</th>
+        <th style="padding:6px;text-align:right;">${__('Shipping')} (${C('USD')})</th>
+        <th style="padding:6px;text-align:right;">${__('Subtotal')} (${C('USD')})</th>
+        <th style="padding:6px;text-align:right;">${__('Customs (EGP)')}</th>
+        <th style="padding:6px;text-align:right;">${__('Total (EGP)')}</th>
+        <th style="padding:6px;text-align:right;color:#ffd54f;">${__('Cost/Unit (EGP)')}</th>
       </tr></thead>
       <tbody>${rows.map(r => `
         <tr>
@@ -243,7 +243,7 @@ function pCalc() {
       </tbody>
       <tfoot>
         <tr style="background:var(--card-bg,#e3f2fd);font-weight:700;font-size:13px;">
-          <td style="padding:6px;">TOTAL</td>
+          <td style="padding:6px;">${__('TOTAL')}</td>
           <td style="padding:6px;text-align:center;">${grandTotals.qty}</td>
           <td></td>
           <td style="padding:6px;text-align:right;">${grandTotals.totalUSD.toFixed(2)}</td>
@@ -291,9 +291,9 @@ function pCollect() {
 }
 
 async function pSave(btn) {
-    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> Saving…'; }
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> ' + __('Saving…'); }
     const rec = pCollect();
-    if (rec._items.length === 0) { toast('Add at least one item'); if (btn) { btn.disabled = false; btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save Purchase Invoice'; } return; }
+    if (rec._items.length === 0) { toast(__('Add at least one item')); if (btn) { btn.disabled = false; btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> ' + __('Save Purchase Invoice'); } return; }
     const i = db.purchase_invoices.findIndex(x => x.id === rec.id);
     if (i >= 0) db.purchase_invoices[i] = rec;
     else db.purchase_invoices.push(rec);
@@ -308,12 +308,12 @@ async function pSave(btn) {
     });
     if (_cu > 0) {
         await saveDB('inventory');
-        logActivity('update', `Updated cost price for ${_cu} inventory item${_cu>1?'s':''} from purchase invoice #${rec.id}`);
+        logActivity('update', `${__('Updated cost price for')} ${_cu} ${__('inventory item')}${_cu>1?'s':''} ${__('from purchase invoice #')}${rec.id}`);
     }
-    toast('Purchase invoice saved');
+    toast(__('Purchase invoice saved'));
     closeModalShell();
     renderPurchases(document.getElementById('view-container'));
-    logActivity(i >= 0 ? 'update' : 'add', (i >= 0 ? 'Updated' : 'Created') + ' purchase invoice #' + rec.id);
+    logActivity(i >= 0 ? 'update' : 'add', (i >= 0 ? __('Updated') : __('Created')) + ' ' + __('purchase invoice #') + rec.id);
 }
 
 async function deletePurchase(id) {
@@ -321,13 +321,13 @@ async function deletePurchase(id) {
     db.purchase_invoices = db.purchase_invoices.filter(p => p.id !== id);
     await saveDB('purchase_invoices');
     renderPurchases(document.getElementById('view-container'));
-    logActivity('delete', 'Deleted purchase invoice #' + id, rec ? {action:'delete',collection:'purchase_invoices',data:JSON.stringify(rec)} : null);
+    logActivity('delete', __('Deleted purchase invoice #') + id, rec ? {action:'delete',collection:'purchase_invoices',data:JSON.stringify(rec)} : null);
 }
 
 function viewPurchaseCost(id) {
     const rec = db.purchase_invoices.find(x => x.id === id);
-    if (!rec) { toast('Purchase invoice not found'); return; }
-    if (!rec._items || rec._items.length === 0) { toast('No items in this invoice'); return; }
+    if (!rec) { toast(__('Purchase invoice not found')); return; }
+    if (!rec._items || rec._items.length === 0) { toast(__('No items in this invoice')); return; }
 
     const pCurr = rec.currency || 'USD';
     const isEGP = pCurr === 'EGP';
@@ -344,27 +344,27 @@ function viewPurchaseCost(id) {
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
       <div style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;padding:20px 28px;">
-        <h2 style="color:#1565C0;margin:0 0 6px;font-size:20px;">📊 Cost Analysis: #${escapeHtml(rec.id)}</h2>
+        <h2 style="color:#1565C0;margin:0 0 6px;font-size:20px;">📊 ${__('Cost Analysis')}: #${escapeHtml(rec.id)}</h2>
         <div style="color:var(--text-muted,#666);font-size:13px;margin-bottom:16px;">
-          ${rec.supplier ? 'Supplier: ' + escapeHtml(rec.supplier) + ' &middot; ' : ''}
-          ${rec.date ? 'Date: ' + escapeHtml(rec.date) + ' &middot; ' : ''}
-          Currency: ${pCurr} &middot;
-          ${isEGP ? '' : 'Rate: ' + (_rate).toFixed(2) + ' EGP/USD &middot;'}
-          Customs: ${(rec.customsEGP||0).toFixed(2)} EGP &middot;
-          Shipping: ${isEGP ? 'EGP ' + _ship.toFixed(2) : '$' + _ship.toFixed(2)}
+          ${rec.supplier ? __('Supplier:') + ' ' + escapeHtml(rec.supplier) + ' · ' : ''}
+          ${rec.date ? __('Date:') + ' ' + escapeHtml(rec.date) + ' · ' : ''}
+          ${__('Currency:')} ${pCurr} ·
+          ${isEGP ? '' : __('Rate:') + ' ' + (_rate).toFixed(2) + ' ' + __('EGP/USD') + ' ·'}
+          ${__('Customs:')} ${(rec.customsEGP||0).toFixed(2)} EGP ·
+          ${__('Shipping:')} ${isEGP ? 'EGP ' + _ship.toFixed(2) : '$' + _ship.toFixed(2)}
         </div>
 
         <table style="width:100%;border-collapse:collapse;font-size:12px;">
           <thead><tr style="background:#1565C0;color:white;">
-            <th style="padding:6px;text-align:left;">Product</th>
-            <th style="padding:6px;text-align:center;">Qty</th>
-            <th style="padding:6px;text-align:right;">Unit Cost (${isEGP?'EGP':'USD'})</th>
-            <th style="padding:6px;text-align:right;">Total (${isEGP?'EGP':'USD'})</th>
-            <th style="padding:6px;text-align:right;">Shipping (${isEGP?'EGP':'USD'})</th>
-            <th style="padding:6px;text-align:right;">Subtotal (${isEGP?'EGP':'USD'})</th>
-            <th style="padding:6px;text-align:right;">Customs (EGP)</th>
-            <th style="padding:6px;text-align:right;">Total (EGP)</th>
-            <th style="padding:6px;text-align:right;color:#ffd54f;">Cost/Unit (EGP)</th>
+            <th style="padding:6px;text-align:left;">${__('Product')}</th>
+            <th style="padding:6px;text-align:center;">${__('Qty')}</th>
+            <th style="padding:6px;text-align:right;">${__('Unit Cost')} (${isEGP?'EGP':'USD'})</th>
+            <th style="padding:6px;text-align:right;">${__('Total')} (${isEGP?'EGP':'USD'})</th>
+            <th style="padding:6px;text-align:right;">${__('Shipping')} (${isEGP?'EGP':'USD'})</th>
+            <th style="padding:6px;text-align:right;">${__('Subtotal')} (${isEGP?'EGP':'USD'})</th>
+            <th style="padding:6px;text-align:right;">${__('Customs (EGP)')}</th>
+            <th style="padding:6px;text-align:right;">${__('Total (EGP)')}</th>
+            <th style="padding:6px;text-align:right;color:#ffd54f;">${__('Cost/Unit (EGP)')}</th>
           </tr></thead>
           <tbody>${rows.map(r => `
             <tr>
@@ -381,7 +381,7 @@ function viewPurchaseCost(id) {
           </tbody>
           <tfoot>
             <tr style="background:var(--card-bg,#e3f2fd);font-weight:700;font-size:13px;">
-              <td style="padding:6px;">GRAND TOTAL</td>
+              <td style="padding:6px;">${__('TOTAL')}</td>
               <td style="padding:6px;text-align:center;">${grandTotals.qty}</td>
               <td></td>
               <td style="padding:6px;text-align:right;">${grandTotals.totalUSD.toFixed(2)}</td>
@@ -395,7 +395,7 @@ function viewPurchaseCost(id) {
         </table>
 
         <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end;">
-          <button onclick="closeModalShell()" style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);padding:8px 20px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--text-color,#333);">Close</button>
+          <button onclick="closeModalShell()" style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);padding:8px 20px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--text-color,#333);">${__('Close')}</button>
         </div>
       </div>
     </div>`);
