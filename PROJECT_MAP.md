@@ -1165,3 +1165,12 @@ optech-erp/
 - **Backend**: `dispatch_notes` collection registered in `EMPTY_DB`, `COLLECTIONS`, and print route. Available via REST API and SPA sidebar.
 - **Affected files**: `public/js/modules/dispatch_notes.js`, `public/print/Dispatch-Note.html`, `server/lib/db.js`, `server/routes/data.js`, `server/index.js`, `public/index.html`, `public/js/main.js`, `public/js/app.js`, `PROJECT_MAP.md`.
 
+### Arabic/English Language Switch — i18n System (2026-07-04)
+- **`public/js/i18n.js`**: Centralized i18n engine — `window._LANG_AR` dictionary (800+ Arabic translations), `window.__('key')` lookup function, `window.setLanguage(lang)` with localStorage persistence and auto-refresh.
+- **Architecture**: Keys are exact English UI strings; if Arabic translation exists in `_LANG_AR`, it's returned, otherwise English fallback. No dot-separated IDs — surgical wrapping of existing strings with `__(...)`.
+- **Toggle**: Language button in sidebar footer (`🇸🇦 AR` / `🇬🇧 EN`) — toggles `window._lang`, updates `document.documentElement.dir` (rtl/ltr), toggles `body.rtl` class, re-renders current view via `_refreshView()`.
+- **RTL Support** (`style.css`): `body.rtl` CSS rules flip sidebar to right side, swap margin/border/padding directions, reverse box-shadows, and invert mobile off-canvas slide direction.
+- **Translation coverage**: All 20+ JS modules and 2 HTML pages wrapped — main.js, app.js, invoices, quotations, receipts, inventory, customers, suppliers, todos, dashboard, auth, reports, crm, purchases, purchase_orders, dispatch_notes, login.html, CRM.html.
+- **What stays English**: Server-side error messages, user-generated data (customer names, amounts, invoice items), database content, console.log calls.
+- **Affected files**: `public/js/i18n.js`, `public/index.html`, `public/css/style.css`, `public/js/main.js`, `public/js/app.js`, `public/login.html`, `public/CRM.html`, `public/js/modules/*.js` (10+ module files), `PROJECT_MAP.md`.
+
