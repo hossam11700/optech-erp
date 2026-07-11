@@ -81,6 +81,33 @@ router.post('/upload-media', requireAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
 });
 
+router.post('/send-media', requireAuth, async (req, res) => {
+  const { to, type, mediaId, caption, filename, localFile } = req.body;
+  if (!to || !type || !mediaId) return res.status(400).json({ ok: false, error: 'to, type, and mediaId required' });
+  const validTypes = ['image', 'document', 'audio', 'video'];
+  if (!validTypes.includes(type)) return res.status(400).json({ ok: false, error: 'Invalid type' });
+  const mediaPayload = {};
+  if (type === 'image') mediaPayload.image = { id: mediaId };
+  else if (type === 'document') mediaPayload.document = { id: mediaId, filename: filename || 'file' };
+  else if (type === 'audio') mediaPayload.audio = { id: mediaId };
+  else if (type === 'video') mediaPayload.video = { id: mediaId };
+  if (caption && (type === 'image' || type === 'video')) {
+    if (mediaPayload.image) mediaPayload.image.caption = caption;
+    else if (mediaPayload.video) mediaPayload.video.caption = caption;
+  }
+  const result = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type, ...mediaPayload });
+  if (result.ok) {
+    await recordMessage({
+      id: makeMsgId(),
+      from: db.collection('whatsapp_config')?.phoneNumberId || '', to, direction: 'out', type,
+      content: { type, mediaId, caption: caption || '', filename: filename || '', mimeType: req.body.mimeType || '', localFile: localFile || '' },
+      timestamp: new Date().toISOString(), status: 'sent', campaignId: null, contactId: null, contactName: null,
+      metadata: { waMessageId: result.waId }
+    });
+  }
+  res.json(result);
+});
+
 async function recordMessage(msg) {
   const data = db.read();
   (data.whatsapp_messages ||= []).push(msg);
@@ -96,7 +123,7 @@ function makeMsgId() {
 router.post('/send', requireAuth, async (req, res) => {
   const { to, text } = req.body;
   if (!to || !text) return res.status(400).json({ ok: false, error: 'to and text required' });
-  const result = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { preview_url: false, body: text } });
+  const result = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { preview_url: true, body: text } });
   if (result.ok) {
     await recordMessage({
       id: makeMsgId(),
@@ -249,7 +276,7 @@ router.post('/bulk', requireAuth, async (req, res) => {
       if (components) tpl.components = components;
       r = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to: num, type: 'template', template: tpl });
     } else {
-      r = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to: num, type: 'text', text: { preview_url: false, body: text } });
+      r = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to: num, type: 'text', text: { preview_url: true, body: text } });
     }
     await recordMessage({
       id: makeMsgId(),
@@ -307,7 +334,7 @@ router.post('/campaign', requireAuth, async (req, res) => {
       if (messageContent.parameters) tpl.components = messageContent.parameters;
       r = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to: t.phone, type: 'template', template: tpl });
     } else {
-      r = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to: t.phone, type: 'text', text: { preview_url: false, body: messageContent.text } });
+      r = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to: t.phone, type: 'text', text: { preview_url: true, body: messageContent.text } });
     }
     await recordMessage({
       id: makeMsgId(),
