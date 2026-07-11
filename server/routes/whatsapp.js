@@ -209,6 +209,20 @@ router.get('/templates', requireAuth, async (req, res) => {
   } catch (e) { res.status(502).json({ ok: false, error: e.message }); }
 });
 
+// ── Media serving ──────────────────────────────────────────────────────
+router.get('/media/:filename', (req, res) => {
+  const filename = path.basename(req.params.filename);
+  const filepath = path.join(MEDIA_DIR, filename);
+  if (!fs.existsSync(filepath)) return res.status(404).end();
+  const ext = path.extname(filename).toLowerCase();
+  const mimeMap = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.xls': 'application/vnd.ms-excel', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.txt': 'text/plain', '.csv': 'text/csv' };
+  res.set('Content-Type', mimeMap[ext] || 'application/octet-stream');
+  res.set('Cache-Control', 'public, max-age=86400');
+  const stat = fs.statSync(filepath);
+  res.set('Content-Length', stat.size);
+  fs.createReadStream(filepath).pipe(res);
+});
+
 // ── Webhook ────────────────────────────────────────────────────────────
 router.get('/webhook', (req, res) => {
   const cfg = db.collection('whatsapp_config');
