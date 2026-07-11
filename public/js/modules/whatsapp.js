@@ -100,10 +100,10 @@ async function _waOpenChat(phone) {
             <div class="wa-chat-msgs" id="wa-chat-msgs">
                 ${msgs.map(m => `
                     <div class="wa-msg ${m.direction === 'out' ? 'wa-msg-out' : 'wa-msg-in'}">
-                        <div class="wa-bubble">
-                            <div class="wa-bubble-text">${esc(m.content?.text || m.content?.templateName || '')}</div>
-                            <div class="wa-bubble-time">${_waFmtTime(m.timestamp)}</div>
-                        </div>
+                        ${m.type === 'image' || m.type === 'document' || m.type === 'audio' || m.type === 'video'
+                          ? _waMediaBubbleHTML(m.type, m.content)
+                          : `<div class="wa-bubble"><div class="wa-bubble-text">${esc(m.content?.text || m.content?.caption || '')}</div><div class="wa-bubble-time">${_waFmtTime(m.timestamp)}</div></div>`
+                        }
                     </div>
                 `).join('')}
             </div>
