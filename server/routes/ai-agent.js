@@ -4,7 +4,7 @@ const rateLimit = require('express-rate-limit');
 const config = require('../config');
 const logger = require('../lib/logger');
 const db = require('../lib/db');
-const { requireAuth } = require('../middleware/requireAuth');
+const { requireAuth, requireAdmin } = require('../middleware/requireAuth');
 
 const router = Router();
 const pendingDeletions = new Map();
@@ -281,7 +281,7 @@ Respond ONLY with a JSON object in this exact format (no markdown). REMEMBER: su
 `;
 }
 
-function executeTool(tool, params) {
+function executeTool(tool, params, user) {
   switch (tool) {
     case 'add_invoice': {
       const items = (params.items || []).map(it => ({ desc: it.desc || '', qty: Number(it.qty) || 1, price: Number(it.price) || 0 }));
@@ -572,6 +572,10 @@ function executeTool(tool, params) {
     }
 
     case 'delete_record': {
+      const role = user && user.role;
+      if (role !== 'admin') {
+        return Promise.resolve({ ok: false, summary: 'حذف السجلات يتطلب صلاحيات مدير النظام (Admin).' });
+      }
       const col = params.collection;
       const valid = ['invoices', 'receipts', 'customers', 'quotations', 'leads', 'inventory', 'suppliers', 'activities'];
       if (!valid.includes(col)) {
@@ -874,7 +878,7 @@ Return ONLY a JSON object with these fields (use null for missing):
       return res.json({ ok: true, message: parsed.summary ? `ماقدرتش أنفذ الطلب ده، بس أقدر أساعدك في الآتي:\n${fallback}` : fallback });
     }
 
-    const result = await executeTool(parsed.tool, parsed.params || {});
+    const result = await executeTool(parsed.tool, parsed.params || {}, req.user);
 
     await logger.info('ai_agent.executed', { tool: parsed.tool, summary: result.summary });
 
@@ -894,7 +898,7 @@ Return ONLY a JSON object with these fields (use null for missing):
   }
 });
 
-router.post('/confirm', aiLimiter, requireAuth, async (req, res) => {
+router.post('/confirm', aiLimiter, requireAdmin, async (req, res) => {
   try {
     const { confirmToken } = req.body;
     if (!confirmToken) {

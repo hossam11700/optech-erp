@@ -27,10 +27,53 @@ function read() {
     cache = data;
     return cache;
   } catch (e) {
+    // Do NOT silently start from an empty DB: the next write() would
+    // overwrite the corrupt file with near-empty data = permanent data loss.
+    // Preserve a snapshot of the corrupt file first, then surface loudly.
     logger.error('db.read.failed', e.message);
+    try {
+      if (fs.existsSync(config.DB_FILE)) {
+        const corruptPath = config.DB_FILE + '.corrupt-' + Date.now();
+        fs.copyFileSync(config.DB_FILE, corruptPath);
+        logger.error('db.read.preserved-corrupt-file', { path: corruptPath });
+      }
+    } catch (ce) {
+      logger.error('db.read.preserve-copy.failed', ce.message);
+    }
     cache = JSON.parse(JSON.stringify(EMPTY_DB));
     return cache;
   }
+}
+
+function health() {
+  const res = { ok: true };
+  try {
+    if (fs.existsSync(config.DB_FILE)) {
+      const raw = fs.readFileSync(config.DB_FILE, 'utf8');
+      JSON.parse(raw);
+      res.db = 'ok';
+      const st = fs.statSync(config.DB_FILE);
+      res.dbSize = st.size;
+      res.dbMtime = st.mtime;
+    } else {
+      res.db = 'missing';
+    }
+  } catch (e) {
+    res.db = 'corrupt';
+    res.dbError = e.message;
+    res.ok = false;
+  }
+  const dir = path.dirname(config.DB_FILE);
+  if (fs.existsSync(dir)) {
+    const backups = fs.readdirSync(dir).filter(f => f.startsWith('optech.backup-'));
+    res.backups = backups.length;
+    if (backups.length) {
+      const latest = backups.sort().pop();
+      const st = fs.statSync(path.join(dir, latest));
+      res.lastBackup = { file: latest, mtime: st.mtime, size: st.size };
+    }
+  }
+  return res;
 }
 
 function write() {
@@ -114,4 +157,4 @@ function reload() {
   cache = null;
 }
 
-module.exports = { read, write, collection, get, insert, update, remove, setCollection, all, ensureWritable, reload };
+module.exports = { read, write, collection, get, insert, update, remove, setCollection, all, ensureWritable, reload, health };

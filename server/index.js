@@ -451,6 +451,10 @@ async function assertSafeProxyUrl(rawUrl) {
     return u;
 }
 
+app.get('/api/health', (req, res) => {
+  res.json({ ok: true, service: 'optech-erp', time: new Date().toISOString(), db: db.health() });
+});
+
 app.use('/api', (req, res) => {
 
   res.status(404).json({ ok: false, error: 'API endpoint not found' });

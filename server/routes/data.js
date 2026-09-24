@@ -58,10 +58,31 @@ router.post('/restore/:name', requireAdmin, (req, res) => {
     const dir = path.dirname(config.DB_FILE);
     const backupPath = path.join(dir, path.basename(req.params.name));
     if (!fs.existsSync(backupPath)) return res.status(404).json({ error: 'Backup file not found' });
-    fs.copyFileSync(backupPath, config.DB_FILE);
+
+    let backupData;
+    try {
+      backupData = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+    } catch {
+      return res.status(400).json({ error: 'Backup file is not valid JSON' });
+    }
+    if (!backupData || typeof backupData !== 'object' || Array.isArray(backupData) || !Array.isArray(backupData.users)) {
+      return res.status(400).json({ error: 'Backup file has an invalid data format' });
+    }
+
+    // Snapshot the current live DB so a bad restore can be undone.
+    const preRestorePath = path.join(dir, 'optech.pre-restore-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json');
+    fs.copyFileSync(config.DB_FILE, preRestorePath);
+    const preRestores = fs.readdirSync(dir).filter(f => f.startsWith('optech.pre-restore-')).sort();
+    if (preRestores.length > 5) {
+      preRestores.slice(0, preRestores.length - 5).forEach(f => fs.unlinkSync(path.join(dir, f)));
+    }
+
+    const tmpPath = config.DB_FILE + '.restore-tmp';
+    fs.copyFileSync(backupPath, tmpPath);
+    fs.renameSync(tmpPath, config.DB_FILE);
     db.reload();
-    logger.info('db.restore', { from: req.params.name });
-    res.json({ ok: true, message: 'Restored from ' + req.params.name });
+    logger.info('db.restore', { from: req.params.name, preRestore: path.basename(preRestorePath) });
+    res.json({ ok: true, message: 'Restored from ' + req.params.name, preRestore: path.basename(preRestorePath) });
   } catch (e) {
     logger.error('db.restore.error', e.message);
     res.status(500).json({ error: e.message });
