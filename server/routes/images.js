@@ -8,6 +8,18 @@ if (!fs.existsSync(IMAGES_DIR)) {
   fs.mkdirSync(IMAGES_DIR, { recursive: true });
 }
 
+function safeFilenamePart(raw) {
+  return String(raw || '').replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^_+|_+$/g, '').slice(0, 64) || 'img';
+}
+
+function filePathInImagesDir(filename) {
+  const resolved = path.resolve(IMAGES_DIR, path.basename(filename));
+  if (resolved !== IMAGES_DIR && !resolved.startsWith(IMAGES_DIR + path.sep)) {
+    throw new Error('Invalid image path');
+  }
+  return resolved;
+}
+
 const router = Router();
 
 router.post('/upload', requireAuth, (req, res) => {
@@ -23,7 +35,7 @@ router.post('/upload', requireAuth, (req, res) => {
     const buf = Buffer.from(matches[2], 'base64');
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     const filename = id + '.' + ext;
-    fs.writeFileSync(path.join(IMAGES_DIR, filename), buf);
+    fs.writeFileSync(filePathInImagesDir(filename), buf);
     const url = '/api/images/file/' + filename;
     res.json({ ok: true, url, filename, id });
   } catch (e) {
@@ -44,8 +56,8 @@ router.post('/migrate', requireAuth, (req, res) => {
         const mime = matches[1];
         const ext = mime.split('/')[1].replace('jpeg', 'jpg');
         const buf = Buffer.from(matches[2], 'base64');
-        const filename = img.id + '.' + ext;
-        fs.writeFileSync(path.join(IMAGES_DIR, filename), buf);
+        const filename = safeFilenamePart(img.id) + '.' + ext;
+        fs.writeFileSync(filePathInImagesDir(filename), buf);
         img.data = '/api/images/file/' + filename;
         migrated++;
       }
@@ -58,9 +70,9 @@ router.post('/migrate', requireAuth, (req, res) => {
         const mime = matches[1];
         const ext = mime.split('/')[1].replace('jpeg', 'jpg');
         const buf = Buffer.from(matches[2], 'base64');
-        const filename = 'inv_' + it.id + '.' + ext;
-        if (!fs.existsSync(path.join(IMAGES_DIR, filename))) {
-          fs.writeFileSync(path.join(IMAGES_DIR, filename), buf);
+        const filename = 'inv_' + safeFilenamePart(it.id) + '.' + ext;
+        if (!fs.existsSync(filePathInImagesDir(filename))) {
+          fs.writeFileSync(filePathInImagesDir(filename), buf);
         }
         it.imgBase64 = '/api/images/file/' + filename;
         migrated++;
@@ -81,7 +93,9 @@ router.get('/file/:filename', (req, res) => {
   const mimeMap = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
   res.set('Content-Type', mimeMap[ext] || 'application/octet-stream');
   res.set('Cache-Control', 'public, max-age=31536000');
-  res.sendFile(filepath);
+  const stat = fs.statSync(filepath);
+  res.set('Content-Length', stat.size);
+  fs.createReadStream(filepath).pipe(res);
 });
 
 router.get('/status', requireAuth, (req, res) => {

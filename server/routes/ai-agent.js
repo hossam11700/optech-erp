@@ -1,5 +1,6 @@
 const { Router } = require('express');
 const crypto = require('crypto');
+const rateLimit = require('express-rate-limit');
 const config = require('../config');
 const logger = require('../lib/logger');
 const db = require('../lib/db');
@@ -7,6 +8,15 @@ const { requireAuth } = require('../middleware/requireAuth');
 
 const router = Router();
 const pendingDeletions = new Map();
+
+// Limit paid LLM spend and destructive tool calls.
+const aiLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'Too many AI requests. Try again in a minute.' }
+});
 
 function getAiConfig() {
   const dbConfig = db.collection('ai_config');
@@ -719,7 +729,7 @@ function executeTool(tool, params) {
   }
 }
 
-router.post('/', requireAuth, async (req, res) => {
+router.post('/', aiLimiter, requireAuth, async (req, res) => {
   try {
     const { command, image, prompt: userPrompt } = req.body;
 
@@ -734,6 +744,12 @@ router.post('/', requireAuth, async (req, res) => {
 
     // ── Image analysis (vision) flow ──
     if (image) {
+      if (typeof image !== 'string' || !/^data:image\/(png|jpe?g|gif|webp);base64,/.test(image.slice(0, 100))) {
+        return res.status(400).json({ ok: false, error: 'Invalid image. Must be a data:image/* base64 URL.' });
+      }
+      if (Math.floor(image.length * 3 / 4) > 8 * 1024 * 1024) {
+        return res.status(400).json({ ok: false, error: 'Image too large (max 8MB).' });
+      }
       await logger.info('ai_agent.vision_request', { imgLen: image.length, imgStart: image.slice(0, 60), model: aiConfig.model });
       const visionSystemPrompt = `You are a text transcription assistant for OPTECH ERP system. Carefully examine EVERY part of the image and transcribe ALL visible text characters exactly as written — including Arabic, English, numbers, and symbols.
 
@@ -760,7 +776,7 @@ Return ONLY a JSON object with these fields (use null for missing):
           'Authorization': 'Bearer ' + aiConfig.apiKey
         },
         body: JSON.stringify({
-          model: 'openai/gpt-4o',
+          model: aiConfig.model || 'openai/gpt-4o',
           messages: [
             { role: 'system', content: visionSystemPrompt },
             {
@@ -878,7 +894,7 @@ Return ONLY a JSON object with these fields (use null for missing):
   }
 });
 
-router.post('/confirm', requireAuth, async (req, res) => {
+router.post('/confirm', aiLimiter, requireAuth, async (req, res) => {
   try {
     const { confirmToken } = req.body;
     if (!confirmToken) {

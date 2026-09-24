@@ -1,376 +1,777 @@
-const { Router } = require('express');
-const db = require('../lib/db');
-const logger = require('../lib/logger');
-const { requireAuth } = require('../middleware/requireAuth');
-const fs = require('fs');
+const express = require('express');
 const path = require('path');
-const MEDIA_DIR = path.resolve(__dirname, '..', '..', 'data', 'whatsapp_media');
+const fs = require('fs');
+const crypto = require('crypto');
+const router = express.Router();
+const db = require('../lib/db');
+const { requireAuth } = require('../middleware/requireAuth');
+const { loadWebhookSecret } = require('../lib/webhook-secret');
+const logger = require('../lib/logger');
+
+const MEDIA_DIR = path.join(__dirname, '..', '..', 'data', 'wa_media');
 if (!fs.existsSync(MEDIA_DIR)) fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
-const router = Router();
-
-// ── Config ──────────────────────────────────────────────────────────────
-router.get('/config', requireAuth, (req, res) => {
-  const cfg = db.collection('whatsapp_config') || {};
-  res.json({ ok: true, config: { ...cfg, accessToken: cfg.accessToken ? '••••••••' : '' } });
-});
-
-router.post('/config', requireAuth, async (req, res) => {
-  const { phoneNumberId, accessToken, webhookVerifyToken, businessAccountId } = req.body;
-  if (!phoneNumberId || !accessToken) return res.status(400).json({ ok: false, error: 'phoneNumberId and accessToken required' });
-  const data = db.read();
-  data.whatsapp_config = { phoneNumberId, accessToken, webhookVerifyToken: webhookVerifyToken || '', businessAccountId: businessAccountId || '' };
-  await db.write();
-  logger.info('whatsapp.config.updated');
-  res.json({ ok: true });
-});
-
-// ── Helpers ────────────────────────────────────────────────────────────
-function getWAMeta() {
-  const cfg = db.collection('whatsapp_config');
-  if (!cfg || !cfg.accessToken || !cfg.phoneNumberId) return null;
-  return {
-    url: `https://graph.facebook.com/v22.0/${cfg.phoneNumberId}/messages`,
-    headers: { 'Authorization': `Bearer ${cfg.accessToken}`, 'Content-Type': 'application/json' }
-  };
+function normalizePhone(p) {
+  if (!p) return '';
+  return String(p).replace(/@c\.us$|@lid$/i, '').replace(/[^0-9]/g, '').replace(/^0+/, '');
 }
 
-async function callWA(body) {
-  const meta = getWAMeta();
-  if (!meta) return { ok: false, error: 'WhatsApp not configured' };
-  try {
-    const r = await fetch(meta.url, { method: 'POST', headers: meta.headers, body: JSON.stringify(body) });
-    const d = await r.json();
-    if (!r.ok) return { ok: false, error: d.error?.message || d.error || 'API error', meta: d };
-    return { ok: true, waId: d.messages?.[0]?.id, meta: d };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-
-async function uploadToMeta(fileBuffer, mimeType, filename) {
-  const cfg = db.collection('whatsapp_config');
-  if (!cfg || !cfg.accessToken || !cfg.phoneNumberId) return { ok: false, error: 'WhatsApp not configured' };
-  try {
-    const form = new FormData();
-    form.append('messaging_product', 'whatsapp');
-    form.append('file', new Blob([fileBuffer], { type: mimeType }), filename);
-    form.append('type', mimeType);
-    const r = await fetch(`https://graph.facebook.com/v22.0/${cfg.phoneNumberId}/media`, {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${cfg.accessToken}` },
-      body: form
-    });
-    const d = await r.json();
-    if (!r.ok) return { ok: false, error: d.error?.message || 'Meta upload failed' };
-    return { ok: true, mediaId: d.id };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-
-router.post('/upload-media', requireAuth, async (req, res) => {
-  try {
-    const { data: base64Data, name, mimeType } = req.body;
-    if (!base64Data || !name || !mimeType) return res.status(400).json({ ok: false, error: 'data, name, and mimeType required' });
-    const matches = base64Data.match(/^data:(.+?);base64,(.+)$/);
-    const buf = matches ? Buffer.from(matches[2], 'base64') : Buffer.from(base64Data, 'base64');
-    const ext = name.split('.').pop() || 'bin';
-    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-    const filename = id + '.' + ext;
-    fs.writeFileSync(path.join(MEDIA_DIR, filename), buf);
-    const result = await uploadToMeta(buf, mimeType, filename);
-    if (!result.ok) return res.status(502).json(result);
-    res.json({ ok: true, mediaId: result.mediaId, localFile: filename });
-  } catch (e) { res.status(500).json({ ok: false, error: e.message }); }
-});
-
-router.post('/send-media', requireAuth, async (req, res) => {
-  const { to, type, mediaId, caption, filename, localFile } = req.body;
-  if (!to || !type || !mediaId) return res.status(400).json({ ok: false, error: 'to, type, and mediaId required' });
-  const validTypes = ['image', 'document', 'audio', 'video'];
-  if (!validTypes.includes(type)) return res.status(400).json({ ok: false, error: 'Invalid type' });
-  const mediaPayload = {};
-  if (type === 'image') mediaPayload.image = { id: mediaId };
-  else if (type === 'document') mediaPayload.document = { id: mediaId, filename: filename || 'file' };
-  else if (type === 'audio') mediaPayload.audio = { id: mediaId };
-  else if (type === 'video') mediaPayload.video = { id: mediaId };
-  if (caption && (type === 'image' || type === 'video')) {
-    if (mediaPayload.image) mediaPayload.image.caption = caption;
-    else if (mediaPayload.video) mediaPayload.video.caption = caption;
-  }
-  const result = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type, ...mediaPayload });
-  if (result.ok) {
-    await recordMessage({
-      id: makeMsgId(),
-      from: db.collection('whatsapp_config')?.phoneNumberId || '', to, direction: 'out', type,
-      content: { type, mediaId, caption: caption || '', filename: filename || '', mimeType: req.body.mimeType || '', localFile: localFile || '' },
-      timestamp: new Date().toISOString(), status: 'sent', campaignId: null, contactId: null, contactName: null,
-      metadata: { waMessageId: result.waId }
-    });
-  }
-  res.json(result);
-});
-
-async function recordMessage(msg) {
-  const data = db.read();
-  (data.whatsapp_messages ||= []).push(msg);
-  if (data.whatsapp_messages.length > 5000) data.whatsapp_messages = data.whatsapp_messages.slice(-4000);
-  await db.write();
-}
-
-function makeMsgId() {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-}
-
-// ── Send text ──────────────────────────────────────────────────────────
-router.post('/send', requireAuth, async (req, res) => {
-  const { to, text } = req.body;
-  if (!to || !text) return res.status(400).json({ ok: false, error: 'to and text required' });
-  const result = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'text', text: { preview_url: true, body: text } });
-  if (result.ok) {
-    await recordMessage({
-      id: makeMsgId(),
-      from: db.collection('whatsapp_config')?.phoneNumberId || '', to, direction: 'out', type: 'text',
-      content: { text }, timestamp: new Date().toISOString(), status: 'sent', campaignId: null, contactId: null, contactName: null, metadata: { waMessageId: result.waId }
-    });
-  }
-  res.json(result);
-});
-
-// ── Send template ──────────────────────────────────────────────────────
-router.post('/send-template', requireAuth, async (req, res) => {
-  const { to, templateName, language, components } = req.body;
-  if (!to || !templateName) return res.status(400).json({ ok: false, error: 'to and templateName required' });
-  const tpl = { name: templateName, language: { code: language || 'ar' } };
-  if (components) tpl.components = components;
-  const result = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'template', template: tpl });
-  if (result.ok) {
-    await recordMessage({
-      id: makeMsgId(),
-      from: db.collection('whatsapp_config')?.phoneNumberId || '', to, direction: 'out', type: 'template',
-      content: { templateName, language, parameters: components }, timestamp: new Date().toISOString(), status: 'sent', campaignId: null, contactId: null, contactName: null, metadata: { waMessageId: result.waId }
-    });
-  }
-  res.json(result);
-});
-
-// ── Messages (paginated) ───────────────────────────────────────────────
-router.get('/messages', requireAuth, (req, res) => {
-  const msgs = db.collection('whatsapp_messages') || [];
-  const limit = Math.min(parseInt(req.query.limit) || 50, 200);
-  const offset = parseInt(req.query.offset) || 0;
-  const dir = req.query.direction;
-  const phone = req.query.phone;
-  let filtered = msgs;
-  if (dir) filtered = filtered.filter(m => m.direction === dir);
-  if (phone) filtered = filtered.filter(m => m.from === phone || m.to === phone);
-  const total = filtered.length;
-  const page = filtered.reverse().slice(offset, offset + limit);
-  res.json({ ok: true, messages: page, total, limit, offset });
-});
-
-// ── Conversations (grouped by phone, latest first) ─────────────────────
-router.get('/conversations', requireAuth, (req, res) => {
-  const msgs = db.collection('whatsapp_messages') || [];
-  const groups = {};
-  for (const m of msgs) {
-    const phone = m.direction === 'in' ? m.from : m.to;
-    if (!groups[phone] || m.timestamp > groups[phone].lastTimestamp) {
-      groups[phone] = { phone, lastMessage: m.content?.text || m.content?.templateName || '(media)', lastTimestamp: m.timestamp, lastDirection: m.direction, contactName: m.contactName || null, unread: m.direction === 'in' ? 1 : 0 };
-    } else if (m.direction === 'in') {
-      groups[phone].unread = (groups[phone].unread || 0) + 1;
+function findCustomerByPhone(phone) {
+  const normalized = normalizePhone(phone);
+  if (!normalized) return null;
+  const customers = db.collection('customers') || [];
+  for (const c of customers) {
+    if (normalizePhone(c.phone) === normalized) {
+      return { name: c.name, phone: c.phone, email: c.email, company: c.company, city: c.city };
     }
   }
-  res.json({ ok: true, conversations: Object.values(groups).sort((a, b) => b.lastTimestamp.localeCompare(a.lastTimestamp)) });
-});
-
-// ── Single conversation ────────────────────────────────────────────────
-router.get('/conversation/:phone', requireAuth, (req, res) => {
-  const msgs = db.collection('whatsapp_messages') || [];
-  const phone = req.params.phone;
-  const conv = msgs.filter(m => m.from === phone || m.to === phone).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
-  res.json({ ok: true, messages: conv });
-});
-
-// ── Templates (synced from Meta) ───────────────────────────────────────
-router.get('/templates', requireAuth, async (req, res) => {
-  const cfg = db.collection('whatsapp_config');
-  if (!cfg || !cfg.accessToken || !cfg.businessAccountId) return res.status(400).json({ ok: false, error: 'WhatsApp not fully configured (need businessAccountId)' });
-  try {
-    const r = await fetch(`https://graph.facebook.com/v22.0/${cfg.businessAccountId}/message_templates?limit=100`, { headers: { 'Authorization': `Bearer ${cfg.accessToken}` } });
-    const d = await r.json();
-    if (!r.ok) return res.status(502).json({ ok: false, error: d.error?.message || 'Meta API error' });
-    const templates = (d.data || []).filter(t => t.status === 'APPROVED').map(t => ({
-      id: t.id, name: t.name, language: t.language, category: t.category, namespace: t.namespace,
-      components: (t.components || []).map(c => ({ type: c.type, text: c.text, parameters: c.example?.body_text?.[0] || [] })),
-      status: t.status, created: t.created_time
-    }));
-    const data = db.read();
-    data.whatsapp_templates = templates;
-    await db.write();
-    res.json({ ok: true, templates });
-  } catch (e) { res.status(502).json({ ok: false, error: e.message }); }
-});
-
-// ── Media serving ──────────────────────────────────────────────────────
-router.get('/media/:filename', (req, res) => {
-  const filename = path.basename(req.params.filename);
-  const filepath = path.join(MEDIA_DIR, filename);
-  if (!fs.existsSync(filepath)) return res.status(404).end();
-  const ext = path.extname(filename).toLowerCase();
-  const mimeMap = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.mp4': 'video/mp4', '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.xls': 'application/vnd.ms-excel', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.txt': 'text/plain', '.csv': 'text/csv' };
-  res.set('Content-Type', mimeMap[ext] || 'application/octet-stream');
-  res.set('Cache-Control', 'public, max-age=86400');
-  const stat = fs.statSync(filepath);
-  res.set('Content-Length', stat.size);
-  fs.createReadStream(filepath).pipe(res);
-});
-
-// ── Webhook ────────────────────────────────────────────────────────────
-router.get('/webhook', (req, res) => {
-  const cfg = db.collection('whatsapp_config');
-  const mode = req.query['hub.mode'];
-  const token = req.query['hub.verify_token'];
-  const challenge = req.query['hub.challenge'];
-  if (mode === 'subscribe' && token && cfg && token === cfg.webhookVerifyToken) {
-    logger.info('whatsapp.webhook.verified');
-    return res.status(200).send(challenge);
-  }
-  logger.warn('whatsapp.webhook.verify.failed', { mode, tokenProvided: !!token });
-  res.sendStatus(403);
-});
-
-router.post('/webhook', async (req, res) => {
-  try {
-    const entry = req.body?.entry?.[0];
-    const change = entry?.changes?.[0]?.value;
-    if (!change) return res.sendStatus(200);
-    const message = change.messages?.[0];
-    const contact = change.contacts?.[0];
-    if (!message) return res.sendStatus(200);
-    const from = message.from;
-    const msgType = message.type || 'text';
-    const msgId = message.id;
-    let content = { text: '' };
-    if (msgType === 'text') content.text = message.text?.body || '';
-    else if (msgType === 'image') content = { text: '[Image]', mediaUrl: message.image?.link, mediaId: message.image?.id };
-    else if (msgType === 'button') content.text = message.button?.text || '';
-    else content.text = `[${msgType}]`;
-    const data = db.read();
-    const customers = data.customers || [];
-    const leads = data.leads || [];
-    const matchedCustomer = customers.find(c => c.phone && c.phone.replace(/[^0-9]/g, '').endsWith(from.slice(-10)));
-    const matchedLead = leads.find(l => l.phone && l.phone.replace(/[^0-9]/g, '').endsWith(from.slice(-10)));
-    (data.whatsapp_messages ||= []).push({
-      id: msgId || makeMsgId(),
-      from, to: db.collection('whatsapp_config')?.phoneNumberId || '', direction: 'in', type: msgType,
-      content, timestamp: new Date().toISOString(), status: 'delivered',
-      campaignId: null, contactId: matchedCustomer?.name || matchedLead?.name || null,
-      contactName: contact?.profile?.name || matchedCustomer?.name || matchedLead?.name || null,
-      metadata: { waMessageId: msgId }
-    });
-    if (data.whatsapp_messages.length > 5000) data.whatsapp_messages = data.whatsapp_messages.slice(-4000);
-    await db.write();
-    res.sendStatus(200);
-  } catch (e) {
-    logger.error('whatsapp.webhook.error', e.message);
-    res.sendStatus(200);
-  }
-});
-
-// ── Bulk send ──────────────────────────────────────────────────────────
-router.post('/bulk', requireAuth, async (req, res) => {
-  const { to, text, templateName, language, components, delayMs } = req.body;
-  if (!Array.isArray(to) || to.length === 0) return res.status(400).json({ ok: false, error: 'to must be a non-empty array' });
-  const isTemplate = !!templateName;
-  const delay = delayMs || (isTemplate ? 1000 : 200);
-  const results = [];
-  for (let i = 0; i < to.length; i++) {
-    const num = to[i];
-    let r;
-    if (isTemplate) {
-      const tpl = { name: templateName, language: { code: language || 'ar' } };
-      if (components) tpl.components = components;
-      r = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to: num, type: 'template', template: tpl });
-    } else {
-      r = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to: num, type: 'text', text: { preview_url: true, body: text } });
+  const suffix = normalized.slice(-9);
+  if (suffix.length >= 7) {
+    for (const c of customers) {
+      const cp = normalizePhone(c.phone);
+      if (cp && cp.slice(-9) === suffix) {
+        return { name: c.name, phone: c.phone, email: c.email, company: c.company, city: c.city };
+      }
     }
-    await recordMessage({
-      id: makeMsgId(),
-      from: db.collection('whatsapp_config')?.phoneNumberId || '', to: num, direction: 'out',
-      type: isTemplate ? 'template' : 'text',
-      content: isTemplate ? { templateName, language, parameters: components } : { text },
-      timestamp: new Date().toISOString(), status: r.ok ? 'sent' : 'failed',
-      campaignId: null, contactId: null, contactName: null,
-      metadata: r.ok ? { waMessageId: r.waId } : { error: r.error }
-    });
-    results.push({ to: num, ok: r.ok, error: r.ok ? null : r.error });
-    if (i < to.length - 1) await new Promise(r => setTimeout(r, delay));
   }
-  const sent = results.filter(r => r.ok).length;
-  const failed = results.filter(r => !r.ok).length;
-  res.json({ ok: true, results, total: to.length, sent, failed });
-});
+  return null;
+}
 
-// ── Campaigns ──────────────────────────────────────────────────────────
-router.post('/campaign', requireAuth, async (req, res) => {
-  const { name, type, messageContent, filters } = req.body;
-  if (!name || !type || !messageContent) return res.status(400).json({ ok: false, error: 'name, type, messageContent required' });
-  const data = db.read();
-  let targets = [];
-  if (!filters || (!filters.customerOnly && !filters.leadOnly) || filters.all) {
-    (data.customers || []).forEach(c => { if (c.phone) targets.push({ phone: c.phone, name: c.name, id: c.name }); });
-    if (!filters?.customerOnly) (data.leads || []).forEach(l => { if (l.phone) targets.push({ phone: l.phone, name: l.name, id: l.name }); });
-  } else {
-    if (!filters.leadOnly) (data.customers || []).forEach(c => {
-      if (!c.phone) return;
-      if (filters.cities?.length && !filters.cities.includes(c.city)) return;
-      if (filters.companies?.length && !filters.companies.includes(c.company)) return;
-      targets.push({ phone: c.phone, name: c.name, id: c.name });
-    });
-    if (!filters.customerOnly) (data.leads || []).forEach(l => {
-      if (!l.phone) return;
-      if (filters.cities?.length && !filters.cities.includes(l.city)) return;
-      if (filters.companies?.length && !filters.companies.includes(l.company)) return;
-      targets.push({ phone: l.phone, name: l.name, id: l.name });
-    });
+function getLastMessageText(m) {
+  if (m.type === 'image') return '📷 Image';
+  if (m.type === 'audio' || m.type === 'ptt') return '🎤 Voice';
+  if (m.type === 'video') return '🎬 Video';
+  if (m.type === 'document') return '📎 ' + (m.filename || 'Document');
+  if (m.type === 'sticker') return '🎨 Sticker';
+  if (m.type === 'location') return '📍 Location';
+  return m.text || m.body || '';
+}
+
+function getConvMeta(phone) {
+  const meta = db.collection('whatsapp_conversations');
+  const norm = normalizePhone(phone);
+  let rec = meta.find(m => normalizePhone(m.phone) === norm);
+  if (!rec) {
+    rec = { phone: norm, status: 'open', tags: [], pinned: false, archived: false, muted: false, assignedTo: null, created: Date.now() };
+    meta.push(rec);
+    db.write();
   }
-  targets = targets.filter((t, i, a) => a.findIndex(x => x.phone === t.phone) === i);
-  if (targets.length === 0) return res.status(400).json({ ok: false, error: 'No matching targets found' });
-  const campaignId = makeMsgId();
-  const campaign = { id: campaignId, name, type, messageContent, filters: filters || {}, targetCount: targets.length, sentCount: 0, failCount: 0, status: 'running', createdAt: new Date().toISOString() };
-  (data.whatsapp_campaigns ||= []).push(campaign);
-  await db.write();
-  const delay = type === 'template' ? 1000 : 200;
-  let sent = 0, failed = 0;
-  for (let i = 0; i < targets.length; i++) {
-    const t = targets[i];
-    let r;
-    if (type === 'template') {
-      const tpl = { name: messageContent.templateName, language: { code: messageContent.language || 'ar' } };
-      if (messageContent.parameters) tpl.components = messageContent.parameters;
-      r = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to: t.phone, type: 'template', template: tpl });
-    } else {
-      r = await callWA({ messaging_product: 'whatsapp', recipient_type: 'individual', to: t.phone, type: 'text', text: { preview_url: true, body: messageContent.text } });
+  return rec;
+}
+
+module.exports = function (manager) {
+
+  // Auth for worker webhooks: requires the shared secret in x-webhook-secret.
+  function webhookAuth(req, res, next) {
+    const expected = loadWebhookSecret();
+    if (!expected) {
+      logger.warn('whatsapp.webhook.secret-missing');
+      return res.status(503).json({ ok: false, error: 'Webhook secret not configured' });
     }
-    await recordMessage({
-      id: makeMsgId(),
-      from: db.collection('whatsapp_config')?.phoneNumberId || '', to: t.phone, direction: 'out',
-      type: type === 'template' ? 'template' : 'text',
-      content: type === 'template' ? { templateName: messageContent.templateName, language: messageContent.language, parameters: messageContent.parameters } : { text: messageContent.text },
-      timestamp: new Date().toISOString(), status: r.ok ? 'sent' : 'failed',
-      campaignId, contactId: t.name, contactName: t.name,
-      metadata: r.ok ? { waMessageId: r.waId } : { error: r.error }
-    });
-    if (r.ok) sent++; else failed++;
-    campaign.sentCount = sent; campaign.failCount = failed;
-    if (i < targets.length - 1) await new Promise(r => setTimeout(r, delay));
+    const provided = req.get('x-webhook-secret') || '';
+    const a = Buffer.from(provided);
+    const b = Buffer.from(expected);
+    const ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+    if (!ok) return res.status(401).json({ ok: false, error: 'Invalid webhook secret' });
+    next();
   }
-  campaign.status = failed === 0 ? 'completed' : sent > 0 ? 'partial' : 'failed';
-  db.write();
-  logger.info('whatsapp.campaign.completed', { name, total: targets.length, sent, failed });
-  res.json({ ok: true, campaign: { ...campaign }, sent, failed, total: targets.length });
-});
 
-router.get('/campaigns', requireAuth, (req, res) => {
-  res.json({ ok: true, campaigns: db.collection('whatsapp_campaigns') || [] });
-});
+  router.post('/webhook-linked', webhookAuth, (req, res) => {
+    try {
+      const p = req.body;
+      const msgId = p.id || ('wa_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+      console.log('[WA-WEBHOOK] Received message:', { id: msgId, from: p.from, to: p.to, direction: p.direction, body: (p.body || '').substring(0, 50) });
+      const messages = db.collection('whatsapp_messages');
+      const exists = messages.find(m => m.id === msgId);
+      if (exists) return res.json({ ok: true, duplicate: true });
+      const msg = {
+        id: msgId,
+        from: normalizePhone(p.from) || p.from,
+        to: normalizePhone(p.to) || p.to || 'linked_device',
+        direction: p.direction || 'incoming',
+        type: p.type || 'text',
+        text: p.body || p.text || '',
+        body: p.body || p.text || '',
+        timestamp: p.timestamp || Math.floor(Date.now() / 1000),
+        status: 'received',
+        source: 'linked_device',
+        hasMedia: p.hasMedia || false,
+        mediaPath: p.mediaPath || null,
+        mediaMime: p.mediaMime || null,
+        filename: p.mediaFilename || null,
+        quotedMsgId: p.quotedMsgId || null,
+        quotedBody: p.quotedBody || null,
+        quotedFrom: p.quotedFrom || null,
+        content: p.content || null
+      };
+      messages.push(msg);
+      if (p.contactName || p.contactProfilePic) {
+        const convPhone = (p.direction === 'outgoing') ? normalizePhone(p.to) : normalizePhone(p.from);
+        if (convPhone) {
+          const meta = db.collection('whatsapp_conversations');
+          let rec = meta.find(m => m.phone === convPhone);
+          if (!rec) {
+            rec = { phone: convPhone, status: 'open', tags: [], pinned: false, archived: false, muted: false, assignedTo: null, created: Date.now() };
+            meta.push(rec);
+          }
+          if (p.contactName) rec.contactName = p.contactName;
+          if (p.contactProfilePic) rec.contactProfilePic = p.contactProfilePic;
+        }
+      }
+      db.write();
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
 
-module.exports = router;
+  router.post('/webhook-typing', webhookAuth, (req, res) => {
+    // Typing events forwarded from worker — stored in memory, no DB write
+    if (manager._typingState) {
+      manager._typingState(req.body.from, req.body.action, req.body.timestamp);
+    }
+    res.json({ ok: true });
+  });
+
+  router.post('/webhook-ack', webhookAuth, (req, res) => {
+    try {
+      const { id, ack, from, timestamp } = req.body;
+      const statusMap = { 1: 'sent', 2: 'delivered', 3: 'read', 4: 'played' };
+      const status = statusMap[ack] || 'sent';
+      const messages = db.collection('whatsapp_messages');
+      const msg = messages.find(m => m.id === id);
+      if (msg) {
+        msg.status = status;
+        db.write();
+      }
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.post('/webhook-edit', webhookAuth, (req, res) => {
+    try {
+      const { id, body, timestamp } = req.body;
+      if (!id) return res.status(400).json({ ok: false, error: 'id required' });
+      const messages = db.collection('whatsapp_messages');
+      const msg = messages.find(m => m.id === id);
+      if (msg) {
+        msg.body = body != null ? body : msg.body;
+        msg.text = msg.body;
+        msg.editedAt = timestamp || Math.floor(Date.now() / 1000);
+        db.write();
+        console.log(`[WA-EDIT] message ${id} updated`);
+      }
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.post('/webhook-delete', webhookAuth, (req, res) => {
+    try {
+      const { id } = req.body;
+      if (!id) return res.status(400).json({ ok: false, error: 'id required' });
+      const messages = db.collection('whatsapp_messages');
+      const idx = messages.findIndex(m => m.id === id);
+      if (idx >= 0) {
+        messages[idx].deleted = true;
+        messages[idx].body = '';
+        messages[idx].text = '';
+        db.write();
+        console.log(`[WA-DELETE] message ${id} marked deleted`);
+      }
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.use(requireAuth);
+
+  router.get('/linked-device/status', async (req, res) => {
+    try {
+      const status = await manager.status();
+      res.json(status);
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.post('/linked-device/start', async (req, res) => {
+    try {
+      const result = await manager.start();
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.post('/linked-device/logout', async (req, res) => {
+    try {
+      const result = await manager.logout();
+      if (result.ok) {
+        if (manager.child) {
+          manager.child.kill();
+          manager.child = null;
+          manager.childPort = null;
+        }
+      }
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.post('/linked-device/send', async (req, res) => {
+    try {
+      const { to, text, quotedMsgId } = req.body;
+      if (!to || !text) return res.status(400).json({ ok: false, error: 'to and text required' });
+      const result = await manager.send(to, text, { quotedMsgId });
+      if (!result.ok) return res.status(500).json(result);
+      const msg = {
+        id: result.id || 'wa_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        from: normalizePhone(result.from) || 'linked_device',
+        to: normalizePhone(to) || to,
+        direction: 'outgoing',
+        type: 'text',
+        text: text,
+        body: text,
+        timestamp: Math.floor(Date.now() / 1000),
+        status: 'sent',
+        source: 'linked_device',
+        quotedMsgId: quotedMsgId || null,
+        quotedBody: null,
+        quotedFrom: null
+      };
+      const messages = db.collection('whatsapp_messages');
+      messages.push(msg);
+      await db.write();
+      res.json({ ok: true, message: msg });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.post('/linked-device/send-media', async (req, res) => {
+    try {
+      const { to, text, media, mimetype, filename, asVoice, quotedMsgId } = req.body;
+      if (!to) return res.status(400).json({ ok: false, error: 'to required' });
+      const base64Data = media || text;
+      if (!base64Data) return res.status(400).json({ ok: false, error: 'media data required' });
+      const safeName = (filename || `wa_send_${Date.now()}`).replace(/[^a-zA-Z0-9._-]/g, '_');
+      const ext = (mimetype || '').split('/')[1] || 'bin';
+      const filepath = path.join(MEDIA_DIR, `${safeName}_${Date.now()}.${ext}`);
+      fs.writeFileSync(filepath, base64Data, 'base64');
+      const result = await manager.sendMedia(to, filepath, mimetype || 'application/octet-stream', safeName, { asVoice, quotedMsgId });
+      if (!result.ok) return res.status(500).json(result);
+      const msg = {
+        id: result.id || 'wa_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        from: 'linked_device',
+        to: normalizePhone(to) || to,
+        direction: 'outgoing',
+        type: (mimetype || '').startsWith('image/') ? 'image' : (mimetype || '').startsWith('video/') ? 'video' : (mimetype || '').startsWith('audio/') ? 'audio' : 'document',
+        text: '📎 ' + (safeName || 'File'),
+        body: '📎 ' + (safeName || 'File'),
+        timestamp: Math.floor(Date.now() / 1000),
+        status: 'sent',
+        source: 'linked_device',
+        hasMedia: true,
+        mediaPath: `/media/wa/${path.basename(filepath)}`,
+        mediaMime: mimetype || 'application/octet-stream',
+        filename: safeName
+      };
+      const messages = db.collection('whatsapp_messages');
+      messages.push(msg);
+      await db.write();
+      res.json({ ok: true, message: msg });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.post('/linked-device/send-audio', async (req, res) => {
+    try {
+      const { to, audio, mimetype } = req.body;
+      if (!to || !audio) return res.status(400).json({ ok: false, error: 'to and audio required' });
+      const ext = (mimetype || '').includes('ogg') ? 'ogg' : 'webm';
+      const filename = `voice_${Date.now()}.${ext}`;
+      const filepath = path.join(MEDIA_DIR, filename);
+      fs.writeFileSync(filepath, audio, 'base64');
+      const result = await manager.sendMedia(to, filepath, mimetype || 'audio/webm', filename, { asVoice: true });
+      if (!result.ok) return res.status(500).json(result);
+      const msg = {
+        id: result.id || 'wa_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+        from: 'linked_device',
+        to: normalizePhone(to) || to,
+        direction: 'outgoing',
+        type: 'ptt',
+        text: '🎤 Voice message',
+        body: '🎤 Voice message',
+        timestamp: Math.floor(Date.now() / 1000),
+        status: 'sent',
+        source: 'linked_device',
+        mediaPath: `/media/wa/${filename}`,
+        mediaMime: mimetype || 'audio/webm'
+      };
+      const messages = db.collection('whatsapp_messages');
+      messages.push(msg);
+      await db.write();
+      res.json({ ok: true, message: msg, filename });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.get('/linked-device/history/:phone', async (req, res) => {
+    try {
+      const result = await manager.history(req.params.phone);
+      if (!result.ok) return res.json({ ok: true, messages: [] });
+      const messages = db.collection('whatsapp_messages');
+      let saved = 0;
+      for (const m of (result.messages || [])) {
+        if (!m.id) continue;
+        const exists = messages.find(x => x.id === m.id);
+        if (!exists) {
+          messages.push({
+            ...m,
+            from: normalizePhone(m.from) || m.from,
+            to: normalizePhone(m.to) || m.to,
+            text: m.body || m.text || '',
+            body: m.body || m.text || '',
+            source: 'linked_device'
+          });
+          saved++;
+        } else {
+          let updated = false;
+          if (m.status && m.status !== exists.status) { exists.status = m.status; updated = true; }
+          if (m.body && m.body !== exists.body) { exists.body = m.body; exists.text = m.body; updated = true; }
+          if (m.mediaPath && !exists.mediaPath) { exists.mediaPath = m.mediaPath; updated = true; }
+          if (m.mediaMime && !exists.mediaMime) { exists.mediaMime = m.mediaMime; updated = true; }
+          if (m.mediaFilename && !exists.mediaFilename) { exists.mediaFilename = m.mediaFilename; updated = true; }
+          if (m.content && !exists.content) { exists.content = m.content; updated = true; }
+          if (m.starred != null && m.starred !== !!exists.starred) { exists.starred = !!m.starred; updated = true; }
+          if (m.deleted && !exists.deleted) { exists.deleted = true; exists.body = ''; exists.text = ''; updated = true; }
+          if (m.editedAt && !exists.editedAt) { exists.editedAt = m.editedAt; updated = true; }
+          if (updated) saved++;
+        }
+      }
+      if (saved > 0) db.write();
+      res.json({ ok: true, messages: result.messages || [], saved });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.get('/linked-device/chats', async (req, res) => {
+    try {
+      console.log('[WA-CHATS] /linked-device/chats called');
+      const result = await manager._fetch('/chats');
+      console.log('[WA-CHATS] Worker response:', { ok: result.ok, chatsCount: result.chats ? result.chats.length : 0, error: result.error });
+      if (!result.ok) return res.json(result);
+      const meta = db.collection('whatsapp_conversations');
+      for (const c of (result.chats || [])) {
+        if (!c.phone) continue;
+        let rec = meta.find(m => m.phone === c.phone);
+        if (!rec) {
+          rec = { phone: c.phone, status: 'open', tags: [], pinned: false, archived: false, muted: false, assignedTo: null, created: Date.now() };
+          meta.push(rec);
+        }
+        if (c.contactName && !rec.contactName) rec.contactName = c.contactName;
+        if (c.contactProfilePic && !rec.contactProfilePic) rec.contactProfilePic = c.contactProfilePic;
+      }
+      db.write();
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.get('/linked-device/contacts/:phone', async (req, res) => {
+    try {
+      const phone = req.params.phone;
+      const chatId = phone.includes('@c.us') ? phone : `${phone}@c.us`;
+      const result = await manager._fetch(`/contacts?phone=${encodeURIComponent(chatId)}`);
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.post('/linked-device/contacts-bulk', async (req, res) => {
+    try {
+      const result = await manager._fetch('/contacts-bulk', {
+        method: 'POST',
+        body: JSON.stringify(req.body)
+      });
+      if (result.ok && result.contacts) {
+        const meta = db.collection('whatsapp_conversations');
+        let changed = false;
+        for (const [phone, info] of Object.entries(result.contacts)) {
+          let rec = meta.find(m => m.phone === phone);
+          if (!rec) {
+            rec = { phone, status: 'open', tags: [], pinned: false, archived: false, muted: false, assignedTo: null, created: Date.now() };
+            meta.push(rec);
+          }
+          if (info.pushname && !rec.contactName) { rec.contactName = info.pushname; changed = true; }
+          if (info.profilePic && !rec.contactProfilePic) { rec.contactProfilePic = info.profilePic; changed = true; }
+        }
+        if (changed) db.write();
+      }
+      res.json(result);
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.get('/typing/status', async (req, res) => {
+    try {
+      const typing = await manager.typingStatus();
+      res.json({ ok: true, typing });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.get('/conversations', async (req, res) => {
+    try {
+      const messages = db.collection('whatsapp_messages');
+      const filter = req.query.filter || 'all';
+      const convMap = new Map();
+      for (const m of messages) {
+        const rawPhone = (m.direction === 'incoming' || m.direction === 'in') ? m.from : m.to;
+        const phone = normalizePhone(rawPhone);
+        if (!phone) continue;
+        if (!convMap.has(phone) || m.timestamp > convMap.get(phone).timestamp) {
+          convMap.set(phone, m);
+        }
+      }
+      let conversations = Array.from(convMap.entries())
+        .map(([phone, lastMsg]) => {
+          const cust = findCustomerByPhone(phone);
+          const meta = getConvMeta(phone);
+          const contactName = meta.contactName || null;
+          const contactProfilePic = meta.contactProfilePic || null;
+          return {
+            phone,
+            name: cust ? cust.name : (contactName || phone),
+            customer: cust,
+            contactName,
+            contactProfilePic,
+            lastMessage: getLastMessageText(lastMsg),
+            lastMessageAt: lastMsg.timestamp,
+            unread: messages.filter(m => (m.direction === 'incoming' || m.direction === 'in') && normalizePhone(m.from) === phone && !m.read).length,
+            source: lastMsg.source || 'linked_device',
+            status: meta.status,
+            tags: meta.tags,
+            pinned: meta.pinned,
+            archived: meta.archived,
+            muted: meta.muted,
+            assignedTo: meta.assignedTo
+          };
+        })
+        .sort((a, b) => {
+          if (a.pinned && !b.pinned) return -1;
+          if (!a.pinned && b.pinned) return 1;
+          return (b.lastMessageAt || 0) - (a.lastMessageAt || 0);
+        });
+      if (filter === 'archived') {
+        conversations = conversations.filter(c => c.archived);
+      } else if (filter !== 'all') {
+        conversations = conversations.filter(c => !c.archived && c.status === filter);
+      } else {
+        conversations = conversations.filter(c => !c.archived);
+      }
+      res.json({ ok: true, conversations });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.get('/conversation/:phone', async (req, res) => {
+    try {
+      const phone = normalizePhone(req.params.phone);
+      const messages = db.collection('whatsapp_messages');
+      const seen = new Set();
+      const isIncoming = m => m.direction === 'incoming' || m.direction === 'in';
+      const isOutgoing = m => m.direction === 'outgoing' || m.direction === 'out';
+      const conv = messages.filter(m => {
+        if (isIncoming(m)) {
+          if (normalizePhone(m.from) !== phone) return false;
+        } else if (isOutgoing(m)) {
+          if (normalizePhone(m.to) !== phone) return false;
+        } else {
+          return false;
+        }
+        if (seen.has(m.id)) return false;
+        seen.add(m.id);
+        return true;
+      }).sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+      const cust = findCustomerByPhone(phone);
+      const meta = getConvMeta(phone);
+      const contactName = meta.contactName || (cust ? cust.name : null) || null;
+      const contactProfilePic = meta.contactProfilePic || null;
+      res.json({ ok: true, messages: conv, customer: cust, meta, contactName, contactProfilePic });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.post('/conversations/:phone/read', async (req, res) => {
+    try {
+      const phone = normalizePhone(req.params.phone);
+      const messages = db.collection('whatsapp_messages');
+      let updated = 0;
+      for (const m of messages) {
+        if ((m.direction === 'incoming' || m.direction === 'in') && normalizePhone(m.from) === phone && !m.read) {
+          m.read = true;
+          updated++;
+        }
+      }
+      if (updated > 0) db.write();
+      res.json({ ok: true, updated });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.put('/conversations/:phone/status', async (req, res) => {
+    try {
+      const { status } = req.body;
+      if (!['open', 'pending', 'closed'].includes(status)) return res.status(400).json({ ok: false, error: 'Invalid status' });
+      const meta = getConvMeta(req.params.phone);
+      meta.status = status;
+      db.write();
+      res.json({ ok: true, status });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.put('/conversations/:phone/tags', async (req, res) => {
+    try {
+      const { tags } = req.body;
+      if (!Array.isArray(tags)) return res.status(400).json({ ok: false, error: 'tags must be array' });
+      const meta = getConvMeta(req.params.phone);
+      meta.tags = tags.slice(0, 10);
+      db.write();
+      res.json({ ok: true, tags: meta.tags });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.put('/conversations/:phone/pin', async (req, res) => {
+    try {
+      const meta = getConvMeta(req.params.phone);
+      meta.pinned = !meta.pinned;
+      db.write();
+      res.json({ ok: true, pinned: meta.pinned });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.put('/conversations/:phone/archive', async (req, res) => {
+    try {
+      const meta = getConvMeta(req.params.phone);
+      meta.archived = !meta.archived;
+      db.write();
+      res.json({ ok: true, archived: meta.archived });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.put('/conversations/:phone/mute', async (req, res) => {
+    try {
+      const meta = getConvMeta(req.params.phone);
+      meta.muted = !meta.muted;
+      db.write();
+      res.json({ ok: true, muted: meta.muted });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.put('/conversations/:phone/assign', async (req, res) => {
+    try {
+      const { agent } = req.body;
+      const meta = getConvMeta(req.params.phone);
+      meta.assignedTo = agent || null;
+      db.write();
+      res.json({ ok: true, assignedTo: meta.assignedTo });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.get('/search', async (req, res) => {
+    try {
+      const q = (req.query.q || '').trim().toLowerCase();
+      if (!q) return res.json({ ok: true, results: [] });
+      const messages = db.collection('whatsapp_messages');
+      const results = messages
+        .filter(m => ((m.text || m.body || '')).toLowerCase().includes(q) || (m.from || '').includes(q) || (m.to || '').includes(q))
+        .slice(-50)
+        .reverse()
+        .map(m => {
+          const phone = (m.direction === 'incoming' || m.direction === 'in') ? m.from : m.to;
+          const cust = findCustomerByPhone(phone);
+          return { id: m.id, phone, name: cust ? cust.name : phone, text: m.text || m.body || '', timestamp: m.timestamp, direction: m.direction };
+        });
+      res.json({ ok: true, results });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.get('/quick-replies', async (req, res) => {
+    try {
+      const qr = db.collection('whatsapp_quick_replies') || [];
+      res.json({ ok: true, quickReplies: qr });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.post('/quick-replies', async (req, res) => {
+    try {
+      const { shortcut, text, category } = req.body;
+      if (!shortcut || !text) return res.status(400).json({ ok: false, error: 'shortcut and text required' });
+      const qr = db.collection('whatsapp_quick_replies');
+      const existing = qr.findIndex(r => r.shortcut === shortcut);
+      const record = { id: 'qr_' + Date.now().toString(36), shortcut, text, category: category || '', created: Date.now() };
+      if (existing >= 0) {
+        qr[existing] = { ...qr[existing], ...record, id: qr[existing].id, created: qr[existing].created };
+      } else {
+        qr.push(record);
+      }
+      db.write();
+      res.json({ ok: true, quickReply: record });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.delete('/quick-replies/:id', async (req, res) => {
+    try {
+      const qr = db.collection('whatsapp_quick_replies');
+      const idx = qr.findIndex(r => r.id === req.params.id);
+      if (idx < 0) return res.status(404).json({ ok: false, error: 'Not found' });
+      qr.splice(idx, 1);
+      db.write();
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.get('/stats', async (req, res) => {
+    try {
+      const messages = db.collection('whatsapp_messages');
+      const rawMeta = db.collection('whatsapp_conversations') || [];
+      // Dedupe meta by normalized phone (last-write-wins) so stale duplicates
+      // (e.g. entries stored with @c.us suffix) don't inflate status counts.
+      const metaMap = new Map();
+      for (const m of rawMeta) {
+        const np = normalizePhone(m.phone);
+        if (!np) continue;
+        metaMap.set(np, m);
+      }
+      const meta = Array.from(metaMap.values());
+      const convMap = new Map();
+      for (const m of messages) {
+        const phone = normalizePhone((m.direction === 'incoming' || m.direction === 'in') ? m.from : m.to);
+        if (!phone) continue;
+        if (!convMap.has(phone)) convMap.set(phone, []);
+        convMap.get(phone).push(m);
+      }
+      const now = Date.now();
+      const day = 86400000;
+      const todayMsgs = messages.filter(m => {
+        const ts = typeof m.timestamp === 'string' ? new Date(m.timestamp).getTime() : (m.timestamp * 1000);
+        return ts > (now - day);
+      }).length;
+      const totalConv = convMap.size;
+      const openConv = meta.filter(m => m.status === 'open').length;
+      const pendingConv = meta.filter(m => m.status === 'pending').length;
+      const closedConv = meta.filter(m => m.status === 'closed').length;
+      const unreadTotal = Array.from(convMap.entries()).reduce((sum, [phone, msgs]) => {
+        return sum + msgs.filter(m => (m.direction === 'incoming' || m.direction === 'in') && !m.read).length;
+      }, 0);
+      const archivedCount = meta.filter(m => m.archived).length;
+      res.json({ ok: true, stats: { totalConv, openConv, pendingConv, closedConv, unreadTotal, todayMsgs, archivedCount } });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.get('/sync', async (req, res) => {
+    try {
+      const messages = db.collection('whatsapp_messages');
+      const meta = db.collection('whatsapp_conversations') || [];
+      const lastTs = parseInt(req.query.lastTs) || 0;
+      const totalCount = messages.length;
+      console.log('[WA-SYNC] /sync called, lastTs:', lastTs, 'totalMessages:', totalCount);
+      const newMsgs = lastTs ? messages.filter(m => {
+        const ts = typeof m.timestamp === 'string' ? new Date(m.timestamp).getTime() : (typeof m.timestamp === 'number' && m.timestamp < 1e12 ? m.timestamp * 1000 : m.timestamp);
+        return ts > lastTs;
+      }) : [];
+      const convMap = new Map();
+      for (const m of messages) {
+        const phone = normalizePhone((m.direction === 'incoming' || m.direction === 'in') ? m.from : m.to);
+        if (!phone) continue;
+        if (!convMap.has(phone)) convMap.set(phone, m);
+        else {
+          const existing = convMap.get(phone);
+          if ((m.timestamp || 0) > (existing.timestamp || 0)) convMap.set(phone, m);
+        }
+      }
+      const convSummaries = {};
+      for (const [phone, lastMsg] of convMap) {
+        const cust = findCustomerByPhone(phone);
+        const convMeta = meta.find(m => normalizePhone(m.phone) === phone);
+        convSummaries[phone] = {
+          lastMessageAt: lastMsg.timestamp,
+          lastMessage: getLastMessageText(lastMsg),
+          unread: messages.filter(m => (m.direction === 'incoming' || m.direction === 'in') && normalizePhone(m.from) === phone && !m.read).length,
+          name: (cust ? cust.name : (convMeta?.contactName || null)) || null,
+          contactProfilePic: convMeta?.contactProfilePic || null
+        };
+      }
+      console.log('[WA-SYNC] Response:', { totalCount, newCount: newMsgs.length, convSummariesCount: Object.keys(convSummaries).length });
+      res.json({ ok: true, totalCount, newCount: newMsgs.length, newMsgs: newMsgs.slice(-20), convSummaries });
+    } catch (e) {
+      console.error('[WA-SYNC] Error:', e.message);
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.post('/messages/:id/star', async (req, res) => {
+    try {
+      const msgId = req.params.id;
+      const messages = db.collection('whatsapp_messages');
+      const msg = messages.find(m => m.id === msgId);
+      if (!msg) return res.status(404).json({ ok: false, error: 'Message not found' });
+      msg.starred = !msg.starred;
+      db.write();
+      res.json({ ok: true, starred: msg.starred });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  router.get('/starred', async (req, res) => {
+    try {
+      const messages = db.collection('whatsapp_messages');
+      const starred = messages.filter(m => m.starred).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+      res.json({ ok: true, messages: starred });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  return router;
+};

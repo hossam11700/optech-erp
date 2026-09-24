@@ -46,3 +46,9 @@ db.json
 db.json.backup-*
 *.db
 *.sqlite
+
+# Webhook shared secret (runtime artifact, never commit)
+data/.webhook_secret
+data/wa_media/
+data/wa_sessions/
+data/whatsapp_media/

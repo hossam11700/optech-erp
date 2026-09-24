@@ -2,7 +2,7 @@ const { Router } = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../lib/db');
 const logger = require('../lib/logger');
-const { requireAdmin } = require('../middleware/requireAuth');
+const { requireAdmin, getDefaultPermissions, revokeUserSessions } = require('../middleware/requireAuth');
 
 const router = Router();
 
@@ -13,7 +13,7 @@ router.get('/', requireAdmin, (req, res) => {
 
 router.post('/', requireAdmin, async (req, res) => {
   try {
-    const { username, name, password, role } = req.body;
+    const { username, name, password, role, permissions } = req.body;
     if (!username || !password) return res.status(400).json({ ok: false, error: 'username and password required' });
     const users = db.collection('users');
     if (users.find(u => u.username.toLowerCase() === username.toLowerCase())) {
@@ -23,6 +23,7 @@ router.post('/', requireAdmin, async (req, res) => {
     const user = {
       id: Date.now().toString(), username, name: name || username,
       password: hash, role: role || 'user', active: true,
+      permissions: permissions || getDefaultPermissions(role || 'user'),
       created: new Date().toISOString().slice(0, 10)
     };
     users.push(user);
@@ -40,13 +41,19 @@ router.put('/:id', requireAdmin, async (req, res) => {
     const users = db.collection('users');
     const idx = users.findIndex(u => u.id === req.params.id);
     if (idx < 0) return res.status(404).json({ ok: false, error: 'User not found' });
-    const { username, name, password, role, active } = req.body;
+    const { username, name, password, role, active, permissions } = req.body;
+    const securityChanged = username || password || role || active !== undefined || permissions !== undefined;
     if (username) users[idx].username = username;
     if (name) users[idx].name = name;
     if (password) users[idx].password = await bcrypt.hash(password, 10);
     if (role) users[idx].role = role;
     if (active !== undefined) users[idx].active = active;
+    if (permissions !== undefined) users[idx].permissions = permissions;
     await db.write();
+    if (securityChanged) {
+      revokeUserSessions(users[idx].id);
+      logger.info('users.sessions.revoked', { id: req.params.id, reason: 'security_fields_changed' });
+    }
     logger.info('users.update', { id: req.params.id });
     res.json({ ok: true, user: { ...users[idx], password: undefined } });
   } catch (e) {
@@ -62,6 +69,7 @@ router.delete('/:id', requireAdmin, (req, res) => {
   if (idx < 0) return res.status(404).json({ ok: false, error: 'User not found' });
   users.splice(idx, 1);
   db.write();
+  revokeUserSessions(req.params.id);
   logger.info('users.delete', { id: req.params.id });
   res.json({ ok: true });
 });

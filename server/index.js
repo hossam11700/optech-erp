@@ -2,10 +2,11 @@ const express = require('express');
 const fs = require('fs');
 const helmet = require('helmet');
 const path = require('path');
+const dns = require('dns').promises;
 const rateLimit = require('express-rate-limit');
 const config = require('./config');
 const logger = require('./lib/logger');
-const { sanitizeBody } = require('./middleware/validate');
+const { guardBody } = require('./middleware/validate');
 const { requireAuth } = require('./middleware/requireAuth');
 const db = require('./lib/db');
 const wcRouter = require('./routes/woocommerce');
@@ -55,9 +56,20 @@ app.use(helmet({
     }
   }
 }));
+
+const loginLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'Too many login attempts. Try again in 60 seconds.' }
+});
+// Rate-limit login BEFORE body parsing so unauthenticated requests can't burn CPU on 50MB bodies.
+app.use('/api/auth/login', loginLimiter);
+
 app.use(express.json({ limit: config.DATA_LIMIT }));
 app.use('/api/images', express.json({ limit: '50mb' }));
-app.use(sanitizeBody);
+app.use(guardBody);
 
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
@@ -75,14 +87,6 @@ app.use((req, res, next) => {
 const publicPath = path.resolve(__dirname, '..', 'public');
 app.use(require('./middleware/static')(publicPath));
 
-const loginLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { ok: false, error: 'Too many login attempts. Try again in 60 seconds.' }
-});
-app.use('/api/auth/login', loginLimiter);
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/users', require('./routes/users'));
 app.use('/api/db', require('./routes/data'));
@@ -95,6 +99,14 @@ app.get('/print/Dispatch-Note.html', requireAuth, (req, res) => {
 app.use('/api/pdf', require('./routes/pdf'));
 app.use('/api/odoo', require('./routes/odoo'));
 app.use('/api/images', require('./routes/images'));
+
+// ── WhatsApp Linked Device ──
+const LinkedDeviceManager = require('./lib/linked-device-manager');
+const waManager = new LinkedDeviceManager(`http://localhost:${config.PORT}`);
+const whatsappRouter = require('./routes/whatsapp')(waManager);
+app.use('/api/whatsapp', whatsappRouter);
+// Serve WhatsApp media files (no auth)
+app.use('/media/wa', express.static(path.join(__dirname, '..', 'data', 'wa_media')));
 
 // Inline handlers take priority over the router for these specific paths
 app.post('/api/woocommerce/sync/products/import', requireAuth, async (req, res) => {
@@ -380,14 +392,16 @@ app.post('/api/woocommerce/media/:id/replace', requireAuth, async (req, res) => 
 app.use('/api/woocommerce', require('./routes/woocommerce'));
 
 app.get('/api/proxy-image', async (req, res) => {
-    const url = req.query.url;
-    if (!url || typeof url !== 'string') return res.status(400).end();
+    const raw = req.query.url;
+    if (!raw || typeof raw !== 'string') return res.status(400).end();
     try {
-        const r = await fetch(url, {
+        const url = await assertSafeProxyUrl(raw);
+        const r = await fetch(url.href, {
             headers: {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                'Referer': (() => { try { const c = wcCfg(); return c.siteUrl || url; } catch { return url; } })()
-            }
+                'Referer': (() => { try { const c = wcCfg(); return c.siteUrl || url.href; } catch { return url.href; } })()
+            },
+            signal: AbortSignal.timeout(8000)
         });
         if (!r.ok) return res.status(r.status).end();
         const buf = await r.arrayBuffer();
@@ -395,9 +409,47 @@ app.get('/api/proxy-image', async (req, res) => {
         res.set('Cache-Control', 'public, max-age=86400');
         res.end(Buffer.from(buf));
     } catch (e) {
-        res.status(502).end();
+        res.status(400).end();
     }
 });
+
+function isBlockedIpv4(ip) {
+    const parts = ip.split('.').map(Number);
+    if (parts.length !== 4 || parts.some(p => isNaN(p) || p < 0 || p > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;                                  // unspecified / private-10 / loopback
+    if (a === 169 && b === 254) return true;                                            // link-local (incl. cloud metadata 169.254.169.254)
+    if (a === 100 && b >= 64 && b <= 127) return true;                                  // CGNAT
+    if (a === 172 && b >= 16 && b <= 31) return true;                                   // private-172.16/12
+    if (a === 192 && b === 168) return true;                                            // private-192.168/16
+    if (a >= 224) return true;                                                          // multicast + reserved
+    return false;
+}
+
+function isBlockedIp(ip) {
+    if (ip.startsWith('::ffff:')) return isBlockedIpv4(ip.slice(7));                    // IPv4-mapped IPv6
+    if (ip.includes(':')) {
+        const lower = ip.toLowerCase();
+        if (lower === '::1') return true;                                               // IPv6 loopback
+        if (lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd')) return true; // link-local / ULA
+        return false;
+    }
+    return isBlockedIpv4(ip);
+}
+
+async function assertSafeProxyUrl(rawUrl) {
+    let u;
+    try { u = new URL(rawUrl); } catch { throw new Error('Invalid URL'); }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('Only http/https allowed');
+    let hostname = u.hostname;
+    if (hostname.startsWith('[')) hostname = hostname.slice(1, hostname.indexOf(']'));
+    const addresses = await dns.lookup(hostname, { all: true });
+    if (!addresses.length) throw new Error('Unresolvable host');
+    for (const { address } of addresses) {
+        if (isBlockedIp(address)) throw new Error('Destination blocked');
+    }
+    return u;
+}
 
 app.use('/api', (req, res) => {
 

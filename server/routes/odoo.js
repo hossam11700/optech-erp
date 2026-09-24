@@ -1,7 +1,7 @@
 const { Router } = require('express');
 const db = require('../lib/db');
 const logger = require('../lib/logger');
-const { requireAuth } = require('../middleware/requireAuth');
+const { requireAuth, requireAdmin } = require('../middleware/requireAuth');
 
 const router = Router();
 
@@ -102,7 +102,7 @@ router.get('/config', requireAuth, (req, res) => {
   res.json({ ok: true, config: maskConfig(getConfig()) });
 });
 
-router.post('/config', requireAuth, (req, res) => {
+router.post('/config', requireAdmin, (req, res) => {
   const { host, database, username, password } = req.body;
   if (!host) return res.status(400).json({ ok: false, error: 'Host URL is required' });
   if (!database) return res.status(400).json({ ok: false, error: 'Database name is required' });

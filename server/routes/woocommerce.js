@@ -1,7 +1,7 @@
 const { Router } = require('express');
 const db = require('../lib/db');
 const logger = require('../lib/logger');
-const { requireAuth } = require('../middleware/requireAuth');
+const { requireAuth, requireAdmin } = require('../middleware/requireAuth');
 const allImagesHandler = require('../lib/wc-all-images');
 
 const router = Router();
@@ -279,7 +279,7 @@ router.get('/config', requireAuth, (req, res) => {
   res.json({ ok: true, config: maskConfig(getConfig()) });
 });
 
-router.post('/config', requireAuth, (req, res) => {
+router.post('/config', requireAdmin, (req, res) => {
   const { siteUrl, consumerKey, consumerSecret, wpUsername, wpAppPassword } = req.body;
   if (!siteUrl) return res.status(400).json({ ok: false, error: 'Site URL is required' });
   if (!consumerKey) return res.status(400).json({ ok: false, error: 'Consumer Key is required' });

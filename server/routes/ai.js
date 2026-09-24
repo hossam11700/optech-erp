@@ -2,7 +2,7 @@ const { Router } = require('express');
 const config = require('../config');
 const logger = require('../lib/logger');
 const db = require('../lib/db');
-const { requireAuth } = require('../middleware/requireAuth');
+const { requireAuth, requireAdmin } = require('../middleware/requireAuth');
 
 const router = Router();
 
@@ -79,11 +79,8 @@ router.get('/config', requireAuth, (req, res) => {
   });
 });
 
-router.post('/config', requireAuth, async (req, res) => {
+router.post('/config', requireAdmin, async (req, res) => {
   try {
-    if (req.user.role !== 'admin') {
-      return res.status(403).json({ error: 'Only admins can configure AI settings.' });
-    }
     const { endpoint, apiKey, model } = req.body;
     let existing = db.read().ai_config;
     if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
