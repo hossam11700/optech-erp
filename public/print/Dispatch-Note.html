@@ -80,6 +80,8 @@
   var isPrint = params.get('print') === 'true';
   var data = null;
   try { data = JSON.parse(localStorage.getItem('printDispatchData')); } catch(e) {}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+
 
   function populatePrint() {
     if (!data) { document.body.innerHTML = '<p style="text-align:center;margin-top:40px;color:red;">No data available</p>'; return; }
@@ -94,7 +96,7 @@
     ];
     for (var i = 0; i < fields.length; i++) {
       if (fields[i].val) {
-        metaHtml += '<div class="meta-item"><span class="label">' + fields[i].label + ':</span><span class="value">' + fields[i].val + '</span></div>';
+        metaHtml += '<div class="meta-item"><span class="label">' + fields[i].label + ':</span><span class="value">' + esc(fields[i].val) + '</span></div>';
       }
     }
     document.getElementById('print-meta').innerHTML = metaHtml;
@@ -106,7 +108,7 @@
       var it = items[i];
       if (!it.name) continue;
       var tr = document.createElement('tr');
-      tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + (it.code||'') + '</td><td>' + (it.name||'') + '</td><td>' + (it.unit||'') + '</td><td>' + (it.qty||'') + '</td><td>' + (it.costCenter||'') + '</td><td>' + (it.notes||'') + '</td>';
+      tr.innerHTML = '<td>' + (i + 1) + '</td><td>' + esc(it.code||'') + '</td><td>' + esc(it.name||'') + '</td><td>' + esc(it.unit||'') + '</td><td>' + esc(it.qty||'') + '</td><td>' + esc(it.costCenter||'') + '</td><td>' + esc(it.notes||'') + '</td>';
       tbody.appendChild(tr);
     }
 

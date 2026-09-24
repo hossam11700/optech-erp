@@ -534,6 +534,8 @@
             }
         }
     }
+    function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+
 
     function populateInvoiceData(invoice) {
         // Update invoice number
@@ -551,7 +553,7 @@
             invoice._items.forEach(item => {
                 const row = tbody.insertRow();
                 row.innerHTML = `
-                    <td><input type="text" class="desc-input" value="${item.desc || ''}" oninput="calculate()"></td>
+                    <td><input type="text" class="desc-input" value="${esc(item.desc || '')}" oninput="calculate()"></td>
                     <td><input type="number" class="qty" value="${item.qty || 1}" oninput="calculate()"></td>
                     <td><input type="number" class="price" value="${item.price || 0}" oninput="calculate()"></td>
                     <td class="total-cell">${((item.qty || 1) * (item.price || 0)).toFixed(2)}</td>

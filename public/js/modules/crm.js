@@ -152,14 +152,14 @@ function dealCardHTML(c) {
   return `
     <div style="background:var(--bg-gray,#f0f4f1);border-radius:8px;padding:10px 10px 8px;border:1.5px solid var(--border-color,#e0e8e2);cursor:pointer;position:relative;"
          draggable="true"
-         ondragstart="dragDeal(event,'${c.id}')"
-         onclick="openEditModal('${c.id}')">
+         ondragstart="dragDeal(event,'${esc(c.id)}')"
+         onclick="openEditModal('${esc(c.id)}')">
       <div style="position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:${pClass};"></div>
-      <div style="font-size:12px;font-weight:700;margin-bottom:2px;padding-right:12px;">${c.name}</div>
-      <div style="font-size:10px;color:var(--text-muted,#888);margin-bottom:6px;">${c.company||''} ${c.source?'· '+c.source:''}</div>
+      <div style="font-size:12px;font-weight:700;margin-bottom:2px;padding-right:12px;">${esc(c.name)}</div>
+      <div style="font-size:10px;color:var(--text-muted,#888);margin-bottom:6px;">${esc(c.company||'')} ${c.source?'· '+esc(c.source):''}</div>
       <div style="font-size:13px;font-weight:700;color:var(--accent-green,#2E7D32);">EGP ${parseFloat(c.value||0).toLocaleString()}</div>
       ${daysIn!==null?`<div style="font-size:9px;color:var(--text-muted,#888);margin-top:4px;">${daysIn}${__('d in stage')}</div>`:''}
-      <div style="font-size:9px;color:var(--text-muted,#888);float:right;margin-top:2px;">${c.closeDate||''}</div>
+      <div style="font-size:9px;color:var(--text-muted,#888);float:right;margin-top:2px;">${esc(c.closeDate||'')}</div>
     </div>`;
 }
 
@@ -209,17 +209,17 @@ function leadsRows(arr) {
   return arr.map((c,i) => `
     <tr>
       <td style="color:var(--text-muted,#888)">${i+1}</td>
-      <td><strong>${c.name}</strong><div style="font-size:11px;color:var(--text-muted,#888)">${c.email||''}</div></td>
-      <td>${c.company||'—'}</td>
-      <td>${c.phone||'—'}</td>
+      <td><strong>${esc(c.name)}</strong><div style="font-size:11px;color:var(--text-muted,#888)">${esc(c.email||'')}</div></td>
+      <td>${esc(c.company||'—')}</td>
+      <td>${esc(c.phone||'—')}</td>
       <td><strong style="color:var(--accent-green,#2E7D32)">EGP ${parseFloat(c.value||0).toLocaleString()}</strong></td>
       <td><span class="pill ${pillMap[c.stage]||'pill-new'}">${STAGES.find(s=>s.id===c.stage)?.emoji||''} ${STAGES.find(s=>s.id===c.stage)?.label||c.stage}</span></td>
       <td>${prioHTML[c.priority]||'—'}</td>
-      <td>${c.source||'—'}</td>
-      <td>${c.closeDate||'—'}</td>
+      <td>${esc(c.source||'—')}</td>
+      <td>${esc(c.closeDate||'—')}</td>
       <td style="white-space:nowrap">
-        <button class="btn btn-outline btn-xs" onclick="openEditModal('${c.id}')">${__('Edit')}</button>
-        <button class="btn btn-danger btn-xs" style="margin-left:4px" onclick="confirmDeleteDeal('${c.id}')">${__('Del')}</button>
+        <button class="btn btn-outline btn-xs" onclick="openEditModal('${esc(c.id)}')">${__('Edit')}</button>
+        <button class="btn btn-danger btn-xs" style="margin-left:4px" onclick="confirmDeleteDeal('${esc(c.id)}')">${__('Del')}</button>
       </td>
     </tr>`).join('');
 }
@@ -266,7 +266,7 @@ function actItemHTML(a) {
          id="act-${a.id}">
       <div style="width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0;margin-top:2px;background:${t.bg}">${t.emoji}</div>
       <div style="flex:1;min-width:0;">
-        <div style="font-size:13px;font-weight:600;margin-bottom:3px;${done?'text-decoration:line-through;color:var(--text-muted,#888);':''}">${a.desc||a.description||'—'}</div>
+        <div style="font-size:13px;font-weight:600;margin-bottom:3px;${done?'text-decoration:line-through;color:var(--text-muted,#888);':''}">${esc(a.desc||a.description||'—')}</div>
         <div style="font-size:11px;color:var(--text-muted,#888);display:flex;flex-wrap:wrap;gap:8px;">
           <span>${t.label}</span>
           <span>📅 ${a.date||''}</span>
@@ -400,13 +400,13 @@ function _renderDealModal(existing, preStage) {
       <button class="cm-close" onclick="closeOverlay()">×</button>
     </div>
     <div class="cm-body">
-      <input type="hidden" id="dm-id" value="${r.id||''}">
+      <input type="hidden" id="dm-id" value="${esc(r.id||'')}">
       <div class="form-row">
-        <div class="fg" style="grid-column:1/-1"><label>${__('Contact Name *')}</label><input id="dm-name" type="text" value="${r.name||''}" placeholder="Ahmed Mohamed"></div>
-        <div class="fg"><label>${__('Company')}</label><input id="dm-company" type="text" value="${r.company||''}"></div>
-        <div class="fg"><label>${__('Phone')}</label><input id="dm-phone" type="text" value="${r.phone||''}"></div>
-        <div class="fg"><label>${__('Email')}</label><input id="dm-email" type="email" value="${r.email||''}"></div>
-        <div class="fg"><label>${__('Deal Value (EGP)')}</label><input id="dm-value" type="number" value="${r.value||''}"></div>
+        <div class="fg" style="grid-column:1/-1"><label>${__('Contact Name *')}</label><input id="dm-name" type="text" value="${esc(r.name||'')}" placeholder="Ahmed Mohamed"></div>
+        <div class="fg"><label>${__('Company')}</label><input id="dm-company" type="text" value="${esc(r.company||'')}"></div>
+        <div class="fg"><label>${__('Phone')}</label><input id="dm-phone" type="text" value="${esc(r.phone||'')}"></div>
+        <div class="fg"><label>${__('Email')}</label><input id="dm-email" type="email" value="${esc(r.email||'')}"></div>
+        <div class="fg"><label>${__('Deal Value (EGP)')}</label><input id="dm-value" type="number" value="${esc(r.value||'')}"></div>
         <div class="fg"><label>${__('Stage')}</label><select id="dm-stage">${stageOpts}</select></div>
         <div class="fg"><label>${__('Priority')}</label>
           <select id="dm-priority">
@@ -420,12 +420,12 @@ function _renderDealModal(existing, preStage) {
             ${[__('Referral'),__('Website'),__('Social Media'),__('Cold Call'),__('Exhibition'),__('Other')].map(s=>`<option value="${s.toLowerCase().replace(' ','_')}" ${r.source===s.toLowerCase().replace(' ','_')?'selected':''}>${s}</option>`).join('')}
           </select>
         </div>
-        <div class="fg"><label>${__('Expected Close Date')}</label><input id="dm-close" type="date" value="${r.closeDate||''}"></div>
-        <div class="fg" style="grid-column:1/-1"><label>${__('Notes')}</label><textarea id="dm-notes">${r.notes||''}</textarea></div>
+        <div class="fg"><label>${__('Expected Close Date')}</label><input id="dm-close" type="date" value="${esc(r.closeDate||'')}"></div>
+        <div class="fg" style="grid-column:1/-1"><label>${__('Notes')}</label><textarea id="dm-notes">${esc(r.notes||'')}</textarea></div>
       </div>
     </div>
     <div class="cm-footer">
-      ${existing?`<button class="btn btn-danger btn-sm" onclick="confirmDeleteDeal('${r.id}');closeOverlay()">${__('Delete')}</button>`:''}
+      ${existing?`<button class="btn btn-danger btn-sm" onclick="confirmDeleteDeal('${esc(r.id)}');closeOverlay()">${__('Delete')}</button>`:''}
       <button class="btn btn-outline" onclick="closeOverlay()">${__('Cancel')}</button>
       <button class="btn btn-primary" onclick="saveDealForm(${existing?'true':'false'})">${existing?__('Update'):__('Save Lead')}</button>
     </div>`);
@@ -482,7 +482,7 @@ function openActivityModal(existing) {
     `<option value="${k}" ${(a.type||'call')===k?'selected':''}>${v.emoji} ${v.label}</option>`).join('');
   const leads = db.leads || [];
   const leadOpts = '<option value="">' + __('— General / No Lead —') + '</option>' +
-    leads.map(l => `<option value="${l.id}" ${a.leadId===l.id?'selected':''}>${l.name}${l.company?' ('+l.company+')':''}</option>`).join('');
+    leads.map(l => `<option value="${esc(l.id)}" ${a.leadId===l.id?'selected':''}>${esc(l.name)}${l.company?' ('+esc(l.company)+')':''}</option>`).join('');
 
   openOverlay(`
     <div class="cm-header">
@@ -490,17 +490,17 @@ function openActivityModal(existing) {
       <button class="cm-close" onclick="closeOverlay()">×</button>
     </div>
     <div class="cm-body">
-      <input type="hidden" id="am-id" value="${a.id||''}">
+      <input type="hidden" id="am-id" value="${esc(a.id||'')}">
       <div class="form-row">
         <div class="fg"><label>${__('Activity Type')}</label><select id="am-type">${typeOpts}</select></div>
         <div class="fg"><label>${__('Related Lead')}</label><select id="am-lead">${leadOpts}</select></div>
-        <div class="fg" style="grid-column:1/-1"><label>${__('Description *')}</label><textarea id="am-desc" placeholder="${__('What happened or needs to be done?')}">${a.desc||a.description||''}</textarea></div>
-        <div class="fg"><label>${__('Date')}</label><input id="am-date" type="date" value="${a.date||today}"></div>
-        <div class="fg"><label>${__('Next Action / Follow-up')}</label><input id="am-next" type="text" value="${a.next||''}" placeholder="${__('Follow up in 3 days…')}"></div>
+        <div class="fg" style="grid-column:1/-1"><label>${__('Description *')}</label><textarea id="am-desc" placeholder="${__('What happened or needs to be done?')}">${esc(a.desc||a.description||'')}</textarea></div>
+        <div class="fg"><label>${__('Date')}</label><input id="am-date" type="date" value="${esc(a.date||today)}"></div>
+        <div class="fg"><label>${__('Next Action / Follow-up')}</label><input id="am-next" type="text" value="${esc(a.next||'')}" placeholder="${__('Follow up in 3 days…')}"></div>
       </div>
     </div>
     <div class="cm-footer">
-      ${existing?`<button class="btn btn-danger btn-sm" onclick="deleteActivity('${a.id}');closeOverlay()">${__('Delete')}</button>`:''}
+      ${existing?`<button class="btn btn-danger btn-sm" onclick="deleteActivity('${esc(a.id)}');closeOverlay()">${__('Delete')}</button>`:''}
       <button class="btn btn-outline" onclick="closeOverlay()">${__('Cancel')}</button>
       <button class="btn btn-primary" onclick="saveActivityForm(${existing?'true':'false'})">${__('Save Activity')}</button>
     </div>`);
@@ -566,7 +566,7 @@ function exportCRMCSV(type) {
       ])
     ];
   }
-  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const csv = rows.map(r => r.map(v => csvSafe(v)).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8'}));
   a.download = filename; a.click();

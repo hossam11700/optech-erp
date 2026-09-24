@@ -37,7 +37,7 @@ function renderDashboard(container){
             <div style="background:var(--card-bg,white);padding:20px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.05);">
                 <h3 style="margin-bottom:14px;">${__('Recent Invoices')}</h3>
                 <table class="data-table"><thead><tr><th>${__('No.')}</th><th>${__('Client')}</th><th>${__('Date')}</th><th>${__('Total')}</th></tr></thead>
-                <tbody>${db.invoices.slice(-5).reverse().map(inv=>`<tr><td>${inv.id}</td><td>${inv.client}</td><td>${inv.date}</td><td>${parseFloat(inv.total).toLocaleString()} ${__('EGP ')}</td></tr>`).join('')||'<tr><td colspan="4" style="text-align:center;color:#aaa;padding:20px;">' + __('No invoices yet') + '</td></tr>'}</tbody></table>
+                <tbody>${db.invoices.slice(-5).reverse().map(inv=>`<tr><td>${esc(inv.id)}</td><td>${esc(inv.client)}</td><td>${esc(inv.date)}</td><td>${parseFloat(inv.total).toLocaleString()} ${__('EGP ')}</td></tr>`).join('')||'<tr><td colspan="4" style="text-align:center;color:#aaa;padding:20px;">' + __('No invoices yet') + '</td></tr>'}</tbody></table>
             </div>
             <div style="background:var(--card-bg,white);padding:20px;border-radius:8px;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.05);">
                 <h3 style="margin-bottom:14px;">${__('Operations Split')}</h3>
@@ -74,7 +74,7 @@ function renderDashboard(container){
             </div>
             <table class="data-table" style="font-size:13px;">
                 <thead><tr><th>${__('Item')}</th><th>${__('SKU')}</th><th>${__('Stock')}</th><th>${__('Min')}</th><th>${__('Action')}</th></tr></thead>
-                <tbody>${(db.inventory||[]).filter(i=>(i.currentStock||0)<=(i.minStock||0)&&i.minStock>0).sort((a,b)=>(a.currentStock||0)-(b.currentStock||0)).slice(0,10).map(i=>'<tr><td>'+escapeHtml(i.name)+'</td><td style="color:#888;">'+(i.sku||'—')+'</td><td style="color:#c62828;font-weight:700;">'+(i.currentStock||0)+'</td><td>'+(i.minStock||0)+'</td><td><button onclick="showSection(\'inventory\')" style="background:#2E7D32;color:white;border:none;padding:4px 10px;border-radius:5px;cursor:pointer;font-size:11px;font-weight:600;">'+__('Restock')+'</button></td></tr>').join('')}</tbody>
+                <tbody>${(db.inventory||[]).filter(i=>(i.currentStock||0)<=(i.minStock||0)&&i.minStock>0).sort((a,b)=>(a.currentStock||0)-(b.currentStock||0)).slice(0,10).map(i=>'<tr><td>'+escapeHtml(i.name)+'</td><td style="color:#888;">'+esc(i.sku||'—')+'</td><td style="color:#c62828;font-weight:700;">'+(i.currentStock||0)+'</td><td>'+(i.minStock||0)+'</td><td><button onclick="showSection(\'inventory\')" style="background:#2E7D32;color:white;border:none;padding:4px 10px;border-radius:5px;cursor:pointer;font-size:11px;font-weight:600;">'+__('Restock')+'</button></td></tr>').join('')}</tbody>
             </table>
         </div>`:''}`;
     initChart();
@@ -114,11 +114,11 @@ function timelineItemHTML(a){
             <span style="width:20px;height:20px;flex-shrink:0;display:flex;align-items:center;justify-content:center;">${_actIcons[t.svg]||_actIcons.note}</span>
             <div style="flex:1;min-width:0;">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                    <strong style="font-size:13px;">${a.desc||a.description||'—'}</strong>
-                    <span style="font-size:11px;color:var(--text-muted);white-space:nowrap;flex-shrink:0;">${a.time||__('All day')}</span>
+                    <strong style="font-size:13px;">${esc(a.desc||a.description||'—')}</strong>
+                    <span style="font-size:11px;color:var(--text-muted);white-space:nowrap;flex-shrink:0;">${esc(a.time||__('All day'))}</span>
                 </div>
                 <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">
-                    ${a.leadName?`<span style="background:var(--act-meet-bg);padding:1px 6px;border-radius:3px;margin-right:4px;">${a.leadName}</span>`:''}
+                    ${a.leadName?`<span style="background:var(--act-meet-bg);padding:1px 6px;border-radius:3px;margin-right:4px;">${esc(a.leadName)}</span>`:''}
                     <span style="background:${t.bg};padding:1px 6px;border-radius:3px;font-size:10px;color:var(--text-color);">${t.label}</span>
                     ${a.done?`<span style="color:#4CAF50;font-size:10px;margin-left:4px;">${__('✓ Done')}</span>`:''}
                 </div>
@@ -145,11 +145,11 @@ function nextActivityHTML(a){
                 <span style="width:24px;height:24px;flex-shrink:0;display:flex;align-items:center;justify-content:center;">${_actIcons[t.svg]||_actIcons.note}</span>
                 <span style="font-size:11px;background:${t.bg};padding:2px 8px;border-radius:4px;font-weight:600;color:var(--text-color);">${t.label}</span>
             </div>
-            <div style="font-weight:600;font-size:14px;color:var(--text-color,#222);margin-bottom:4px;">${a.desc||a.description||'—'}</div>
-            ${a.time?`<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">${_actIcons.clock} ${a.time}</div>`:''}
-            ${a.leadName?`<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">${_actIcons.person} ${a.leadName}</div>`:''}
-            ${a.user?`<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">${_actIcons.tools} ${a.user}</div>`:''}
-            ${a.next?`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-color);font-size:12px;color:#e65100;">→ ${a.next}</div>`:''}
+            <div style="font-weight:600;font-size:14px;color:var(--text-color,#222);margin-bottom:4px;">${esc(a.desc||a.description||'—')}</div>
+            ${a.time?`<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">${_actIcons.clock} ${esc(a.time)}</div>`:''}
+            ${a.leadName?`<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">${_actIcons.person} ${esc(a.leadName)}</div>`:''}
+            ${a.user?`<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px;">${_actIcons.tools} ${esc(a.user)}</div>`:''}
+            ${a.next?`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-color);font-size:12px;color:#e65100;">→ ${esc(a.next)}</div>`:''}
         </div>
     </div>`;
 }

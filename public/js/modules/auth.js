@@ -27,7 +27,7 @@ function loadTodayActivities(){
                 <div style="display:flex;align-items:center;gap:10px;padding:10px;background:var(--bg-gray);border-radius:6px;border-left:3px solid var(--primary-green);">
                     <div style="width:18px;height:18px;flex-shrink:0;display:flex;align-items:center;justify-content:center;">${activityIcons[activity.type] || '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'}</div>
                     <div style="flex:1;">
-                        <div style="font-weight:600;font-size:13px;color:var(--text-main);">${activity.desc || activity.description || __('No description')}</div>
+                        <div style="font-weight:600;font-size:13px;color:var(--text-main);">${esc(activity.desc || activity.description || __('No description'))}</div>
                         <div style="font-size:11px;color:var(--text-muted);">${activity.time || activity.date || ''}</div>
                     </div>
                     <div style="font-size:11px;color:var(--text-muted);background:var(--border-color);padding:2px 6px;border-radius:3px;text-transform:uppercase;">${activity.type || __('general')}</div>

@@ -4,6 +4,7 @@ const rateLimit = require('express-rate-limit');
 const config = require('../config');
 const logger = require('../lib/logger');
 const db = require('../lib/db');
+const { csvCell } = require('../lib/csv');
 const { requireAuth, requireAdmin } = require('../middleware/requireAuth');
 
 const router = Router();
@@ -557,7 +558,7 @@ function executeTool(tool, params, user) {
           const v = r[k];
           if (v === null || v === undefined) return '';
           const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
-          return '"' + s.replace(/"/g, '""') + '"';
+          return csvCell(s);
         }).join(','));
       }
       const csv = csvRows.join('\n');

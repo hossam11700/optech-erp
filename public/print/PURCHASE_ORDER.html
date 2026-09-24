@@ -315,6 +315,8 @@
             }
         }
     }
+    function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+
 
     function populatePO(po) {
         document.getElementById('po-supplier-display').textContent = po.supplier || '—';
@@ -342,7 +344,7 @@
                 const total = (item.qty || 0) * price;
                 tr.innerHTML = `
                     <td style="text-align:center;font-weight:600;font-size:13px;">${idx + 1}</td>
-                    <td><input type="text" class="desc-input" value="${(item.desc || '').replace(/"/g, '&quot;')}" readonly style="font-weight:600;"></td>
+                    <td><input type="text" class="desc-input" value="${esc(item.desc || '')}" readonly style="font-weight:600;"></td>
                     <td><input type="number" value="${item.qty || 0}" readonly></td>
                     <td><input type="number" value="${price.toFixed(2)}" readonly></td>
                     <td style="font-weight:700;text-align:center;color:var(--accent-green);font-size:14px;">${total.toFixed(2)}</td>

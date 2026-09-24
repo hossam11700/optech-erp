@@ -73,9 +73,19 @@ Serve over TLS in production (HTTPS/CDN/process manager). `helmet` sends
 User data is stored **raw** and escaped at render time via the single `esc()`
 helper (`public/js/main.js`). Keep that pattern: any new renderer must wrap
 user-controlled values in `esc(...)` — the test suite
-(`tests/xss-render.test.js`) asserts this for the core tables and modals.
+(`tests/xss-render.test.js`) asserts this for the core tables, modals, CRM
+deals/activities, dashboard timeline, reports/system-log rows, the admin
+users table, WooCommerce contenteditable descriptions, WhatsApp media links,
+and the standalone print templates (`public/print/*.html`, each with its own
+inline `esc()`).
 Do not reintroduce runtime sanitisation of stored data (it corrupted
 passwords/formulas in the past).
+
+Spreadsheet formula injection is closed at export time: server exports route
+cells through `csvCell()` (`server/lib/csv.js`, unit-tested in
+`tests/csv-safety.test.js`) and browser exporters through `csvSafe()`
+(`public/js/main.js`). Both neutralise a leading `=`, `+`, `-`, `@`, TAB or
+CR/LF by prefixing `'`, and quote-escape embedded `"`.
 
 ## Dependencies
 
@@ -89,13 +99,13 @@ passwords/formulas in the past).
 
 ## Testing
 
-`npm test` runs 43 tests: auth + login rate limit, admin-gating + session
+`npm test` runs 54 tests: auth + login rate limit, admin-gating + session
 revocation, secret-collection blocking, collection write/read/delete + type
 validation, backup/restore validation + pre-restore snapshots, corrupt-DB
 preservation, health endpoint, SSRF guard, prototype-pollution body guard,
-security headers, and XSS render-escaping. Each integration test boots the real
-server on an ephemeral port with a throwaway `DB_FILE`; no test writes to the
-live database.
+security headers, XSS render-escaping, and CSV formula-injection safety. Each
+integration test boots the real server on an ephemeral port with a throwaway
+`DB_FILE`; no test writes to the live database.
 
 ## Logs
 

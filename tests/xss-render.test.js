@@ -60,3 +60,92 @@ test('no core renderer interpolates a raw user string into an onclick handler', 
   const main = read('main.js');
   assert.ok(!flag.test(main), 'raw unbounded interpolation into onclick found');
 });
+
+test('csvSafe() cell encoder exists in main.js and is used by CSV exporters', () => {
+  const main = read('main.js');
+  assert.match(main, /function csvSafe\(v\)\{/);
+  assert.ok(main.includes('csvSafe(v)'), 'main.js exporters must route cells through csvSafe(v)');
+  for (const p of ['modules/crm.js', 'modules/customers.js', 'modules/inventory.js', 'modules/suppliers.js', 'app.js']) {
+    const src = read(p);
+    assert.ok(src.includes('csvSafe(v)'), p + ' must route cells through csvSafe(v)');
+  }
+});
+
+test('crm.js deal cards, leads rows and activities escape user fields', () => {
+  const src = read(path.join('modules', 'crm.js'));
+  for (const needle of [
+    "esc(c.id)", "esc(c.name)", "esc(c.company||'')", "esc(c.source)", "esc(c.closeDate",
+    "esc(r.name||'')", "esc(r.company||'')", "esc(r.phone||'')", "esc(r.email||'')", "esc(r.notes||'')",
+    "esc(a.desc||a.description||'—')", "esc(a.date||'')",
+    "confirmDeleteDeal('${esc(c.id)}')", "openEditModal('${esc(c.id)}')",
+    "deleteActivity('${esc(a.id)}')"
+  ]) {
+    assert.ok(src.includes(needle), 'crm.js must contain ' + needle);
+  }
+});
+
+test('dashboard.js timeline and recent-invoices rows escape user fields', () => {
+  const src = read(path.join('modules', 'dashboard.js'));
+  for (const needle of [
+    "esc(inv.client)", "esc(inv.date)", "esc(a.date)",
+    "esc(a.desc||a.description||'—')", "esc(a.time", "esc(a.leadName)", "esc(a.user)", "esc(a.next)",
+    "esc(i.sku||'—')"
+  ]) {
+    assert.ok(src.includes(needle), 'dashboard.js must contain ' + needle);
+  }
+});
+
+test('reports.js escapes top-customer and system-log rows', () => {
+  const src = read(path.join('modules', 'reports.js'));
+  for (const needle of ["esc(c.name)", "esc(a.date||'—')", "esc(a.time||'—')", "esc(a.type||'—')", "esc(a.description||'—')", "esc(a.user||'—')", "esc(a.id)"]) {
+    assert.ok(src.includes(needle), 'reports.js must contain ' + needle);
+  }
+});
+
+test('auth.js admin module escapes activities, users table and admin handlers', () => {
+  const src = read(path.join('modules', 'auth.js'));
+  for (const needle of [
+    "esc(activity.desc || activity.description || __('No description'))",
+    "esc(activity.time || activity.date || '')",
+    "undoActivity('${esc(activity.id)}')",
+    "esc(u.name||u.username)", "esc(u.username)", "esc(u.role||__('user'))",
+    "openUserModal('${esc(u.id)}'", "doDeleteUser('${esc(u.id)}')"
+  ]) {
+    assert.ok(src.includes(needle), 'auth.js must contain ' + needle);
+  }
+});
+
+test('woocommerce.js contenteditable descriptions are escaped and decoded on save', () => {
+  const src = read(path.join('modules', 'woocommerce.js'));
+  assert.ok(src.includes("escapeHtml(p.description||'')"));
+  assert.ok(src.includes("escapeHtml(p.short_description||'')"));
+  assert.ok(src.includes('_wcDecodeEntities(document.getElementById(\'wcp-description\')'));
+  assert.ok(src.includes('_wcDecodeEntities(document.getElementById(\'wcp-short-desc\')'));
+});
+
+test('whatsapp.js media src/href/onclick are routed through safe-url + esc', () => {
+  const src = read(path.join('modules', 'whatsapp.js'));
+  assert.match(src, /function _waSafeMediaUrl\(u\)/);
+  assert.ok(src.includes('esc(_waSafeMediaUrl('), 'media URLs must pass through _waSafeMediaUrl');
+  assert.ok(src.includes('window.open(\'${esc(path)}\','), 'media preview onclick must be escaped');
+  assert.ok(src.includes('esc(_waSafeMediaUrl(c.contactProfilePic))'));
+});
+
+test('print templates escape raw fields into innerHTML sinks', () => {
+  const PRINT = path.resolve(__dirname, '..', 'public', 'print');
+  for (const f of ['Dispatch-Note.html', 'INVOICE.html', 'Quotation.html', 'PURCHASE_ORDER.html']) {
+    const src = fs.readFileSync(path.join(PRINT, f), 'utf8');
+    assert.match(src, /function esc\(s\)\{return String\(s==null/, f + ' must define the standalone esc() helper');
+  }
+  const dn = fs.readFileSync(path.join(PRINT, 'Dispatch-Note.html'), 'utf8');
+  assert.ok(dn.includes('esc(fields[i].val)'));
+  assert.ok(dn.includes("esc(it.name||'')"));
+  const inv = fs.readFileSync(path.join(PRINT, 'INVOICE.html'), 'utf8');
+  assert.ok(inv.includes("esc(item.desc || '')"));
+  const quo = fs.readFileSync(path.join(PRINT, 'Quotation.html'), 'utf8');
+  assert.ok(quo.includes("esc(item.imgBase64)"), 'Quotation.html must escape imgBase64');
+  assert.ok(quo.includes("esc(item.desc || '')") && quo.includes("esc(item.spec || '')"));
+  assert.ok(quo.includes('esc(term)'));
+  const po = fs.readFileSync(path.join(PRINT, 'PURCHASE_ORDER.html'), 'utf8');
+  assert.ok(po.includes("esc(item.desc || '')"));
+});

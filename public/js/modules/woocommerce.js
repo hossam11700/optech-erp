@@ -370,11 +370,11 @@ async function editWCProduct(id) {
                     </div>
                     <div style="grid-column:1/-1;">
                         <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Description</label>
-                        <div id="wcp-description" contenteditable="true" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:13px;min-height:80px;background:var(--card-bg,#fff);color:var(--text-color,#333);line-height:1.6;outline:none;overflow-y:auto;white-space:pre-wrap;word-wrap:break-word;">${p.description||''}</div>
+                        <div id="wcp-description" contenteditable="true" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:13px;min-height:80px;background:var(--card-bg,#fff);color:var(--text-color,#333);line-height:1.6;outline:none;overflow-y:auto;white-space:pre-wrap;word-wrap:break-word;">${escapeHtml(p.description||'')}</div>
                     </div>
                     <div style="grid-column:1/-1;">
                         <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Short Description</label>
-                        <div id="wcp-short-desc" contenteditable="true" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:13px;min-height:60px;background:var(--card-bg,#fff);color:var(--text-color,#333);line-height:1.6;outline:none;overflow-y:auto;white-space:pre-wrap;word-wrap:break-word;">${p.short_description||''}</div>
+                        <div id="wcp-short-desc" contenteditable="true" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:13px;min-height:60px;background:var(--card-bg,#fff);color:var(--text-color,#333);line-height:1.6;outline:none;overflow-y:auto;white-space:pre-wrap;word-wrap:break-word;">${escapeHtml(p.short_description||'')}</div>
                     </div>
                     <div>
                         <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Tags</label>
@@ -706,6 +706,10 @@ function wcRemoveVarAttr(vid, idx) {
 
 async function saveWCProduct(id) {
     const btn = document.querySelector('#app-modal-overlay button:last-of-type');
+    const _wcDecodeEntities = function _wcDecodeEntities(s){
+        if (!s) return s;
+        return String(s).replace(/&#0*39;|&#x0*27;/gi, "'").replace(/&quot;/gi, '"').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&amp;/gi, '&');
+    };
     if (btn) { btn.innerHTML = '<span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Saving...'; btn.disabled = true; }
     const name = document.getElementById('wcp-name')?.value.trim();
     if (!name) { toast('Product name is required', 'error'); if (btn) { btn.textContent = `${icon('s')} Save to WooCommerce`; btn.disabled = false; } return; }
@@ -723,8 +727,8 @@ async function saveWCProduct(id) {
         sku: document.getElementById('wcp-sku')?.value.trim() || '',
         regular_price: document.getElementById('wcp-price')?.value || '',
         sale_price: document.getElementById('wcp-sale')?.value || '',
-        description: document.getElementById('wcp-description')?.innerHTML || '',
-        short_description: document.getElementById('wcp-short-desc')?.innerHTML || '',
+        description: _wcDecodeEntities(document.getElementById('wcp-description')?.innerHTML || ''),
+        short_description: _wcDecodeEntities(document.getElementById('wcp-short-desc')?.innerHTML || ''),
         status: document.getElementById('wcp-status')?.value || 'draft',
         featured: document.getElementById('wcp-featured')?.value === 'true',
         catalog_visibility: document.getElementById('wcp-visibility')?.value || 'visible',

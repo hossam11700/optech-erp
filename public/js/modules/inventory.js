@@ -348,7 +348,7 @@ async function saveMovement(){
     await saveDB('inventory'); await saveDB('inventory_movements');
     closeModalShell(); renderInvTab(); updateInvTopActions(); _refreshView();
 }
-function exportInvCSV(){const rows=[[__('SKU'),__('Name'),__('Category'),__('Unit'),__('Current Stock'),__('Min Stock'),__('Cost Price'),__('Sale Price'),__('Location'),__('Supplier')],...(db.inventory||[]).map(i=>[i.sku||'',i.name,i.category||'',i.unit||'pcs',i.currentStock||0,i.minStock||0,i.costPrice||0,i.salePrice||0,i.location||'',i.supplier||''])];const csv=rows.map(r=>r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_inventory_${_isoToday()}.csv`;a.click();}
+function exportInvCSV(){const rows=[[__('SKU'),__('Name'),__('Category'),__('Unit'),__('Current Stock'),__('Min Stock'),__('Cost Price'),__('Sale Price'),__('Location'),__('Supplier')],...(db.inventory||[]).map(i=>[i.sku||'',i.name,i.category||'',i.unit||'pcs',i.currentStock||0,i.minStock||0,i.costPrice||0,i.salePrice||0,i.location||'',i.supplier||''])];const csv=rows.map(r=>r.map(v=>csvSafe(v)).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_inventory_${_isoToday()}.csv`;a.click();}
 
 // ═══════════════════════════════════════════
 // REPORTS
