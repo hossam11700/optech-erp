@@ -108,9 +108,10 @@ router.post('/:col', requireAuth, (req, res) => {
     const col = req.params.col;
     if (SENSITIVE_COLLECTIONS.includes(col)) return res.status(403).json({ error: 'Access denied' });
     if (!COLLECTIONS.includes(col)) return res.status(400).json({ error: 'Unknown collection' });
+    if (!Array.isArray(req.body)) return res.status(400).json({ error: 'Collection data must be an array' });
     db.setCollection(col, req.body);
-    logger.info('db.save', { collection: col, count: Array.isArray(req.body) ? req.body.length : 0 });
-    res.json({ ok: true, count: Array.isArray(req.body) ? req.body.length : 0 });
+    logger.info('db.save', { collection: col, count: req.body.length });
+    res.json({ ok: true, count: req.body.length });
   } catch (e) {
     logger.error('db.save.error', e.message);
     res.status(500).json({ error: e.message });

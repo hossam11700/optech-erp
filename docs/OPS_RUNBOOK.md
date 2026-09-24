@@ -1,0 +1,113 @@
+# OPTECH ERP — Operations Runbook
+
+Operational reference for the remediated server (security/reliability/XSS work,
+commits `815d158`, `9efe331`, `c202c65`, plus the automated test suite).
+
+## Starting and stopping
+
+```bash
+npm install          # install committed dependencies
+npm start            # node server/index.js
+npm run dev          # nodemon (watch)
+npm test             # run the automated suite (node --test)
+```
+
+Environment variables (see `server/config.js`):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `3000` | HTTP listen port |
+| `DB_FILE` | `data/optech.json` | JSON data file (can point elsewhere) |
+| `NODE_ENV` | `development` | `production` silences stdout logging |
+| `LOG_LEVEL` | `info` | `error`/`warn`/`info`/`debug` |
+| `SESSION_TTL_HOURS` | `24` | Session lifetime |
+| `AI_ENDPOINT` / `AI_API_KEY` / `AI_MODEL` | OpenRouter defaults | LLM config (also settable in Admin → AI) |
+| `DATA_LIMIT` | `50mb` | JSON body size cap |
+
+Serve over TLS in production (HTTPS/CDN/process manager). `helmet` sends
+`Strict-Transport-Security`, which browsers only honour on HTTPS.
+
+## Backups and restore (safety guarantees)
+
+- **Backup:** `POST /api/db/backup` (admin) copies `DB_FILE` to
+  `optech.backup-<ts>.json` in the same directory. Last **30** are kept.
+- **List:** `GET /api/db/backups/list` (admin).
+- **Restore:** `POST /api/db/restore/<file>` (admin) — **validates** the backup
+  first: it must be valid JSON and contain a `users` array, otherwise it is
+  refused with 400. A bad/nonexistent file is never applied.
+- **Undo safety net:** before every successful restore a
+  `optech.pre-restore-<ts>.json` snapshot of the *current* live DB is kept
+  (last **5**). Restoring the wrong state can be undone by restoring that
+  snapshot.
+- **Corrupt DB:** if `DB_FILE` fails to parse at read time, the server does
+  NOT start from empty data. It copies the corrupt file to
+  `optech.json.corrupt-<ts>` and only then falls back to the empty schema.
+  Check `GET /api/health` — it reports `db: "corrupt"` plus the parse error.
+- **Health:** `GET /api/health` → `{ok, service, time, db:{ok|corrupt|missing,
+  dbSize, dbMtime, backups, lastBackup}}`. Use it for uptime monitors.
+
+## Security posture (what is enforced server-side)
+
+- **Auth:** login rate-limited to 10/min. Sessions are in-memory; logout,
+  password change, role change, or account disable instantly invalidate all of
+  that user's tokens (`revokeUserSessions`).
+- **Admin gate:** backup/list/restore, AI config write, user create/update/
+  delete, WhatsApp delete confirmations, and AI `delete_record` require
+  `role: "admin"` (403 otherwise).
+- **Secret collections** (`ai_config`, `woocommerce_config`, `odoo_config`)
+  are never exposed through the generic `/api/db` API — they are only reachable
+  via their dedicated admin-gated routes. `users` is excluded from `/api/db`
+  too (passwords are bcrypt-hashed elsewhere).
+- **Beyond the SPA:** `GET /api/db/*`/`POST /api/db/*` only accept known
+  collections; `POST /api/db/:col` additionally requires an Array body.
+- **Sensitive data in the AI layer:** the AI agent's `delete_record` tool and
+  `/api/ai/agent/confirm` are admin-only; the agent endpoint is rate-limited
+  to 20/min (bounded LLM spend).
+- **Outbound safety:** `/api/proxy-image` resolves + blocks private/loopback/
+  link-local/cloud-metadata IPs (SSRF). Generic data routes neutralise
+  path-traversal in file names. Request bodies are depth-checked (40) and
+  prototype-polluting keys are rejected.
+
+## Front-end XSS policy
+
+User data is stored **raw** and escaped at render time via the single `esc()`
+helper (`public/js/main.js`). Keep that pattern: any new renderer must wrap
+user-controlled values in `esc(...)` — the test suite
+(`tests/xss-render.test.js`) asserts this for the core tables and modals.
+Do not reintroduce runtime sanitisation of stored data (it corrupted
+passwords/formulas in the past).
+
+## Dependencies
+
+- Committed deps (`express`, `bcryptjs`, `express-rate-limit`, `helmet`,
+  `nodemon`) have no known advisories. `helmet@8.3.0` is an available in-range
+  update.
+- The `whatsapp-web.js`/`puppeteer` chain currently carries the audit findings
+  (8 high, 1 moderate) — it is part of the uncommitted WhatsApp feature work.
+  Re-check with `npm audit` before deploying that feature; the puppeteer fix is
+  a breaking upgrade and must be validated in the feature branch.
+
+## Testing
+
+`npm test` runs 43 tests: auth + login rate limit, admin-gating + session
+revocation, secret-collection blocking, collection write/read/delete + type
+validation, backup/restore validation + pre-restore snapshots, corrupt-DB
+preservation, health endpoint, SSRF guard, prototype-pollution body guard,
+security headers, and XSS render-escaping. Each integration test boots the real
+server on an ephemeral port with a throwaway `DB_FILE`; no test writes to the
+live database.
+
+## Logs
+
+`logs/<YYYY-MM-DD>.log` (JSON lines). Rotation runs daily (30-day retention).
+
+## First-run housekeeping checklist
+
+1. **Rotate the default admin password** (bootstrap seeds `admin` / `1234`
+   only if no admin exists — change it the first time you log in).
+2. Rotate `data/.webhook_secret` if the file is ever exposed (0600,
+   auto-generated once per install).
+3. Put real values in `AI_API_KEY` (env or Admin → AI config) before enabling
+   the AI agent.
+4. If you add a real git remote, note the history was rewritten to purge
+   `data/optech.json` from history — the remote must be force-updated.
