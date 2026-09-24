@@ -18,19 +18,19 @@ function renderSupplierCards(){
         <div style="background:var(--card-bg,white);border-radius:10px;padding:20px;box-shadow:0 2px 10px rgba(0,0,0,.06);border-left:4px solid #1A4325;">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
                 <div>
-                    <div style="font-size:16px;font-weight:700;color:var(--primary-green);">${s.name}</div>
-                    <div style="font-size:12px;color:#888;margin-top:2px;">${s.category||__('General Supplier')}</div>
+                    <div style="font-size:16px;font-weight:700;color:var(--primary-green);">${esc(s.name)}</div>
+                    <div style="font-size:12px;color:#888;margin-top:2px;">${esc(s.category)||__('General Supplier')}</div>
                 </div>
                 <div style="display:flex;gap:5px;">
                     <button style="background:#1565C0;color:white;border:none;padding:4px 10px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="openSupplierModal('${s.id}')">${__('Edit')}</button>
                     <button style="background:#c62828;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="deleteSupplier('${s.id}')">×</button>
                 </div>
             </div>
-            ${s.contactPerson?`<div style="font-size:13px;margin-bottom:4px;">👤 ${s.contactPerson}</div>`:''}
-            ${s.phone?`<div style="font-size:13px;margin-bottom:4px;">📞 ${s.phone}</div>`:''}
-            ${s.email?`<div style="font-size:13px;margin-bottom:4px;">📧 ${s.email}</div>`:''}
-            ${s.paymentTerms?`<div style="font-size:12px;color:#888;margin-top:6px;background:#f5f5f5;padding:4px 8px;border-radius:4px;">💳 ${s.paymentTerms}</div>`:''}
-            ${s.products?`<div style="font-size:11px;color:#666;margin-top:6px;">${__('Products:')} ${s.products}</div>`:''}
+            ${s.contactPerson?`<div style="font-size:13px;margin-bottom:4px;">👤 ${esc(s.contactPerson)}</div>`:''}
+            ${s.phone?`<div style="font-size:13px;margin-bottom:4px;">📞 ${esc(s.phone)}</div>`:''}
+            ${s.email?`<div style="font-size:13px;margin-bottom:4px;">📧 ${esc(s.email)}</div>`:''}
+            ${s.paymentTerms?`<div style="font-size:12px;color:#888;margin-top:6px;background:#f5f5f5;padding:4px 8px;border-radius:4px;">💳 ${esc(s.paymentTerms)}</div>`:''}
+            ${s.products?`<div style="font-size:11px;color:#666;margin-top:6px;">${__('Products:')} ${esc(s.products)}</div>`:''}
             ${s.rating?`<div style="margin-top:8px;font-size:13px;">${'★'.repeat(s.rating)+'☆'.repeat(5-s.rating)}</div>`:''}
         </div>`).join('');
 }
@@ -39,9 +39,9 @@ function openSupplierModal(id){
     openModalShell(`<div style="background:white;border-radius:12px;padding:28px;max-width:560px;width:100%;margin:auto;box-shadow:0 20px 60px rgba(0,0,0,.2);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;"><h3 style="font-size:17px;color:#1A4325;">${id?__('Edit Supplier'):__('New Supplier')}</h3><button onclick="closeModalShell()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#aaa;">×</button></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
-            ${[['s-name',__('Supplier Name *'),'text',s.name||''],['s-category',__('Category'),'text',s.category||''],['s-contact',__('Contact Person'),'text',s.contactPerson||''],['s-phone',__('Phone'),'text',s.phone||''],['s-email',__('Email'),'email',s.email||''],['s-address',__('Address'),'text',s.address||''],['s-terms',__('Payment Terms'),'text',s.paymentTerms||''],['s-products',__('Products Supplied'),'text',s.products||'']].map(([fid,lbl,type,val])=>`<div style="${fid==='s-products'||fid==='s-address'?'grid-column:1/-1':''}"><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${lbl}</label><input id="${fid}" type="${type}" value="${(val||'').replace(/"/g,'&quot;')}" style="width:100%;border:1.5px solid #ddd;padding:8px 10px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;"></div>`).join('')}
+            ${[['s-name',__('Supplier Name *'),'text',s.name||''],['s-category',__('Category'),'text',s.category||''],['s-contact',__('Contact Person'),'text',s.contactPerson||''],['s-phone',__('Phone'),'text',s.phone||''],['s-email',__('Email'),'email',s.email||''],['s-address',__('Address'),'text',s.address||''],['s-terms',__('Payment Terms'),'text',s.paymentTerms||''],['s-products',__('Products Supplied'),'text',s.products||'']].map(([fid,lbl,type,val])=>`<div style="${fid==='s-products'||fid==='s-address'?'grid-column:1/-1':''}"><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${lbl}</label><input id="${fid}" type="${type}" value="${esc(val||'')}" style="width:100%;border:1.5px solid #ddd;padding:8px 10px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;"></div>`).join('')}
             <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('Rating')}</label><select id="s-rating" style="width:100%;border:1.5px solid #ddd;padding:8px 10px;border-radius:7px;font-size:14px;outline:none;"><option value="">—</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${s.rating==n?'selected':''}>${'★'.repeat(n)}</option>`).join('')}</select></div>
-            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('Notes')}</label><input id="s-notes" type="text" value="${(s.notes||'').replace(/"/g,'&quot;')}" style="width:100%;border:1.5px solid #ddd;padding:8px 10px;border-radius:7px;font-size:14px;outline:none;"></div>
+            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('Notes')}</label><input id="s-notes" type="text" value="${esc(s.notes||'')}" style="width:100%;border:1.5px solid #ddd;padding:8px 10px;border-radius:7px;font-size:14px;outline:none;"></div>
         </div>
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:20px;">
             <button onclick="closeModalShell()" style="background:white;border:1.5px solid #ddd;padding:10px 20px;border-radius:7px;cursor:pointer;font-size:13px;">${__('Cancel')}</button>

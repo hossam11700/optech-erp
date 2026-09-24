@@ -25,7 +25,7 @@ function openInvoiceModal(existing){
         </div>
         <div style="padding:15px 40px;display:flex;justify-content:space-between;background:var(--bg-gray,#fcfcfc);">
           <div><div style="color:#1A4325;font-size:14px;font-weight:700;margin-bottom:8px;border-bottom:2px solid #2E7D32;display:inline-block;padding-bottom:2px;">${__('Bill To')}</div>
-            <input id="inv-client" type="text" value="${rec.client||''}" placeholder="${__('Client Name')}" style="${FLD('280px')}font-weight:700;">
+            <input id="inv-client" type="text" value="${esc(rec.client||'')}" placeholder="${__('Client Name')}" style="${FLD('280px')}font-weight:700;">
             <input id="inv-phone"  type="text" value="${rec.phone||''}"  placeholder="${__('Phone')}" style="${FLD('280px')}margin-top:4px;"></div>
           <div style="text-align:right;">${metaRow('inv-no',rec.id||String(invNum).padStart(9,'0'),__('Invoice No'))}${metaRow('inv-date',rec.date||_isoDate(t),__('Invoice Date'))}${metaRow('inv-due',rec.due||'',__('Due Date'))}</div>
         </div>
