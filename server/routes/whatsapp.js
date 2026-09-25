@@ -7,6 +7,7 @@ const db = require('../lib/db');
 const { requireAuth } = require('../middleware/requireAuth');
 const { loadWebhookSecret } = require('../lib/webhook-secret');
 const logger = require('../lib/logger');
+const mediaAuth = require('../lib/media-auth');
 
 const MEDIA_DIR = path.join(__dirname, '..', '..', 'data', 'wa_media');
 if (!fs.existsSync(MEDIA_DIR)) fs.mkdirSync(MEDIA_DIR, { recursive: true });
@@ -285,7 +286,7 @@ module.exports = function (manager) {
       const messages = db.collection('whatsapp_messages');
       messages.push(msg);
       await db.write();
-      res.json({ ok: true, message: msg });
+      res.json({ ok: true, message: { ...msg, mediaPath: msg.mediaPath ? mediaAuth.signMediaUrl(msg.mediaPath) : msg.mediaPath } });
     } catch (e) {
       res.status(500).json({ ok: false, error: e.message });
     }
@@ -318,7 +319,7 @@ module.exports = function (manager) {
       const messages = db.collection('whatsapp_messages');
       messages.push(msg);
       await db.write();
-      res.json({ ok: true, message: msg, filename });
+      res.json({ ok: true, message: { ...msg, mediaPath: msg.mediaPath ? mediaAuth.signMediaUrl(msg.mediaPath) : msg.mediaPath }, filename });
     } catch (e) {
       res.status(500).json({ ok: false, error: e.message });
     }
@@ -358,7 +359,7 @@ module.exports = function (manager) {
         }
       }
       if (saved > 0) db.write();
-      res.json({ ok: true, messages: result.messages || [], saved });
+      res.json({ ok: true, messages: (result.messages || []).map(m => m && m.mediaPath ? { ...m, mediaPath: mediaAuth.signMediaUrl(m.mediaPath) } : m), saved });
     } catch (e) {
       res.status(500).json({ ok: false, error: e.message });
     }

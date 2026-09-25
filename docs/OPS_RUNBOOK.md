@@ -12,20 +12,61 @@ npm run dev          # nodemon (watch)
 npm test             # run the automated suite (node --test)
 ```
 
-Environment variables (see `server/config.js`):
+Environment variables (see `server/config.js` and `.env.example`):
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3000` | HTTP listen port |
+| `HOST` | `0.0.0.0` | Listen address (`127.0.0.1` behind a reverse proxy) |
 | `DB_FILE` | `data/optech.json` | JSON data file (can point elsewhere) |
-| `NODE_ENV` | `development` | `production` silences stdout logging |
+| `NODE_ENV` | `development` | `production` enables fail-closed host/media guards |
 | `LOG_LEVEL` | `info` | `error`/`warn`/`info`/`debug` |
 | `SESSION_TTL_HOURS` | `24` | Session lifetime |
 | `AI_ENDPOINT` / `AI_API_KEY` / `AI_MODEL` | OpenRouter defaults | LLM config (also settable in Admin → AI) |
 | `DATA_LIMIT` | `50mb` | JSON body size cap |
+| `TRUST_PROXY` | `loopback` | Express trust-proxy value (see Production section) |
+| `ALLOWED_HOSTS` | *(empty)* | Required in production; Host-header allowlist |
+| `MEDIA_SIGN_KEY` | *(empty)* | HMAC key for `/media/wa` signed URLs |
+| `MEDIA_SIGN_TTL_HOURS` | `24` | Signed-media URL validity window |
+| `MEDIA_KEY_FILE` | `data/.media-key` | Auto-generated key file (0600) when `MEDIA_SIGN_KEY` empty |
 
 Serve over TLS in production (HTTPS/CDN/process manager). `helmet` sends
 `Strict-Transport-Security`, which browsers only honour on HTTPS.
+
+## Production deployment
+
+Expected environment (export in the process manager / systemd unit):
+
+```bash
+NODE_ENV=production
+HOST=127.0.0.1            # app behind nginx/caddy/systemd-socket
+TRUST_PROXY=loopback      # trust only proxies on 127.0.0.1 (accepts:
+                          #   true | false | <hops-max-10> | loopback |
+                          #   linklocal | uniquelocal | comma list)
+ALLOWED_HOSTS=erp.example.com,erp.internal,localhost
+MEDIA_SIGN_KEY=<long-random-hex>   # stable across instances/restarts
+LOG_LEVEL=info
+```
+
+- **Host-header guard (fail closed):** with `NODE_ENV=production` and
+  `ALLOWED_HOSTS` set, any request whose `Host` header is not in the list gets
+  `403`. In development the guard is off. Settings are validated at boot;
+  invalid `TRUST_PROXY` values warn and fall back to `false`.
+- **WhatsApp media (`/media/wa`):** in production every media URL returned by
+  the API carries a time-limited HMAC `?sig=` (SHA-256 of path + timestamp).
+  Direct unsigned requests get `403`; signatures rotate (default 24h). Keep
+  `MEDIA_SIGN_KEY` stable so signatures survive restarts — otherwise set a
+  `MEDIA_KEY_FILE` and let the server persist an auto-generated key (0600) at
+  first boot.
+- **Data file masks:** `data/` is created `0700`, `data/optech.json` and
+  `data/.media-key` are written `0600`. `data/wa_media` is `0700`.
+- **Default admin:** on first boot, if no admin exists, `admin`/`1234` is
+  seeded and a warning is logged — rotate the password immediately.
+- Bind to `127.0.0.1` when a local reverse proxy terminates TLS; point it at
+  the app and forward real client IPs (nginx: `proxy_set_header X-Forwarded-For
+  $proxy_add_x_forwarded_for;`). Trust only proxies you control — a permissive
+  `TRUST_PROXY` lets remote clients spoof `X-Forwarded-For` and bypass
+  rate-limiters.
 
 ## Backups and restore (safety guarantees)
 
@@ -99,11 +140,13 @@ CR/LF by prefixing `'`, and quote-escape embedded `"`.
 
 ## Testing
 
-`npm test` runs 54 tests: auth + login rate limit, admin-gating + session
+`npm test` runs 72 tests: auth + login rate limit, admin-gating + session
 revocation, secret-collection blocking, collection write/read/delete + type
 validation, backup/restore validation + pre-restore snapshots, corrupt-DB
 preservation, health endpoint, SSRF guard, prototype-pollution body guard,
-security headers, XSS render-escaping, and CSV formula-injection safety. Each
+security headers, XSS render-escaping, CSV formula-injection safety, trust-proxy
+parsing + Host allowlist (+ media HMAC sign/verify), DB file-mode hardening
+(`0600`/`0700`), and production media-guard enforcement. Each
 integration test boots the real server on an ephemeral port with a throwaway
 `DB_FILE`; no test writes to the live database.
 

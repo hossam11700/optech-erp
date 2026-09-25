@@ -8,6 +8,8 @@ const config = require('./config');
 const logger = require('./lib/logger');
 const { guardBody } = require('./middleware/validate');
 const { requireAuth } = require('./middleware/requireAuth');
+const netSecurity = require('./lib/netSecurity');
+const mediaAuth = require('./lib/media-auth');
 const db = require('./lib/db');
 const wcRouter = require('./routes/woocommerce');
 const wcP = wcRouter.wcFetch;
@@ -36,11 +38,26 @@ async function bootstrap() {
     const hash = await bcrypt.hash('1234', 10);
     users.push({ id: '1', username: 'admin', password: hash, name: 'Administrator', role: 'admin', active: true, created: new Date().toISOString().slice(0, 10) });
     needWrite = true;
+    logger.warn('auth.default-admin-seeded', { username: 'admin', hint: 'change the default password immediately' });
   }
   if (needWrite) await db.write();
+  try {
+    fs.chmodSync(path.join(__dirname, '..', 'data'), 0o700);
+    fs.chmodSync(path.join(__dirname, '..', 'data', 'wa_media'), 0o700);
+  } catch (e) {
+    logger.warn('data.dir-chmod.failed', { error: e.message });
+  }
 }
 
 const app = express();
+
+app.set('trust proxy', netSecurity.parseTrustProxy(config.TRUST_PROXY, (m, d) => logger.warn(m, d)));
+app.use(netSecurity.createHostGuard({
+  allowed: netSecurity.normalizeAllowedHosts(config.ALLOWED_HOSTS),
+  isProduction: config.NODE_ENV === 'production',
+  logger,
+  tag: 'index'
+}));
 
 app.use(helmet({
   crossOriginResourcePolicy: false,
@@ -108,8 +125,8 @@ const LinkedDeviceManager = require('./lib/linked-device-manager');
 const waManager = new LinkedDeviceManager(`http://localhost:${config.PORT}`);
 const whatsappRouter = require('./routes/whatsapp')(waManager);
 app.use('/api/whatsapp', whatsappRouter);
-// Serve WhatsApp media files (no auth)
-app.use('/media/wa', express.static(path.join(__dirname, '..', 'data', 'wa_media')));
+// Serve WhatsApp media files (signed URLs in production)
+app.use('/media/wa', mediaAuth.createMediaGuard(), express.static(path.join(__dirname, '..', 'data', 'wa_media')));
 
 // Inline handlers take priority over the router for these specific paths
 app.post('/api/woocommerce/sync/products/import', requireAuth, async (req, res) => {
@@ -474,14 +491,14 @@ app.use((req, res) => {
 });
 
 bootstrap().then(() => {
-  app.listen(config.PORT, () => {
+  app.listen(config.PORT, config.HOST, () => {
     console.log('');
     console.log('  ╔══════════════════════════════════════════╗');
     console.log('  ║   OPTECH ERP v2  —  Server Running       ║');
-    console.log(`  ║   http://localhost:${config.PORT}                 ║`);
+    console.log(`  ║   http://${config.HOST === '0.0.0.0' ? 'localhost' : config.HOST}:${config.PORT}                 ║`);
     console.log('  ╚══════════════════════════════════════════╝');
     console.log('');
-    logger.info('server.start', { port: config.PORT, env: config.NODE_ENV });
+    logger.info('server.start', { port: config.PORT, host: config.HOST, env: config.NODE_ENV });
   });
 }).catch(err => {
   console.error('Failed to bootstrap:', err);

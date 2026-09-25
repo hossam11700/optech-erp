@@ -76,14 +76,24 @@ function health() {
   return res;
 }
 
+function secureChmod(file, mode) {
+  try { fs.chmodSync(file, mode); } catch (e) { logger.warn('db.chmod.failed', { file, mode, error: e.message }); }
+}
+
 function write() {
   writeQueue = writeQueue.then(() => {
     try {
       const dir = path.dirname(config.DB_FILE);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+        secureChmod(dir, 0o700);
+      } else {
+        secureChmod(dir, 0o700);
+      }
       const tmpPath = config.DB_FILE + '.tmp';
       fs.writeFileSync(tmpPath, JSON.stringify(cache, null, 2));
       fs.renameSync(tmpPath, config.DB_FILE);
+      secureChmod(config.DB_FILE, 0o600);
     } catch (e) {
       logger.error('db.write.failed', e.message);
       throw e;
@@ -98,7 +108,12 @@ function write() {
 function ensureWritable() {
   try {
     const dir = path.dirname(config.DB_FILE);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+      secureChmod(dir, 0o700);
+    } else {
+      secureChmod(dir, 0o700);
+    }
     const testFile = path.join(dir, '.write-test');
     fs.writeFileSync(testFile, '');
     fs.unlinkSync(testFile);

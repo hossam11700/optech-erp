@@ -2,11 +2,17 @@ const path = require('path');
 
 module.exports = {
   PORT: process.env.PORT || 3000,
+  HOST: process.env.HOST || '0.0.0.0',
   NODE_ENV: process.env.NODE_ENV || 'development',
   LOG_LEVEL: process.env.LOG_LEVEL || 'info',
   DB_FILE: process.env.DB_FILE || path.join(__dirname, '..', 'data', 'optech.json'),
   SESSION_TTL_MS: parseInt(process.env.SESSION_TTL_HOURS || '24') * 60 * 60 * 1000,
   DATA_LIMIT: process.env.DATA_LIMIT || '50mb',
+  TRUST_PROXY: process.env.TRUST_PROXY || 'loopback',
+  ALLOWED_HOSTS: process.env.ALLOWED_HOSTS || '',
+  MEDIA_SIGN_KEY: process.env.MEDIA_SIGN_KEY || '',
+  MEDIA_SIGN_TTL_MS: parseInt(process.env.MEDIA_SIGN_TTL_HOURS || '24') * 60 * 60 * 1000,
+  MEDIA_KEY_FILE: process.env.MEDIA_KEY_FILE || path.join(__dirname, '..', 'data', '.media-key'),
   ai: {
     endpoint: process.env.AI_ENDPOINT || 'https://openrouter.ai/api/v1',
     apiKey: process.env.AI_API_KEY || '',
