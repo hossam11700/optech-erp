@@ -109,6 +109,7 @@ app.use(require('./middleware/static')(publicPath));
 
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/users', require('./routes/users'));
+app.use('/api/audit', require('./routes/audit'));
 app.use('/api/db', require('./routes/data'));
 app.use('/api/activities', require('./routes/activities'));
 app.use('/api/ai', require('./routes/ai'));

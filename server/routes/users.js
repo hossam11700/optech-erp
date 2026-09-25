@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../lib/db');
 const logger = require('../lib/logger');
 const { requireAdmin, getDefaultPermissions, revokeUserSessions } = require('../middleware/requireAuth');
+const audit = require('../lib/audit');
 
 const router = Router();
 
@@ -29,6 +30,7 @@ router.post('/', requireAdmin, async (req, res) => {
     users.push(user);
     await db.write();
     logger.info('users.create', { username });
+    audit.recordAudit({ req, actor: req.user.username, action: 'users.create', detail: { username, role: user.role } });
     res.json({ ok: true, user: { ...user, password: undefined } });
   } catch (e) {
     logger.error('users.create.error', e.message);
@@ -55,6 +57,7 @@ router.put('/:id', requireAdmin, async (req, res) => {
       logger.info('users.sessions.revoked', { id: req.params.id, reason: 'security_fields_changed' });
     }
     logger.info('users.update', { id: req.params.id });
+    audit.recordAudit({ req, actor: req.user.username, action: 'users.update', detail: { id: req.params.id, username, securityChanged } });
     res.json({ ok: true, user: { ...users[idx], password: undefined } });
   } catch (e) {
     logger.error('users.update.error', e.message);
@@ -67,10 +70,12 @@ router.delete('/:id', requireAdmin, (req, res) => {
   const users = db.collection('users');
   const idx = users.findIndex(u => u.id === req.params.id);
   if (idx < 0) return res.status(404).json({ ok: false, error: 'User not found' });
+  const victimUsername = users[idx].username;
   users.splice(idx, 1);
   db.write();
   revokeUserSessions(req.params.id);
   logger.info('users.delete', { id: req.params.id });
+  audit.recordAudit({ req, actor: req.user.username, action: 'users.delete', detail: { id: req.params.id, username: victimUsername } });
   res.json({ ok: true });
 });
 

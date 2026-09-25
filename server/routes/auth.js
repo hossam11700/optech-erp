@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const db = require('../lib/db');
 const logger = require('../lib/logger');
 const { createSession, destroySession, requireAuth } = require('../middleware/requireAuth');
+const audit = require('../lib/audit');
 
 const router = Router();
 
@@ -14,13 +15,20 @@ router.post('/login', async (req, res) => {
     const user = users.find(u =>
       u.username.toLowerCase() === username.toLowerCase() && u.active !== false
     );
-    if (!user) return res.status(401).json({ ok: false, error: 'Invalid username or password' });
+    if (!user) {
+      audit.recordAudit({ req, actor: username || '-', action: 'auth.login.failed', detail: { reason: 'unknown_user' } });
+      return res.status(401).json({ ok: false, error: 'Invalid username or password' });
+    }
     const match = await bcrypt.compare(password, user.password);
-    if (!match) return res.status(401).json({ ok: false, error: 'Invalid username or password' });
+    if (!match) {
+      audit.recordAudit({ req, actor: username || '-', action: 'auth.login.failed', detail: { reason: 'bad_password' } });
+      return res.status(401).json({ ok: false, error: 'Invalid username or password' });
+    }
     const token = createSession(user);
     user.lastLogin = new Date().toISOString().slice(0, 16).replace('T', ' ');
     db.write();
     logger.info('auth.login', { username });
+    audit.recordAudit({ req, actor: username, action: 'auth.login', detail: {} });
     res.json({ ok: true, token, user: { id: user.id, username: user.username, name: user.name, role: user.role } });
   } catch (error) {
     logger.error('auth.login.error', error.message);
@@ -32,6 +40,7 @@ router.post('/logout', requireAuth, (req, res) => {
   const token = req.headers['x-auth-token'];
   destroySession(token);
   logger.info('auth.logout', { username: req.user.username });
+  audit.recordAudit({ req, actor: req.user.username, action: 'auth.logout', detail: {} });
   res.json({ ok: true });
 });
 

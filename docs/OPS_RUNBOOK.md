@@ -22,6 +22,10 @@ Environment variables (see `server/config.js` and `.env.example`):
 | `NODE_ENV` | `development` | `production` enables fail-closed host/media guards |
 | `LOG_LEVEL` | `info` | `error`/`warn`/`info`/`debug` |
 | `SESSION_TTL_HOURS` | `24` | Session lifetime |
+| `SESSION_MAX_PER_USER` | `5` | Max live sessions per user (oldest evicted) |
+| `SESSION_MAX_TOTAL` | `2000` | Global live-session cap (LRU, oldest first) |
+| `AUDIT_LOG_FILE` | `logs/audit.log` | Tamper-evident audit trail (append-only) |
+| `AUDIT_MAX_BYTES` | `25165824` | Audit log size cap before rotation (25 MiB) |
 | `AI_ENDPOINT` / `AI_API_KEY` / `AI_MODEL` | OpenRouter defaults | LLM config (also settable in Admin → AI) |
 | `DATA_LIMIT` | `50mb` | JSON body size cap |
 | `TRUST_PROXY` | `loopback` | Express trust-proxy value (see Production section) |
@@ -140,15 +144,18 @@ CR/LF by prefixing `'`, and quote-escape embedded `"`.
 
 ## Testing
 
-`npm test` runs 72 tests: auth + login rate limit, admin-gating + session
-revocation, secret-collection blocking, collection write/read/delete + type
-validation, backup/restore validation + pre-restore snapshots, corrupt-DB
-preservation, health endpoint, SSRF guard, prototype-pollution body guard,
-security headers, XSS render-escaping, CSV formula-injection safety, trust-proxy
-parsing + Host allowlist (+ media HMAC sign/verify), DB file-mode hardening
-(`0600`/`0700`), and production media-guard enforcement. Each
-integration test boots the real server on an ephemeral port with a throwaway
-`DB_FILE`; no test writes to the live database.
+`npm test` runs 79 tests: auth + login rate limit, admin-gating + session
+revocation + session-per-user/global caps, secret-collection blocking,
+collection write/read/delete + type validation, backup/restore validation +
+pre-restore snapshots, corrupt-DB preservation, health endpoint, SSRF guard,
+prototype-pollution body guard, security headers, XSS render-escaping, CSV
+formula-injection safety, trust-proxy parsing + Host allowlist (+ media HMAC
+sign/verify), DB file-mode hardening (`0600`/`0700`), production media-guard
+enforcement, and the tamper-evident audit chain (record/read/tamper-detect +
+integration). Each integration test boots the real server on an ephemeral port
+with a throwaway `DB_FILE`; no test writes to the live database. `npm test`
+also runs `docs/scripts/check_manifest.py` so the committed inventory stays in
+sync (sessions + audit-log are backend-only and add no new public assets).
 
 ## Logs
 

@@ -13,6 +13,9 @@ module.exports = {
   MEDIA_SIGN_KEY: process.env.MEDIA_SIGN_KEY || '',
   MEDIA_SIGN_TTL_MS: parseInt(process.env.MEDIA_SIGN_TTL_HOURS || '24') * 60 * 60 * 1000,
   MEDIA_KEY_FILE: process.env.MEDIA_KEY_FILE || path.join(__dirname, '..', 'data', '.media-key'),
+  AUDIT_LOG_FILE: process.env.AUDIT_LOG_FILE || path.join(__dirname, '..', 'logs', 'audit.log'),
+  SESSION_MAX_PER_USER: parseInt(process.env.SESSION_MAX_PER_USER || '5', 10),
+  SESSION_MAX_TOTAL: parseInt(process.env.SESSION_MAX_TOTAL || '2000', 10),
   ai: {
     endpoint: process.env.AI_ENDPOINT || 'https://openrouter.ai/api/v1',
     apiKey: process.env.AI_API_KEY || '',

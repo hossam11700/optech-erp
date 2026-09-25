@@ -26,7 +26,19 @@ function createSession(user) {
     permissions: user.permissions || getDefaultPermissions(user.role),
     expiresAt: Date.now() + config.SESSION_TTL_MS
   });
+  let perUser = 0;
+  for (const s of sessions.values()) if (String(s.id) === String(user.id)) perUser++;
+  evict(s => String(s.id) === String(user.id), perUser - Math.max(0, config.SESSION_MAX_PER_USER || 5));
+  evict(() => true, sessions.size - Math.max(0, config.SESSION_MAX_TOTAL || 2000));
   return token;
+}
+
+function evict(predicate, surplus) {
+  if (surplus <= 0) return;
+  const victims = [...sessions.entries()].filter(([, s]) => predicate(s))
+    .sort((a, b) => a[1].expiresAt - b[1].expiresAt)
+    .slice(0, surplus);
+  for (const [token] of victims) sessions.delete(token);
 }
 
 function destroySession(token) {

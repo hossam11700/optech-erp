@@ -4,6 +4,7 @@ const logger = require('../lib/logger');
 const { requireAuth, requireAdmin } = require('../middleware/requireAuth');
 const fs = require('fs');
 const path = require('path');
+const audit = require('../lib/audit');
 
 // Collections that hold credentials/secrets — never exposed via the generic
 // data API. Configs are only reachable through their dedicated, admin-gated routes.
@@ -30,6 +31,7 @@ router.post('/backup', requireAdmin, (req, res) => {
     const dst = path.join(dir, `optech.backup-${ts}.json`);
     fs.copyFileSync(src, dst);
     logger.info('db.backup', { file: `optech.backup-${ts}.json` });
+    audit.recordAudit({ req, actor: req.user.username, action: 'db.backup', detail: { file: `optech.backup-${ts}.json` } });
     res.json({ ok: true, file: `optech.backup-${ts}.json` });
   } catch (e) {
     logger.error('db.backup.error', e.message);
@@ -82,6 +84,7 @@ router.post('/restore/:name', requireAdmin, (req, res) => {
     fs.renameSync(tmpPath, config.DB_FILE);
     db.reload();
     logger.info('db.restore', { from: req.params.name, preRestore: path.basename(preRestorePath) });
+    audit.recordAudit({ req, actor: req.user.username, action: 'db.restore', detail: { from: req.params.name, preRestore: path.basename(preRestorePath) } });
     res.json({ ok: true, message: 'Restored from ' + req.params.name, preRestore: path.basename(preRestorePath) });
   } catch (e) {
     logger.error('db.restore.error', e.message);

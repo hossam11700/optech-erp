@@ -25,8 +25,8 @@ function rotateLogs() {
     process.stderr.write('[logger] rotate failed: ' + e.message + '\n');
   }
 }
-setInterval(rotateLogs, 86400000);
-setTimeout(rotateLogs, 10000);
+setInterval(rotateLogs, 86400000).unref();
+setTimeout(rotateLogs, 10000).unref();
 
 function log(level, msg, data) {
   if (LEVELS[level] === undefined || LEVELS[level] > THRESHOLD) return;
