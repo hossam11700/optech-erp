@@ -2,6 +2,7 @@
 <html lang="en" dir="ltr">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Optech IT Solutions - Purchase Order</title>
     <style>
         :root {
@@ -33,6 +34,18 @@
             border: 1px solid #ccc;
             box-shadow: 0 0 15px rgba(0,0,0,0.1);
             overflow: hidden;
+        }
+        /* Phone preview: the 850px A4 sheet scaled to fit the viewport instead of
+           forcing pinch-zoom. Print output (@page A4) is unaffected. */
+        @media screen and (max-width: 900px) {
+            body { padding: 0; }
+            .invoice-card, .quotation-card, .receipt-card, .po-card {
+                width: 100% !important;
+                max-width: 100% !important;
+                border: none;
+                box-sizing: border-box;
+                transform-origin: top left;
+            }
         }
 
         .top-banner { height: 8px; background: linear-gradient(to right, #0b2414, var(--accent-green)); }
@@ -286,7 +299,7 @@
 </div>
 
 <div class="controls no-print">
-    <button class="btn btn-print" onclick="prepareAndPrint()" title="Print">🖨️</button>
+    <button class="btn btn-print" onclick="prepareAndPrint()" title="Print"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></button>
 </div>
 
 <script>
@@ -315,8 +328,8 @@
             }
         }
     }
-    function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 
+    function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
 
     function populatePO(po) {
         document.getElementById('po-supplier-display').textContent = po.supplier || '—';

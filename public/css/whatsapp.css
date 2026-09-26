@@ -1339,6 +1339,68 @@ body.dark-mode .wa-dash-today { border-left-color: #4fc3f7; }
   .wa-dash-cards { grid-template-columns: repeat(2, 1fr); }
 }
 
+/* ── Phone layout (2026-09 audit): single-pane master/detail like WhatsApp
+   itself. The 340px conversation list + chat side-by-side (591px total) could
+   not fit a 375px phone: the chat area was ~82% cut off-screen and the
+   composer unreachable. Show the list full-width; when a conversation is
+   active, slide the chat over it full-width with a back button. ── */
+@media (max-width: 768px) {
+  /* clear the app's fixed sidebar-toggle + bottom nav */
+  .wa-layout {
+    height: calc(100vh - 168px);
+    max-height: calc(100vh - 168px);
+  }
+  .wa-conv-list {
+    width: 100%;
+    min-width: 0;
+    border-right: none;
+  }
+  .wa-chat-area {
+    display: none;                /* hidden until a conversation is opened */
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    width: 100%;
+  }
+  .wa-layout.chat-open .wa-chat-area { display: flex; }
+  @media (min-width: 769px) { .wa-chat-back { display: none !important; } }
+  .wa-layout.chat-open .wa-conv-list { display: none; }
+  /* Back button injected by _waRenderChatHeader on phones */
+  .wa-chat-back {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    margin-right: 2px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--wa-text);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .wa-layout:not(.chat-open) .wa-chat-back { display: none; }
+  .wa-chat-back:active { background: rgba(0,0,0,.08); }
+  /* Composer: bigger touch input, 16px font kills iOS focus zoom */
+  .wa-send-bar { padding: 8px 10px; gap: 6px; }
+  .wa-send-bar input,
+  #app-modal-overlay .wa-send-bar input {
+    min-height: 44px;
+    font-size: 16px !important; /* beats style.css's mobile 13px; prevents iOS focus zoom */
+    padding: 10px 14px;
+  }
+  .wa-send-bar .wa-toolbar-btn,
+  .wa-send-bar .wa-record-btn,
+  .wa-send-bar .wa-send-btn { width: 44px; height: 44px; flex-shrink: 0; }
+  /* Bubbles: use the freed width */
+  .wa-message { max-width: 82%; }
+  /* Dashboard stat cards get full breathing room */
+  .wa-dash-cards { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  /* Filter tabs stay one-line tappable */
+  .wa-filter-tab { min-height: 40px; }
+}
+
 .wa-attach-panel {
   background: var(--wa-bg-header);
   border-top: 1px solid var(--wa-border);

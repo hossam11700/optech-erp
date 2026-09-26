@@ -559,6 +559,7 @@ function _waRenderChatHeader() {
   const statusText = isTyping ? 'typing...' : 'WhatsApp';
   const statusClass = isTyping ? 'wa-chat-status typing' : 'wa-chat-status';
   header.innerHTML = `
+    <button class="wa-chat-back" onclick="_waCloseChat()" title="Back" aria-label="Back to conversations"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
     <img class="wa-conv-avatar" src="${_waConvAvatar(c, 40)}" alt="" style="width:40px;height:40px;">
     <div style="flex:1;">
       <div class="wa-chat-name">${esc(name)}</div>
@@ -567,6 +568,14 @@ function _waRenderChatHeader() {
     <button class="wa-toolbar-btn" onclick="_waShowStarredMessages()" title="Starred messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
     <button class="wa-toolbar-btn" onclick="_waToggleChatSearch()" title="Search in chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
   `;
+}
+
+// Phone layout: return from the chat pane to the conversation list
+// (no-op visually on desktop where .wa-chat-back is display:none via CSS
+// and the panes sit side by side).
+function _waCloseChat(){
+  waState.selectedPhone = null;
+  document.querySelector('.wa-layout')?.classList.remove('chat-open');
 }
 
 function _waRenderCustomerPanel() {
@@ -1020,6 +1029,9 @@ async function _waSelectConv(phone) {
 
   const c = waState.conversations.find(x => x.phone === phone);
   if (c) { c.unread = 0; }
+
+  // Phone layout: slide the chat pane over the conversation list
+  document.querySelector('.wa-layout')?.classList.add('chat-open');
 
   _waRenderConvList();
   _waRenderChatHeader();
