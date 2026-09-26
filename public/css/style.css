@@ -333,7 +333,7 @@ body.dark-mode [data-priority] { background: #0b130e !important; }
     .nav-dropdown-content { position: static; background: transparent; }
     .nav-dropdown-content.open { display: flex; flex-direction: column; gap: 2px; }
     .nav-dropdown-content a { padding: 10px 16px 10px 28px !important; font-size: 12px !important; background: rgba(255,255,255,.08); border-radius: 4px; }
-    .main-content { margin-left: 0; padding: 16px; }
+    .main-content { margin-left: 0; padding: 64px 16px 16px !important; }
 }
 
 /* ── Confirm dialog overlay ── */
@@ -742,9 +742,10 @@ body.dark-mode #ai-float-icon::after {
 }
 /* ── Responsive: phone ── */
 @media (max-width: 480px) {
+    /* Clear the fixed sidebar-toggle that overlays the page title on phones */
     #ai-float-window { width: calc(100vw - 32px); right: 16px; bottom: 84px; max-height: 60vh; min-height: 0; }
     #ai-float-icon { bottom: 16px; right: 16px; width: 48px; height: 48px; font-size: 24px; }
-    .main-content { padding: 12px !important; }
+    .main-content { padding: 64px 12px 12px !important; }
     h1 { font-size: 20px !important; }
     h2 { font-size: 17px !important; }
     .stats-grid { grid-template-columns: 1fr 1fr !important; gap: 8px; }
@@ -756,6 +757,8 @@ body.dark-mode #ai-float-icon::after {
     .scard p { font-size: 18px; }
     .scard h4 { font-size: 9px; }
     .data-table th, .data-table td { padding: 8px !important; font-size: 12px !important; }
+    /* 11px table headers on phone strain eyes → 12px floor (2026-09 audit) */
+    .data-table th { font-size: 12px !important; }
     table.ct td, table.ct th { padding: 6px 8px !important; font-size: 11px !important; }
     .sidebar nav a { font-size: 13px; padding: 10px 14px !important; }
     .crm-modal { max-width: 100vw; margin: 10px; border-radius: 10px; }
@@ -766,8 +769,30 @@ body.dark-mode #ai-float-icon::after {
     .btn, button:not(.sidebar-footer button):not(.nav-item):not(.crm-tab) { font-size: 13px; padding: 10px 16px !important; }
     .crm-tab { font-size: 12px; padding: 8px 14px; }
     .btn-xs { padding: 6px 10px !important; font-size: 11px !important; }
-    .data-table td[style*="display:flex"] { flex-wrap: wrap; gap: 4px; }
+    /* Actions cell: keep buttons on ONE line and let the table scroll
+       horizontally to them (wrapping made rows ~213px tall on phones) */
+    .data-table td[style*="display:flex"] { flex-wrap: nowrap !important; gap: 6px !important; align-items: center; }
     .data-table td button { padding: 8px 12px !important; font-size: 12px !important; }
+    /* ── Mobile touch-target fixes (2026-09 audit: WCAG 2.5.5 / 44px minimum) ── */
+    /* Nav drawer links: 32px → 44px tall, comfortably tappable */
+    .sidebar .nav-item { padding-top: 12px !important; padding-bottom: 12px !important; font-size: 14px !important; }
+    /* Table action buttons: 28px → 40px tall with bigger hit area (still compact) */
+    .data-table td button, .data-table td a[onclick] { min-height: 40px !important; padding: 10px 12px !important; font-size: 13px !important; white-space: nowrap; }
+    /* Modal close × buttons and small toolbar buttons */
+    #app-modal-overlay button, .crm-overlay button { min-height: 40px !important; }
+    /* Modal inputs: 22px → 44px tall, 16px font stops iOS auto-zoom on focus */
+    #app-modal-overlay input:not([type="checkbox"]):not([type="radio"]),
+    #app-modal-overlay select, #app-modal-overlay textarea,
+    .crm-overlay input:not([type="checkbox"]):not([type="radio"]),
+    .crm-overlay select, .crm-overlay textarea { min-height: 44px !important; font-size: 16px !important; padding: 10px 12px !important; }
+    /* Modal close (×) buttons get real hit area */
+    #app-modal-overlay button[onclick*="closeModal"],
+    #app-modal-overlay button[onclick*="closeOverlay"] { min-width: 44px !important; min-height: 44px !important; }
+    /* General buttons: keep visual size but guarantee touch height */
+    .btn, button:not(.sidebar-footer button):not(.nav-item):not(.crm-tab) { min-height: 44px !important; }
+    /* Tiny 10px meta text → 12px readable floor */
+    .sidebar-logo p, .sidebar-user div[style*="font-size:10px"] { font-size: 12px !important; }
+    .sidebar [style*="font-size:10px"], .sidebar [style*="font-size:9px"] { font-size: 12px !important; }
     .data-table { display: block; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; }
     table.ct { display: block; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; }
     input[type="text"], input[type="search"], input[type="password"] { font-size: 13px !important; }
@@ -817,16 +842,22 @@ body.dark-mode #ai-float-icon::after {
 }
 /* ── Responsive: very small phones ── */
 @media (max-width: 380px) {
-    .main-content { padding: 8px !important; }
+    .main-content { padding: 64px 8px 8px !important; }
     h1 { font-size: 17px !important; }
     .stats-grid { grid-template-columns: 1fr !important; }
     .stats-row { grid-template-columns: 1fr !important; }
-    .sidebar nav a { font-size: 12px; padding: 8px 12px !important; }
+    .sidebar nav a { font-size: 13px !important; padding: 11px 12px !important; }
+    /* Keep nav links at the 44px touch floor even on very small phones */
+    .sidebar .nav-item { padding-top: 11px !important; padding-bottom: 11px !important; }
     .sidebar { padding: 6px 8px !important; }
     .btn, button:not(.sidebar-footer button):not(.nav-item):not(.crm-tab) { font-size: 12px; padding: 8px 12px !important; }
     .btn-xs { padding: 5px 8px !important; font-size: 11px !important; }
     .data-table td button { padding: 6px 10px !important; font-size: 11px !important; }
-    .data-table th, .data-table td { padding: 5px 6px !important; font-size: 11px !important; }
+    /* Touch floors survive on small phones (min-height beats tighter padding) */
+    .data-table td button, .data-table td a[onclick] { min-height: 38px !important; min-width: 38px !important; }
+    #app-modal-overlay input:not([type="checkbox"]):not([type="radio"]),
+    #app-modal-overlay select, #app-modal-overlay textarea { min-height: 42px !important; }
+    .data-table th, .data-table td { padding: 5px 6px !important; font-size: 12px !important; }
     .crm-overlay, #app-modal-overlay { padding: 6px; }
     #app-modal-overlay > div { border-radius: 8px !important; }
     /* Even tighter modal inner padding */
