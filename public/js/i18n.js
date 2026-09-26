@@ -552,7 +552,6 @@
     "Note": "ملاحظة",
     "Activities": "الأنشطة",
     "All day": "طوال اليوم",
-    "✓ Done": "✓ تم",
     "No activities recorded for today.": "لا توجد أنشطة مسجلة لليوم.",
     "No description": "لا يوجد وصف",
     "Undo": "تراجع",
@@ -570,7 +569,7 @@
     "Task deleted": "تم حذف المهمة",
     "Moved task \"": "تم نقل المهمة \"",
     "\" to ": "\" إلى ",
-    "⚠ Overdue": "⚠ متأخرة",
+    "Overdue": "متأخرة",
     "High Priority": "أولوية عالية",
     "Medium Priority": "أولوية متوسطة",
     "Low Priority": "أولوية منخفضة",
@@ -734,7 +733,7 @@
     "Stock Movements": "حركات المخزون",
     "Low Stock Items": "أصناف المخزون المنخفض",
     "Inventory / المخزون": "المخزون",
-    "🏭 Suppliers / الموردون": "🏭 الموردون",
+    "Suppliers / الموردون": "الموردون",
     "Supplier Database": "قاعدة بيانات الموردين",
     "Purchase Orders": "أوامر الشراء",
     "Dispatch Notes": "أذونات الصرف",
@@ -759,8 +758,7 @@
     "View All →": "عرض الكل →",
     "All caught up!": "كل شيء محدث!",
     "No upcoming or recent activities": "لا توجد أنشطة قادمة أو حديثة",
-    "⬆ Upcoming": "⬆ القادمة",
-    "⬇ Recent": "⬇ الحديثة",
+
     "No activities yet": "لا توجد أنشطة بعد",
     "Next Activity": "النشاط التالي",
     "All": "الكل",
@@ -885,7 +883,18 @@
     "Logout": "تسجيل الخروج",
     "Notifications": "الإشعارات",
     "Inbox": "صندوق الوارد",
-    "Mark all read": "تحديد الكل كمقروء"
+    "Mark all read": "تحديد الكل كمقروء",
+
+    "Client": "العميل",
+    "Review": "المراجعة",
+    "Next": "التالي",
+    "Back": "رجوع",
+    "Done": "تم",
+    "Invoice Details": "بيانات الفاتورة",
+    "Client name is required": "اسم العميل مطلوب",
+    "Add at least one item with quantity": "أضف صنف واحد على الأقل مع الكمية",
+    "AI Fill": "تعبئة بالذكاء الاصطناعي",
+    "Inventory": "المخزون"
   };
 
   window.__ = function(key) {

@@ -1302,3 +1302,164 @@ button:disabled {
     body.dark-mode #bottom-nav { background: #0a0f0c; }
 }
 @media print { #bottom-nav { display: none !important; } }
+
+/* ═══════════════════════════════════════════
+   INVOICE WIZARD (mobile ≤768px only)
+   Desktop keeps the full printable sheet; on
+   phones the same DOM becomes a 3-step flow:
+   Client → Items → Review.
+   ═══════════════════════════════════════════ */
+@media (max-width: 768px) {
+    /* Full-screen sheet: overlay stops scrolling, card owns it */
+    #app-modal-overlay:has(.inv-wiz-card) {
+        z-index: 12000 !important; /* above bottom-nav (10000) & sidebar toggle (10002) */
+        padding: 0 !important;
+        overflow: hidden !important;
+        align-items: stretch !important;
+    }
+    /* Inventory picker & AI assistant must stay above the wizard */
+    #inv-picker-overlay, #ai-assistant-overlay { z-index: 13000 !important; }
+    /* App chrome stays out of the wizard's way on phones */
+    body:has(.inv-wiz-card) #bottom-nav { display: none !important; }
+    body:has(.inv-wiz-card) .sidebar-toggle { display: none !important; }
+    #app-modal-overlay > div:has(.inv-wiz-card) {
+        display: flex;
+        flex-direction: column;
+        position: relative;
+        width: 100% !important;
+        max-width: none !important;
+        margin: 0 !important;
+        max-height: none !important;
+        height: 100%;
+    }
+    .inv-wiz-card {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        max-height: none !important;
+        border: none !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        overflow: hidden;
+    }
+    /* Close button: fixed inside the sheet, not the viewport corner */
+    #app-modal-overlay > div > button[onclick*="closeModalShell"] {
+        position: absolute !important;
+        top: 10px !important;
+        right: 10px !important;
+        z-index: 30;
+    }
+    /* Old global toolbar: replaced by the per-step helper bar
+       (scoped to the invoice modal — quotation/receipt keep theirs) */
+    #app-modal-overlay > div > .no-print-in-modal:first-of-type:has(button[onclick*="openInventoryPicker('invoice')"]) { display: none !important; }
+
+    /* Progress header */
+    .inv-wiz-progress {
+        flex-shrink: 0;
+        background: var(--card-bg, #fff);
+        border-bottom: 1px solid var(--border-color, #eee);
+        padding: 10px 14px 8px;
+    }
+    .inv-wiz-steps { display: flex; align-items: center; gap: 6px; }
+    .inv-wiz-dot {
+        display: flex; align-items: center; gap: 5px;
+        cursor: pointer; opacity: .45; user-select: none;
+    }
+    .inv-wiz-dot span {
+        width: 26px; height: 26px; border-radius: 50%;
+        background: var(--bg-gray, #f2f2f2); color: var(--text-muted, #666);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 13px; font-weight: 700;
+        border: 1.5px solid var(--border-color, #ddd);
+    }
+    .inv-wiz-dot label { font-size: 12px; font-weight: 600; color: var(--text-color, #333); cursor: pointer; }
+    .inv-wiz-dot.active { opacity: 1; }
+    .inv-wiz-dot.active span { background: #1A4325; color: #fff; border-color: #1A4325; }
+    .inv-wiz-dot.done { opacity: 1; }
+    .inv-wiz-dot.done span { background: #D6F0E0; color: #1A4325; border-color: #2E7D32; }
+    .inv-wiz-line { flex: 1; height: 2px; background: var(--border-color, #ddd); }
+
+    /* Helper actions row under the progress header */
+    .inv-wiz-actions {
+        flex-shrink: 0;
+        gap: 8px; padding: 8px 14px;
+        background: var(--card-bg, #fff);
+        border-bottom: 1px solid var(--border-color, #eee);
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+    .inv-wiz-actions::-webkit-scrollbar { display: none; }
+    .inv-wiz-actions [class*=inv-wiz-actions-s] { display: none; gap: 8px; }
+    .inv-wiz-actions button {
+        white-space: nowrap;
+        min-height: 38px;
+        padding: 8px 14px;
+        border-radius: 8px;
+        border: 1px solid var(--border-color, #ddd);
+        background: var(--bg-gray, #f7f7f7);
+        color: var(--text-color, #333);
+        font-size: 13px; font-weight: 600;
+        cursor: pointer;
+    }
+    .inv-wiz-actions button.inv-wa { background: #e65100; color: #fff; border-color: #e65100; }
+
+    /* One step visible at a time; card body scrolls */
+    .inv-wiz-card .inv-step { display: none !important; }
+    .inv-wiz-card .inv-step:not([hidden]) { display: block !important; }
+    .inv-wiz-card { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+    /* Compact letterhead on phones — the print sheet keeps its full banner */
+    .inv-wiz-card > div:nth-child(2) { padding: 8px 14px !important; }
+    .inv-wiz-card > div:nth-child(2) > div:first-child > div:last-child { display: none !important; } /* address block */
+    .inv-wiz-card > div:nth-child(2) > div:nth-child(2) > div:first-child { font-size: 15px !important; letter-spacing: 2px !important; }
+    .inv-wiz-card > div:nth-child(2) > div:nth-child(3) img { width: 36px !important; }
+
+    /* Step 2: items table full-width, no 40px sheet margins */
+    .inv-wiz-card #inv-items { width: calc(100% - 20px) !important; margin: 8px 10px !important; }
+    .inv-wiz-card #inv-items th { font-size: 11px; padding: 8px 4px; }
+    .inv-wiz-card #inv-items td { padding: 6px 4px; }
+    .inv-wiz-card .inv-desc { font-size: 16px !important; min-height: 40px; }
+    .inv-wiz-card .inv-qty, .inv-wiz-card .inv-price { font-size: 16px !important; min-height: 40px; width: 100%; }
+
+    /* Step 3 (review): totals + terms stack full-width */
+    .inv-wiz-card .inv-step-3 [style*="width:55%"],
+    .inv-wiz-card .inv-step-3 [style*="width:35%"] { width: 100% !important; }
+
+    /* Sticky bottom nav bar (lives inside the scrolling card) */
+    .inv-wiz-nav {
+        position: sticky;
+        bottom: 0;
+        margin-top: auto; /* pin to card bottom when content is short */
+        z-index: 20;
+        flex-shrink: 0;
+        display: flex; align-items: center; gap: 10px;
+        padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+        background: var(--card-bg, #fff);
+        border-top: 1px solid var(--border-color, #ddd);
+        box-shadow: 0 -2px 10px rgba(0,0,0,.08);
+    }
+    .inv-wiz-nav button {
+        min-height: 46px;
+        border: none; border-radius: 10px;
+        font-size: 15px; font-weight: 700;
+        cursor: pointer;
+    }
+    .inv-wiz-back {
+        background: var(--bg-gray, #f2f2f2); color: var(--text-color, #333);
+        padding: 0 18px;
+    }
+    .inv-wiz-next { flex: 1; background: #1A4325; color: #fff; }
+    .inv-wiz-done { flex: 1; background: #2E7D32; color: #fff; }
+    .inv-wiz-nav-err { flex: 1; font-size: 12px; color: #e65100; text-align: center; }
+    .inv-wiz-nav-err:empty { display: none; }
+    .inv-wiz-back[hidden], .inv-wiz-next[hidden], .inv-wiz-done[hidden] { display: none !important; }
+
+    /* The global 480px 13px !important input rule loses here on purpose:
+       16px prevents iOS focus zoom inside the wizard */
+    .inv-wiz-card input:not([type="checkbox"]):not([type="radio"]) { font-size: 16px !important; }
+}
+/* Desktop: never show wizard chrome even if JS state leaked */
+@media (min-width: 769px) {
+    .inv-wiz-progress, .inv-wiz-nav, .inv-wiz-actions { display: none !important; }
+}

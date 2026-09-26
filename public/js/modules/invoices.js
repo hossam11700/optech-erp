@@ -3,42 +3,158 @@
 let invNum=parseInt(_ls('lastInvoiceNum'))||1502268;
 function openInvoiceModal(existing){
     if(!existing){invNum++;_lss('lastInvoiceNum',invNum);}
-    const rec=existing||{}, t=new Date();
+    const waRef=!existing?_popWaCustomerRef():null;
+    const rec=existing||(waRef?{client:waRef.name||'',phone:waRef.phone||''}:{}), t=new Date();
     const items=rec._items||[{desc:'',qty:1,price:0}];
     openModalShell(`<div style="position:relative;width:100%;max-width:900px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
       <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
-        <button onclick="openInventoryPicker('invoice')" style="${B('#6a1b9a')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> ${__('From Inventory')}</button>
+        <button onclick="openInventoryPicker('invoice')" class="inv-wiz-step2only" style="${B('#6a1b9a')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> ${__('From Inventory')}</button>
         <button onclick="invAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button>
-        <button onclick="invRemoveRow()" style="${B('#f44336')}">${__('− Remove')}</button>
-        <button onclick="invSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button>
-        <button onclick="invSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button>
+        <button onclick="invRemoveRow()" class="inv-wiz-step2only" style="${B('#f44336')}">${__('− Remove')}</button>
+        <button onclick="invSaveAndPrint()" class="inv-wiz-saveonly" style="${B('#1A4325')}">${__('Print & Save')}</button>
+        <button onclick="invSaveOnly(this)" class="inv-wiz-saveonly" style="${B('#e65100')}">${__('Save Only')}</button>
         <button onclick="showAIAssistant('invoice')" style="${B('#9c27b0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg> ${__('AI')}</button>
-        <button onclick="openCostCalculator()" style="${B('#1565C0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/><line x1="17" y1="17" x2="22" y2="17"/></svg> ${__('Cost Calc')}</button>
+        <button onclick="openCostCalculator()" class="inv-wiz-deskonly" style="${B('#1565C0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/><line x1="17" y1="17" x2="22" y2="17"/></svg> ${__('Cost Calc')}</button>
       </div>
-      <div id="invoice-modal-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;">
+      <div class="inv-wiz-progress no-print-in-modal" style="display:none;">
+        <div class="inv-wiz-steps">
+          <div class="inv-wiz-dot active" data-s="1" onclick="invShowStep(1)"><span>1</span><label>${__('Client')}</label></div>
+          <div class="inv-wiz-line"></div>
+          <div class="inv-wiz-dot" data-s="2" onclick="invShowStep(2)"><span>2</span><label>${__('Items')}</label></div>
+          <div class="inv-wiz-line"></div>
+          <div class="inv-wiz-dot" data-s="3" onclick="invShowStep(3)"><span>3</span><label>${__('Review')}</label></div>
+        </div>
+      </div>
+      <div id="invoice-modal-card" class="inv-wiz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;">
         <div style="height:8px;background:linear-gradient(to right,#0b2414,#4CAF50);"></div>
         <div style="padding:15px 40px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:1px solid var(--border-color,#eee);">
           <div><div style="color:#1A4325;font-size:21px;font-weight:700;margin-bottom:4px;">${__('Optech IT Solutions')}</div><div style="font-size:12px;color:var(--text-muted,#666);line-height:1.6;">${__('21/2 Oriana Mall, El Mokattam<br>Mokattam • 11693 • Cairo<br>+20 1121450646 • info@optech-eg.com')}</div></div>
           <div style="text-align:center;"><div style="color:#1A4325;letter-spacing:4px;font-size:32px;font-weight:700;">${__('INVOICE')}</div></div>
           <div style="text-align:right;"><img src="optech-green-dot copy 2.png" alt="" style="width:80px;height:auto;" onerror="this.style.display='none'"></div>
         </div>
-        <div style="padding:15px 40px;display:flex;justify-content:space-between;background:var(--bg-gray,#fcfcfc);">
+        <div class="inv-step inv-step-1" style="padding:15px 40px;display:flex;justify-content:space-between;background:var(--bg-gray,#fcfcfc);">
           <div><div style="color:#1A4325;font-size:14px;font-weight:700;margin-bottom:8px;border-bottom:2px solid #2E7D32;display:inline-block;padding-bottom:2px;">${__('Bill To')}</div>
             <input id="inv-client" type="text" value="${esc(rec.client||'')}" placeholder="${__('Client Name')}" style="${FLD('280px')}font-weight:700;">
             <input id="inv-phone"  type="text" value="${rec.phone||''}"  placeholder="${__('Phone')}" style="${FLD('280px')}margin-top:4px;"></div>
           <div style="text-align:right;">${metaRow('inv-no',rec.id||String(invNum).padStart(9,'0'),__('Invoice No'))}${metaRow('inv-date',rec.date||_isoDate(t),__('Invoice Date'))}${metaRow('inv-due',rec.due||'',__('Due Date'))}</div>
         </div>
+        <div class="inv-step inv-step-2 no-print" style="padding:0;">
         <table id="inv-items" style="width:calc(100% - 80px);margin:10px 40px;border-collapse:collapse;"><thead><tr><th style="${TH()}width:28px;"></th><th style="${TH()}width:46%">${__('Description')}</th><th style="${TH()}width:10%">${__('Qty')}</th><th style="${TH()}width:18%">${__('Unit Price')}</th><th style="${TH()}width:18%">${__('Amount')}</th></tr></thead><tbody>${items.map(it=>invRowHTML(it.desc,it.qty,it.price)).join('')}</tbody></table>
-        <div style="padding:10px 40px;display:flex;justify-content:space-between;">
+        </div>
+        <div class="inv-step inv-step-3 no-print" style="padding:10px 40px;display:flex;justify-content:space-between;">
           <div style="width:55%;"><div style="color:#1A4325;font-weight:700;font-size:13px;margin-bottom:8px;">${__('Terms & Conditions')}</div><div id="inv-terms">${(rec._terms||['ضمان الشاشات التفاعلية 3 سنوات من تاريخ التسليم/التركيب.','ضمان قطع الغيار 6 اشهر من تاريخ التسليم/التركيب.','ضمان البروجيكتور وشاشات العرض 1 سنة من تاريخ التسليم/التركيب.','ضمان الاجهزة المجددة 6 أشهر من تاريخ التسليم/التركيب.','ضمان اعمال الصيانة 6 أشهر من تاريخ التسليم/التركيب.','الضمان لا يشمل العطب نتيجة مشكلة فنية كهربائية أخرى بالجهاز.','الضمان لا يشمل الكسر أو مشاكل التركيب الخاطئ بمعرفة العميل.','في حالة الاستبدال أو الاسترجاع يرجى الاحتفاظ بهذه الوثيقة.']).map(t=>invTermLine(t)).join('')}</div><div class="no-print-in-modal" style="margin-top:5px;"><button onclick="invAddTerm()" style="background:#D6F0E0;border:1px solid #2E7D32;color:#1A4325;padding:2px 8px;border-radius:7px;cursor:pointer;font-size:10px;font-weight:700;">${__('+ Add Term')}</button></div></div>
           <div style="width:35%;">${tRow(__('Subtotal'),'<span id="inv-sub">0.00</span>')}${tRowCb('inv-disc-cb',__('Discount'),numInput('inv-disc',rec._discVal||0,'invCalc()'),rec._disc===true)}<div id="inv-tax-row" style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px solid var(--border-color,#eee);font-size:13px;"><span id="inv-tax">0.00</span><label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="inv-tax-cb" ${rec._tax!==false?'checked':''} onchange="invCalc()"> ${__('VAT (14%)')}</label></div>${tRow(__('Shipping'),numInput('inv-ship',rec._ship||0,'invCalc()'))}${tRowCb('inv-inst-cb',__('Installation'),numInput('inv-inst',rec._instVal||0,'invCalc()'),rec._inst!==false)}<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card-bg,#D6F0E0);padding:8px;margin-top:5px;font-weight:700;font-size:15px;color:#1A4325;"><span id="inv-grand">EGP 0.00</span><span>${__('TOTAL')}</span></div><div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:2px solid var(--border-color,#ccc);margin-top:8px;font-size:13px;">${numInput('inv-paid',rec._paid||0,'invCalc()')}<span style="font-weight:600;color:#2E7D32;">${__('Paid')}</span></div><div style="display:flex;justify-content:space-between;align-items:center;background:var(--bg-gray,#fff8e1);padding:8px;margin-top:2px;font-weight:700;font-size:14px;"><span id="inv-balance" style="color:#e65100;">EGP 0.00</span><span style="color:#e65100;">${__('Balance Due')}</span></div><div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px dashed var(--border-color,#ddd);margin-top:4px;font-size:12px;"><input type="text" id="inv-next-pay" value="${rec._nextPayment||''}" placeholder="${__('Date / Amount')}" style="width:130px;border:1px solid var(--border-color,#ddd);padding:3px 6px;border-radius:4px;text-align:center;font-size:12px;font-family:inherit;"><span style="color:var(--text-muted,#888);">${__('Next Payment')}</span></div></div>
         </div>
-        <div style="padding:10px 40px 28px;text-align:center;display:flex;flex-direction:column;align-items:center;"><div style="position:relative;width:220px;padding-top:16px;"><img src="Signature.png" alt="" style="width:150px;height:auto;margin-bottom:-10px;position:relative;z-index:1;" onerror="this.style.display='none'"><div style="border-top:2px solid #1A4325;width:100%;padding-top:5px;font-weight:700;font-size:13px;">${__('Authorized Signature')}</div></div></div>
+        <div class="inv-step inv-step-3 no-print" style="padding:10px 40px 28px;text-align:center;display:flex;flex-direction:column;align-items:center;"><div style="position:relative;width:220px;padding-top:16px;"><img src="Signature.png" alt="" style="width:150px;height:auto;margin-bottom:-10px;position:relative;z-index:1;" onerror="this.style.display='none'"><div style="border-top:2px solid #1A4325;width:100%;padding-top:5px;font-weight:700;font-size:13px;">${__('Authorized Signature')}</div></div></div>
       </div></div>`);
     ['inv-inst-cb','inv-disc-cb'].forEach(id=>{const el=document.getElementById(id);if(el)el.onchange=invCalc;});
     invCalc(); makeTableDraggable('inv-items', invCalc); makeSortable('inv-terms');
+    invInitWizard();
 }
+// ═══ MOBILE STEPPER WIZARD (≤768px only — desktop keeps the full sheet) ═══
+// Reuses the exact same DOM as desktop: CSS shows one .inv-step at a time,
+// so every existing function (invCalc, pickInventoryItem, AI fill…) works.
+function invInitWizard(){
+    const card=document.getElementById('invoice-modal-card');
+    if(!card)return;
+    // Mobile helper bar: same actions, grouped by step. Cost Calc swaps the
+    // modal shell (overwrites the invoice), so it stays desktop-only.
+    const bar=document.createElement('div');
+    bar.className='inv-wiz-actions no-print-in-modal';
+    bar.style.display='none';
+    bar.innerHTML=`
+      <div class="inv-wiz-actions-s1">
+        <button onclick="showAIAssistant('invoice')">✨ ${__('AI Fill')}</button>
+      </div>
+      <div class="inv-wiz-actions-s2">
+        <button onclick="openInventoryPicker('invoice')">📦 ${__('Inventory')}</button>
+        <button onclick="invAddRow()">＋ ${__('Add Item')}</button>
+        <button onclick="invRemoveRow()">− ${__('Remove')}</button>
+      </div>
+      <div class="inv-wiz-actions-s3">
+        <button onclick="showAIAssistant('invoice')">✨ ${__('AI Fill')}</button>
+        <button onclick="invSaveOnly(this)" class="inv-wa">💾 ${__('Save Only')}</button>
+      </div>`;
+    const outer=card.parentElement;
+    outer.insertBefore(bar, card);
+    // Desktop keeps the full inline toolbar; mobile hides it via CSS.
+    if(!card.querySelector('.inv-wiz-nav')){
+        const nav=document.createElement('div');
+        nav.className='inv-wiz-nav no-print-in-modal';
+        nav.innerHTML=`
+          <button class="inv-wiz-back" onclick="invPrevStep()">← ${__('Back')}</button>
+          <div class="inv-wiz-nav-err"></div>
+          <button class="inv-wiz-next" onclick="invNextStep()">${__('Next')} →</button>
+          <button class="inv-wiz-done" onclick="invSaveAndPrint()">✓ ${__('Done')}</button>`;
+        card.appendChild(nav);
+    }
+    // Returning to the wizard after inventory/AI pickers rebuilds #inv-items —
+    // refresh step visibility so the mobile helper bar targets the right step.
+    const shellClose=closeModalShell;
+    if(!window._invWizPatched){
+        window._invWizPatched=true;
+        window.closeModalShell=function(){ shellClose(); if(document.querySelector('.inv-wiz-card')) invShowStep(invCurStep()); };
+        const _pick=pickInventoryItem;
+        window.pickInventoryItem=function(id,mode){ _pick(id,mode); if(mode==='invoice') invShowStep(2); };
+    }
+    if(window.matchMedia('(max-width:768px)').matches) invShowStep(1);
+}
+function invCurStep(){
+    const s=document.querySelector('.inv-wiz-card .inv-step:not([hidden])');
+    if(!s)return 1;
+    const m=s.className.match(/inv-step-(\d)/);
+    return m?+m[1]:1;
+}
+function invShowStep(n){
+    // Desktop uses the full sheet — wizard chrome is mobile-only (≤768px).
+    if(!window.matchMedia('(max-width:768px)').matches) return;
+    n=Math.max(1,Math.min(3,n));
+    const card=document.getElementById('invoice-modal-card');
+    if(!card)return;
+    card.querySelectorAll('.inv-step').forEach(s=>{ s.hidden=(s.className.indexOf('inv-step-'+n)<0); });
+    document.querySelectorAll('.inv-wiz-dot').forEach(d=>{ d.classList.toggle('active',+d.dataset.s===n); d.classList.toggle('done',+d.dataset.s<n); });
+    document.querySelectorAll('.inv-wiz-actions [class*=inv-wiz-actions-s]').forEach(g=>{ g.style.display=(g.className.indexOf('s'+n)>=0)?'flex':'none'; });
+    const nb=card.querySelector('.inv-wiz-back'), nx=card.querySelector('.inv-wiz-next'), dn=card.querySelector('.inv-wiz-done'), err=card.querySelector('.inv-wiz-nav-err');
+    if(nb)nb.hidden=(n===1);
+    if(nx)nx.hidden=(n===3);
+    if(dn)dn.hidden=(n!==3);
+    if(err){err.textContent='';}
+    const isMobile=window.matchMedia('(max-width:768px)').matches;
+    const bar=document.querySelector('.inv-wiz-actions');
+    if(bar)bar.style.display=isMobile?'flex':'none';
+    const prog=document.querySelector('.inv-wiz-progress');
+    if(prog)prog.style.display=isMobile?'block':'none';
+    const sc=document.querySelector('.app-modal-overlay-scroll');
+    if(sc)sc.scrollTop=0;
+    const ov=document.getElementById('app-modal-overlay');
+    if(ov)ov.scrollTop=0;
+}
+function invValidateStep(n){
+    const g=id=>document.getElementById(id);
+    if(n===1){
+        const c=(g('inv-client')?.value||'').trim();
+        if(!c){const el=g('inv-client');if(el)el.focus();return __('Client name is required');}
+    }
+    if(n===2){
+        const rows=[...document.querySelectorAll('#inv-items tbody tr')];
+        const has=rows.some(r=>(r.querySelector('.inv-desc')?.value||'').trim()&&(parseFloat(r.querySelector('.inv-qty')?.value)||0)>0);
+        if(!has)return __('Add at least one item with quantity');
+    }
+    return '';
+}
+function invNextStep(){
+    const n=invCurStep();
+    const err=invValidateStep(n);
+    if(err){
+        const el=document.querySelector('.inv-wiz-card .inv-wiz-nav-err');
+        if(el){el.textContent=err;el.style.color='#e65100';}
+        toast(err);
+        return;
+    }
+    invShowStep(n+1);
+}
+function invPrevStep(){ invShowStep(invCurStep()-1); }
 function invRowHTML(desc,qty,price){ const inS=`width:100%;border:none;padding:5px;font-size:13px;background:var(--card-bg,#f9f9f9);border-radius:3px;font-family:inherit;`; return `<tr class="inv-item-row"><td style="${TD()}text-align:center;padding:7px 2px;width:28px;">${DRAG_HANDLE()}</td><td style="${TD()}"><input type="text" class="inv-desc" value="${(desc||'').replace(/"/g,'&quot;')}" placeholder="${__('Product description...')}" style="${inS}text-align:right;"></td><td style="${TD()}"><input type="number" class="inv-qty" value="${qty||1}" oninput="invCalc()" style="${inS}text-align:center;"></td><td style="${TD()}"><input type="number" class="inv-price" value="${price||0}" oninput="invCalc()" style="${inS}text-align:center;"></td><td class="inv-total-cell" style="${TD()}font-weight:700;text-align:center;font-size:14px;">0.00</td></tr>`; }
 function invTermLine(text){ return `<div class="term-item" style="display:flex;align-items:center;gap:4px;margin-bottom:2px;"><span class="drag-handle no-print-in-modal" draggable="true" style="cursor:grab;font-size:13px;color:#999;user-select:none;padding:0 4px;touch-action:none;">⠿</span><button class="no-print-in-modal" onclick="this.parentElement.remove()" style="background:none;border:none;color:#f44336;cursor:pointer;font-size:13px;padding:0 2px;">×</button><span style="color:var(--text-muted,#999);">•</span><input type="text" value="${(text||'').replace(/"/g,'&quot;')}" style="border:none;background:transparent;width:100%;font-size:11px;color:var(--text-muted,#555);padding:2px;font-family:inherit;outline:none;"></div>`; }
 function invAddRow(){document.querySelector('#inv-items tbody').insertAdjacentHTML('beforeend',invRowHTML('',1,0));}
@@ -47,10 +163,12 @@ function invAddTerm(){document.getElementById('inv-terms').insertAdjacentHTML('b
 function invCalc(){let sub=0;document.querySelectorAll('#inv-items tbody tr').forEach(r=>{const q=parseFloat(r.querySelector('.inv-qty')?.value)||0,p=parseFloat(r.querySelector('.inv-price')?.value)||0,v=q*p;const c=r.querySelector('.inv-total-cell');if(c)c.textContent=v.toLocaleString(undefined,{minimumFractionDigits:2});sub+=v;});const g=id=>document.getElementById(id);const taxCb=g('inv-tax-cb');const taxChecked=taxCb?.checked||false;const disc=g('inv-disc-cb')?.checked?(parseFloat(g('inv-disc')?.value)||0):0,tax=taxChecked?Math.max(0,sub-disc)*TAX_RATE:0,inst=g('inv-inst-cb')?.checked?(parseFloat(g('inv-inst')?.value)||0):0,ship=parseFloat(g('inv-ship')?.value)||0,tot=sub-disc+tax+ship+inst,paid=parseFloat(g('inv-paid')?.value)||0,balance=tot-paid,f=n=>n.toLocaleString(undefined,{minimumFractionDigits:2});if(g('inv-sub'))g('inv-sub').textContent=f(sub);if(g('inv-tax'))g('inv-tax').textContent=f(tax);if(g('inv-grand'))g('inv-grand').textContent='EGP '+f(tot);if(g('inv-balance')){g('inv-balance').textContent='EGP '+f(balance);g('inv-balance').style.color=balance<=0?'#2E7D32':'#e65100';}}
 function invCollect(){const raw=document.getElementById('inv-grand')?.textContent||'0';const items=[];document.querySelectorAll('#inv-items tbody tr').forEach(r=>{items.push({desc:r.querySelector('.inv-desc')?.value||'',qty:parseFloat(r.querySelector('.inv-qty')?.value)||0,price:parseFloat(r.querySelector('.inv-price')?.value)||0});});const terms=[];document.querySelectorAll('#inv-terms input[type=text]').forEach(i=>{if(i.value.trim())terms.push(i.value.trim());});const g=id=>document.getElementById(id);return{id:g('inv-no')?.value||String(invNum).padStart(9,'0'),client:g('inv-client')?.value||__('Unknown'),phone:g('inv-phone')?.value||'',date:g('inv-date')?.value||'',due:g('inv-due')?.value||'',total:parseFloat(raw.replace('EGP ','').replace(/,/g,''))||0,_items:items,_tax:g('inv-tax-cb')?.checked!==false,_ship:parseFloat(g('inv-ship')?.value)||0,_inst:g('inv-inst-cb')?.checked!==false,_instVal:parseFloat(g('inv-inst')?.value)||0,_disc:g('inv-disc-cb')?.checked===true,_discVal:parseFloat(g('inv-disc')?.value)||0,_paid:parseFloat(g('inv-paid')?.value)||0,_nextPayment:g('inv-next-pay')?.value||'',_terms:terms};}
 async function _pushInvoice(rec){const i=db.invoices.findIndex(x=>x.id===rec.id);if(i>=0)db.invoices[i]=rec;else db.invoices.push(rec);await saveDB('invoices');if(rec._items&&rec._items.length){let added=0;for(const it of rec._items){if(!it.desc)continue;const exists=db.inventory.find(inv=>inv.name.toLowerCase()===it.desc.toLowerCase());if(!exists){db.inventory.push({id:Date.now().toString()+'_'+Math.random().toString(36).slice(2,6),name:it.desc,sku:'',category:'',unit:'pcs',costPrice:0,salePrice:it.price||0,currentStock:it.qty||0,minStock:0,location:'',supplier:'',description:'',imgBase64:'',created:_isoToday()});added++;}}if(added){await saveDB('inventory');logActivity('add',`${added} item(s) auto-added to inventory from invoice ${rec.id}`);}}addNotification(i>=0?'update':'add',(i>=0?__('Invoice Updated'):__('Invoice Created')),`#${rec.id} — ${rec.client}, EGP ${(rec.total||0).toLocaleString()}`);autoRegisterCustomer(rec.client, rec.phone, '');_refreshView();}
-async function invSaveOnly(btn){showBtnSpinner(btn,__('Saving...'));const rec=invCollect();await _pushInvoice(rec);toast(__('Invoice saved'));downloadInvoicePDF(rec.id);if(btn){btn.textContent=__('Saved!');btn.style.background='#2E7D32';btn.disabled=false;setTimeout(()=>{btn.textContent=__('Save Only');btn.style.background='#e65100';},2000);}}
+async function invSaveOnly(btn){showBtnSpinner(btn,__('Saving...'));const rec=invCollect();await _pushInvoice(rec);toast(__('Invoice saved'));downloadInvoicePDF(rec.id);if(window.matchMedia('(max-width:768px)').matches){closeModalShell();return;}if(btn){btn.textContent=__('Saved!');btn.style.background='#2E7D32';btn.disabled=false;setTimeout(()=>{btn.textContent=__('Save Only');btn.style.background='#e65100';},2000);}}
 async function invSaveAndPrint(){
     const rec=invCollect();
     await _pushInvoice(rec);
+    // Mobile wizard: saving ends the flow — close the sheet and confirm.
+    if(window.matchMedia('(max-width:768px)').matches){ toast(__('Invoice saved')); closeModalShell(); }
     _lss('printInvoiceData', JSON.stringify(rec));
     const client=(rec.client||__('Client')).trim().replace(/\s+/g,'_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g,'');
     const num=(rec.id||'000').replace(/\//g,'-');
@@ -117,7 +235,7 @@ function openCostCalculator() {
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
       <div style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;padding:24px;">
-        <h2 style="color:var(--primary-green,#1A4325);margin:0 0 16px;font-size:22px;">🧮 ${__('Cost Calculator')}</h2>
+        <h2 style="color:var(--primary-green,#1A4325);margin:0 0 16px;font-size:22px;">${icon('calculator')} ${__('Cost Calculator')}</h2>
         <p style="color:var(--text-muted,#666);font-size:13px;margin-bottom:16px;">${__('Analyze landed cost of imported products — allocate shipping, apply customs, convert USD → EGP.')}</p>
 
         <div style="display:flex;gap:16px;margin-bottom:20px;flex-wrap:wrap;background:var(--card-bg,#e3f2fd);padding:16px;border-radius:8px;border:1px solid var(--border-color,#bbdefb);">
@@ -181,7 +299,7 @@ function openCostCalculator() {
 
         <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end;">
           <button onclick="closeModalShell()" style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);padding:8px 20px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--text-color,#333);">${__('Close')}</button>
-          <button onclick="calcCost()" style="${B('#1565C0')}">🔄 ${__('Recalculate')}</button>
+          <button onclick="calcCost()" style="${B('#1565C0')}">${icon('refresh')} ${__('Recalculate')}</button>
         </div>
       </div>
     </div>`);
