@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.optech.erp</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/hossa/.local/bin/node</string>
+        <string>/Users/hossa/Downloads/optech-erp/server/index.js</string>
+    </array>
+
+    <!-- Working directory matters: DB_FILE, logs/ and data/ resolve relative to it -->
+    <key>WorkingDirectory</key>
+    <string>/Users/hossa/Downloads/optech-erp</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PORT</key>
+        <string>3000</string>
+        <key>HOST</key>
+        <string>0.0.0.0</string>
+        <key>LOG_LEVEL</key>
+        <string>info</string>
+    </dict>
+
+    <!-- Start when you log in (not at boot before the session exists) -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Keep it alive: launchd restarts it if it exits or crashes, with a
+         10s cooldown so a crash-looping process doesn't spin the CPU -->
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Users/hossa/Downloads/optech-erp/logs/launchd-stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/hossa/Downloads/optech-erp/logs/launchd-stderr.log</string>
+
+    <key>ProcessType</key>
+    <string>Adaptive</string>
+</dict>
+</plist>
