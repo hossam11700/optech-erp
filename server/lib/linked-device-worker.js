@@ -97,6 +97,28 @@ async function rebuildChatWidMap() {
   }
 }
 
+// whatsapp-web.js caches the WhatsApp Web page bundle per version under
+// .wwebjs_cache/. When WhatsApp Web ships a new build, the cached copy no longer
+// matches the live page and Client.inject() throws
+// "Cannot read properties of null (reading 'Socket')". That left the worker in
+// state 'error' with qr=null, so the pairing QR never rendered. Purging the
+// cache forces a re-fetch of the current bundle.
+function clearWwebCache() {
+  try {
+    const cacheDir = path.join(process.cwd(), '.wwebjs_cache');
+    if (!fs.existsSync(cacheDir)) return false;
+    fs.rmSync(cacheDir, { recursive: true, force: true });
+    process.stderr.write('[worker] purged stale .wwebjs_cache\n');
+    return true;
+  } catch (e) {
+    process.stderr.write(`[worker] cache purge failed: ${e.message}\n`);
+    return false;
+  }
+}
+
+let initRetries = 0;
+const MAX_INIT_RETRIES = 3;
+
 function killStaleBrowsers() {
   try {
     const sessionDir = path.basename(SESSION_PATH);
@@ -139,6 +161,7 @@ function startClient() {
     state.state = 'waiting_scan';
     state.qr = qr;
     state.connected = false;
+    initRetries = 0;
   });
 
   client.on('ready', async () => {
@@ -384,8 +407,23 @@ function startClient() {
   });
 
   client.initialize().catch(err => {
+    const message = (err && err.message) || String(err);
+    // A stale .wwebjs_cache makes inject() fail against the current WhatsApp
+    // Web build. Purge it and retry so pairing recovers on its own instead of
+    // sitting in state 'error' with no QR.
+    const staleCache = /reading 'Socket'|reading "Socket"|is not a function|undefined/.test(message);
+    if (staleCache && initRetries < MAX_INIT_RETRIES) {
+      initRetries++;
+      process.stderr.write(`[worker] client init error (attempt ${initRetries}/${MAX_INIT_RETRIES}): ${message}\n`);
+      clearWwebCache();
+      if (client) { try { client.destroy(); } catch (_) {} }
+      client = null;
+      state = { connected: false, phone: null, qr: null, state: 'starting', typing: {} };
+      setTimeout(() => startClient(), 2000);
+      return;
+    }
     state.state = 'error';
-    process.stderr.write(`[worker] client init error: ${err.message}\n`);
+    process.stderr.write(`[worker] client init error: ${message}\n`);
   });
 }
 
