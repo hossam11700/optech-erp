@@ -13,6 +13,11 @@ const SENSITIVE_COLLECTIONS = ['ai_config', 'woocommerce_config', 'odoo_config']
 const COLLECTIONS = ['invoices', 'receipts', 'customers', 'quotations', 'leads',
   'activities', 'inventory', 'inventory_movements', 'suppliers', 'purchase_invoices', 'purchase_orders', 'image_library', 'todos', 'dispatch_notes'];
 
+// Collection → sidebar-module permission. Mutations through the generic data API
+// require the matching module permission (server-side RBAC, not UI-only).
+// Purchases-related collections map onto the 'purchases' module.
+const { COLLECTION_MODULE, canWriteCollection } = require('../lib/collection-perms');
+
 const router = Router();
 
 // Specific routes must come BEFORE parameterized routes
@@ -30,6 +35,7 @@ router.post('/backup', requireAdmin, (req, res) => {
     }
     const dst = path.join(dir, `optech.backup-${ts}.json`);
     fs.copyFileSync(src, dst);
+    try { fs.chmodSync(dst, 0o600); } catch (e) { logger.warn('db.backup.chmod-failed', { error: e.message }); }
     logger.info('db.backup', { file: `optech.backup-${ts}.json` });
     audit.recordAudit({ req, actor: req.user.username, action: 'db.backup', detail: { file: `optech.backup-${ts}.json` } });
     res.json({ ok: true, file: `optech.backup-${ts}.json` });
@@ -38,6 +44,31 @@ router.post('/backup', requireAdmin, (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+
+// Restrict legacy backup/pre-restore files to owner-only (older releases
+// created them world-readable). Runs once at boot; failures are non-fatal.
+function sweepBackupPermissions() {
+  try {
+    const config = require('../config');
+    const dir = path.dirname(config.DB_FILE);
+    if (!fs.existsSync(dir)) return;
+    const legacy = fs.readdirSync(dir).filter(f => f.startsWith('optech.backup-') || f.startsWith('optech.pre-restore-'));
+    let fixed = 0;
+    for (const f of legacy) {
+      try {
+        const full = path.join(dir, f);
+        if ((fs.statSync(full).mode & 0o077) !== 0) {
+          fs.chmodSync(full, 0o600);
+          fixed++;
+        }
+      } catch { /* skip unreadable entries */ }
+    }
+    if (fixed) logger.info('db.backup.perms-swept', { fixed });
+  } catch (e) {
+    logger.warn('db.backup.perms-sweep-failed', { error: e.message });
+  }
+}
+sweepBackupPermissions();
 
 router.get('/backups/list', requireAdmin, (req, res) => {
   try {
@@ -82,6 +113,7 @@ router.post('/restore/:name', requireAdmin, (req, res) => {
     const tmpPath = config.DB_FILE + '.restore-tmp';
     fs.copyFileSync(backupPath, tmpPath);
     fs.renameSync(tmpPath, config.DB_FILE);
+    try { fs.chmodSync(config.DB_FILE, 0o600); } catch (e) { logger.warn('db.restore.chmod-failed', { error: e.message }); }
     db.reload();
     logger.info('db.restore', { from: req.params.name, preRestore: path.basename(preRestorePath) });
     audit.recordAudit({ req, actor: req.user.username, action: 'db.restore', detail: { from: req.params.name, preRestore: path.basename(preRestorePath) } });
@@ -111,6 +143,9 @@ router.post('/:col', requireAuth, (req, res) => {
     const col = req.params.col;
     if (SENSITIVE_COLLECTIONS.includes(col)) return res.status(403).json({ error: 'Access denied' });
     if (!COLLECTIONS.includes(col)) return res.status(400).json({ error: 'Unknown collection' });
+    if (!canWriteCollection(req.user, col)) {
+      return res.status(403).json({ error: 'Access denied: missing ' + (COLLECTION_MODULE[col] || col) + ' permission' });
+    }
     if (!Array.isArray(req.body)) return res.status(400).json({ error: 'Collection data must be an array' });
     db.setCollection(col, req.body);
     logger.info('db.save', { collection: col, count: req.body.length });
@@ -126,6 +161,9 @@ router.delete('/:col/:id', requireAuth, (req, res) => {
     const col = req.params.col;
     if (SENSITIVE_COLLECTIONS.includes(col)) return res.status(403).json({ error: 'Access denied' });
     if (!COLLECTIONS.includes(col)) return res.status(400).json({ error: 'Unknown collection' });
+    if (!canWriteCollection(req.user, col)) {
+      return res.status(403).json({ error: 'Access denied: missing ' + (COLLECTION_MODULE[col] || col) + ' permission' });
+    }
     db.remove(col, req.params.id);
     logger.info('db.delete', { collection: col, id: req.params.id });
     res.json({ ok: true });

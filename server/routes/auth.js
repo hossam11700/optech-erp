@@ -2,7 +2,7 @@ const { Router } = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../lib/db');
 const logger = require('../lib/logger');
-const { createSession, destroySession, requireAuth } = require('../middleware/requireAuth');
+const { createSession, destroySession, requireAuth, getDefaultPermissions } = require('../middleware/requireAuth');
 const audit = require('../lib/audit');
 
 const router = Router();
@@ -29,7 +29,8 @@ router.post('/login', async (req, res) => {
     db.write();
     logger.info('auth.login', { username });
     audit.recordAudit({ req, actor: username, action: 'auth.login', detail: {} });
-    res.json({ ok: true, token, user: { id: user.id, username: user.username, name: user.name, role: user.role } });
+    const permissions = user.permissions || getDefaultPermissions(user.role);
+    res.json({ ok: true, token, user: { id: user.id, username: user.username, name: user.name, role: user.role, permissions } });
   } catch (error) {
     logger.error('auth.login.error', error.message);
     res.status(500).json({ ok: false, error: 'Internal server error' });
@@ -54,6 +55,25 @@ router.get('/ping', (req, res) => {
   const user = token ? getSession(token) : null;
   if (user) return res.json({ ok: true, user });
   res.status(401).json({ ok: false });
+});
+
+// Security posture flag for the admin UI banner: warns loudly when the seeded
+// admin still uses the default password. Never returns the password itself.
+router.get('/security-status', requireAuth, async (req, res) => {
+  try {
+    const users = db.collection('users');
+    const admin = users.find(u => u.id === '1');
+    let defaultPassword = false;
+    if (admin && admin.password && admin.password.startsWith('$2')) {
+      defaultPassword = await bcrypt.compare('1234', admin.password);
+    } else if (admin && admin.password === '1234') {
+      defaultPassword = true;
+    }
+    res.json({ ok: true, defaultAdminPassword: defaultPassword });
+  } catch (e) {
+    logger.error('auth.security-status.error', e.message);
+    res.status(500).json({ ok: false, error: 'Internal server error' });
+  }
 });
 
 module.exports = router;

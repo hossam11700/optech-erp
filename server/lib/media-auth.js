@@ -6,6 +6,13 @@ const logger = require('./logger');
 
 function noop() {}
 
+// URL path prefixes protected by HMAC signatures.
+const SIGNED_PREFIXES = ['/media/wa/', '/api/images/file/'];
+
+function isSignedPath(urlPath) {
+  return SIGNED_PREFIXES.some(p => urlPath.startsWith(p));
+}
+
 function ensureKey() {
   if (config.MEDIA_SIGN_KEY) return config.MEDIA_SIGN_KEY;
   const keyFile = config.MEDIA_KEY_FILE;
@@ -35,7 +42,7 @@ function stripSig(url) {
 function signMediaUrl(url) {
   if (!url) return url;
   const s = String(url);
-  if (!/^\/media\/wa\//.test(s)) return s;
+  if (!isSignedPath(s)) return s;
   const base = stripSig(s);
   const key = ensureKey();
   const ts = Date.now();
@@ -59,7 +66,7 @@ function verifyMediaRequest(req, opts) {
   const url = req.originalUrl || req.url || '';
   const qIdx = url.indexOf('?');
   const base = qIdx === -1 ? url : url.slice(0, qIdx);
-  if (!/^\/media\/wa\//.test(base)) return false;
+  if (!isSignedPath(base)) return false;
   const params = new URLSearchParams(qIdx === -1 ? '' : url.slice(qIdx + 1));
   const sig = params.get('sig');
   if (!sig) return false;
@@ -83,4 +90,4 @@ function createMediaGuard({ ttlMs } = {}) {
   };
 }
 
-module.exports = { signMediaUrl, verifyMediaRequest, createMediaGuard, ensureKey, stripSig };
+module.exports = { signMediaUrl, verifyMediaRequest, createMediaGuard, ensureKey, stripSig, SIGNED_PREFIXES, isSignedPath };

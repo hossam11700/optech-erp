@@ -46,7 +46,12 @@ function printModal(cardId){ document.getElementById('modal-print-area').innerHT
 // DARK MODE
 // ═══════════════════════════════════════════
 function toggleDarkMode(){ const d=document.body.classList.toggle('dark-mode'); _lss('optech_dark',d?'1':'0'); }
-function applyDarkMode(){ if(_ls('optech_dark')==='1') document.body.classList.add('dark-mode'); }
+function applyDarkMode(){
+  const mq=window.matchMedia('(prefers-color-scheme: dark)');
+  function sync(dark){ if(dark) document.body.classList.add('dark-mode'); else document.body.classList.remove('dark-mode'); }
+  sync(mq.matches);
+  mq.addEventListener('change', e => sync(e.matches));
+}
 
 // ═══════════════════════════════════════════
 // SVG ICONS (shared)
@@ -246,7 +251,7 @@ function openInvoiceModal(existing){
         <button onclick="invRemoveRow()" style="${B('#f44336')}">${__('− Remove')}</button>
         <button onclick="invSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button>
         <button onclick="invSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button>
-        <button onclick="showAIAssistant('invoice')" style="${B('#9c27b0')}">${icon('a')} ${__('AI')}</button>
+        <button onclick="showAIAssistant('invoice')" style="${B('#9c27b0')}">${icon('ai')} ${__('AI')}</button>
       </div>
       <div id="invoice-modal-card" style="background:#fff;border:1px solid #ccc;box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:#333;overflow:hidden;">
         <div style="height:8px;background:linear-gradient(to right,#0b2414,#4CAF50);"></div>
@@ -319,150 +324,6 @@ function printInvoiceDirect(invoiceId) {
 
 function duplicateInvoice(id){const orig=db.invoices.find(x=>x.id===id);if(!orig)return;invNum++;_lss('lastInvoiceNum',invNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openInvoiceModal(copy);}
 
-function printInvoiceInline(invoiceId) {
-    console.log('printInvoiceInline called with ID:', invoiceId);
-    const invoice = db.invoices.find(inv => inv.id === invoiceId);
-    console.log('Found invoice:', invoice);
-    if (!invoice) {
-        alert(__('Invoice not found!'));
-        return;
-    }
-    
-    // Generate invoice HTML directly
-    const itemsHTML = invoice._items.map(item => `
-        <tr>
-            <td><input type="text" value="${item.desc || ''}" readonly style="width:100%;border:none;background:transparent;padding:5px;font-size:13px;"></td>
-            <td><input type="number" value="${item.qty || 1}" readonly style="width:100%;border:none;background:transparent;padding:5px;font-size:13px;text-align:center;"></td>
-            <td><input type="number" value="${item.price || 0}" readonly style="width:100%;border:none;background:transparent;padding:5px;font-size:13px;text-align:center;"></td>
-            <td style="padding:5px;text-align:center;font-weight:700;">${((item.qty || 1) * (item.price || 0)).toFixed(2)}</td>
-        </tr>
-    `).join('');
-    
-    const invoiceHTML = `
-        <!DOCTYPE html>
-        <html lang="ar" dir="rtl">
-        <head>
-            <meta charset="UTF-8">
-            <title>${invoice.client}_Invoice_${invoice.id}_${invoice.date}</title>
-            <style>
-                body { font-family: 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 20px; background: #e0e0e0; }
-                .invoice-card { 
-                    background: #fff; 
-                    width: 850px; 
-                    margin: 0 auto; 
-                    border: 1px solid #ccc;
-                    box-shadow: 0 0 15px rgba(0,0,0,0.1);
-                    padding: 20px;
-                }
-                .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
-                .company-info h2 { color: #1A4325; margin: 0; }
-                .invoice-title { text-align: center; font-size: 24px; font-weight: bold; color: #1A4325; }
-                .invoice-details { display: flex; justify-content: space-between; margin-bottom: 20px; }
-                .bill-to h3 { color: #1A4325; margin-bottom: 10px; }
-                .meta-data { text-align: right; }
-                .meta-row { margin-bottom: 10px; }
-                .meta-row input { border: none; background: transparent; font-size: 14px; font-weight: bold; }
-                .items-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-                .items-table th { background: #1A4325; color: white; padding: 10px; text-align: center; border: 1px solid #ccc; }
-                .items-table td { padding: 10px; border: 1px solid #ccc; }
-                .totals { text-align: right; margin-top: 20px; }
-                .total-row { display: flex; justify-content: space-between; margin-bottom: 5px; }
-                .grand-total { font-weight: bold; font-size: 18px; color: #1A4325; }
-                @media print {
-                    body { margin: 0; padding: 0; background: #fff; }
-                    .invoice-card { box-shadow: none; border: none; }
-                }
-            </style>
-        </head>
-        <body>
-            <div class="invoice-card">
-                <div class="header">
-                    <div class="company-info">
-                        <h2>${__('Optech IT Solutions')}</h2>
-                        <p>${__('21/2 Oriana Mall, El Mokattam<br>Mokattam • 11693 • Cairo<br>+20 1121450646 • info@optech-eg.com')}</p>
-                    </div>
-                    <div class="invoice-title">${__('INVOICE')}</div>
-                </div>
-                
-                <div class="invoice-details">
-                    <div class="bill-to">
-                        <h3>${__('Bill To')}</h3>
-                        <div>${invoice.client}</div>
-                        <div>${invoice.phone || ''}</div>
-                    </div>
-                    <div class="meta-data">
-                        <div class="meta-row">
-                            <input type="text" value="${invoice.id}" readonly>
-                            <label>${__('Invoice No')}</label>
-                        </div>
-                        <div class="meta-row">
-                            <input type="text" value="${invoice.date}" readonly>
-                            <label>${__('Invoice Date')}</label>
-                        </div>
-                        <div class="meta-row">
-                            <input type="text" value="${invoice.due || ''}" readonly>
-                            <label>${__('Due Date')}</label>
-                        </div>
-                    </div>
-                </div>
-                
-                <table class="items-table">
-                    <thead>
-                        <tr>
-                            <th>${__('Description')}</th>
-                            <th>${__('Qty')}</th>
-                            <th>${__('Unit Price')}</th>
-                            <th>${__('Amount')}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${itemsHTML}
-                    </tbody>
-                </table>
-                
-                <div class="totals">
-                    <div class="total-row">
-                        <span>${__('Subtotal')}</span>
-                        <span>${invoice.total ? invoice.total.toLocaleString() : '0.00'}</span>
-                    </div>
-                    <div class="total-row grand-total">
-                        <span>${__('TOTAL')}</span>
-                        <span>EGP ${invoice.total ? invoice.total.toLocaleString() : '0.00'}</span>
-                    </div>
-                </div>
-            </div>
-        </body>
-        </html>
-    `;
-    
-    // Create print modal
-    const modalContent = `
-        <div id="invoice-print-modal" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);z-index:9999;display:flex;align-items:center;justify-content:center;">
-            <div style="background:white;width:95%;max-width:1000px;height:95%;overflow:auto;border-radius:8px;box-shadow:0 0 20px rgba(0,0,0,0.3);position:relative;">
-                <div style="position:absolute;top:10px;right:10px;z-index:10000;">
-                    <button onclick="document.getElementById('invoice-print-modal').remove()" style="background:#c62828;color:white;border:none;padding:10px 20px;border-radius:7px;cursor:pointer;font-size:14px;">${icon('x')} ${__('Close')}</button>
-                    <button onclick="printInvoiceContent()" style="background:#1A4325;color:white;border:none;padding:10px 20px;border-radius:7px;cursor:pointer;font-size:14px;margin-left:10px;">${icon('b')} ${__('Print')}</button>
-                </div>
-                <div id="invoice-content" style="padding:20px;">
-                    ${invoiceHTML}
-                </div>
-            </div>
-        </div>
-    `;
-    
-    // Add print function
-    window.printInvoiceContent = function() {
-        const content = document.getElementById('invoice-content').innerHTML;
-        const printWindow = window.open('', '_blank');
-        printWindow.document.write(content);
-        printWindow.document.close();
-        printWindow.print();
-    };
-    
-    // Add to page
-    document.body.insertAdjacentHTML('beforeend', modalContent);
-}
-
 // ═══════════════════════════════════════════
 // ██  RECEIPT MODAL
 // ═══════════════════════════════════════════
@@ -523,7 +384,7 @@ function openQuotationModal(existing){
     const items=rec._items||[{desc:'',spec:'',imgBase64:'',qty:1,price:0}];
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:white;border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
-      <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;"><button onclick="openInventoryPicker('quotation')" style="${B('#6a1b9a')}">${icon('p')} ${__('From Inventory')}</button><button onclick="qAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button><button onclick="qRemoveRow()" style="${B('#f44336')}">${__('− Remove Item')}</button><button onclick="qSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button><button onclick="qSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button><button onclick="showAIAssistant('quotation')" style="${B('#9c27b0')}">${icon('a')} ${__('AI')}</button></div>
+      <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;"><button onclick="openInventoryPicker('quotation')" style="${B('#6a1b9a')}">${icon('p')} ${__('From Inventory')}</button><button onclick="qAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button><button onclick="qRemoveRow()" style="${B('#f44336')}">${__('− Remove Item')}</button><button onclick="qSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button><button onclick="qSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button><button onclick="showAIAssistant('quotation')" style="${B('#9c27b0')}">${icon('ai')} ${__('AI')}</button></div>
       <div id="quotation-modal-card" style="background:#fff;border:1px solid #ccc;box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:#333;overflow:hidden;">
         <div style="height:8px;background:linear-gradient(to right,#0b2414,#4CAF50);"></div>
         <div style="padding:14px 36px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:1px solid #eee;"><div><div style="color:#1A4325;font-size:20px;font-weight:700;margin-bottom:4px;">${__('Optech IT Solutions')}</div><div style="font-size:12px;color:#666;line-height:1.6;">${__('21/2 Oriana Mall, El Mokattam<br>Mokattam • 11693 • Cairo<br>+20 1121450646 • info@optech-eg.com')}</div></div><div style="text-align:center;"><div style="color:#1A4325;letter-spacing:3px;font-size:30px;font-weight:700;">${__('QUOTATION')}</div><div style="color:#888;font-size:11px;letter-spacing:1px;margin-top:3px;">${__('PRICE OFFER')}</div></div><div style="text-align:right;"><img src="optech-green-dot copy 2.png" alt="" style="width:80px;height:auto;" onerror="this.style.display='none'"></div></div>
@@ -554,7 +415,7 @@ function qSaveAndPrint(){
     _lss('printQuotationData', JSON.stringify(rec));
     const iframe = document.createElement('iframe');
     iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
-    iframe.src = 'print/QUOTATION.html?id=' + rec.id + '&print=true';
+    iframe.src = 'print/Quotation.html?id=' + rec.id + '&print=true';
     document.body.appendChild(iframe);
     iframe.onload = function() {
         setTimeout(() => {
@@ -595,17 +456,17 @@ function renderDashboard(container){
     container.innerHTML=`
         <div style="margin-bottom:24px;display:flex;justify-content:space-between;align-items:center;">
             <div><h1 style="color:var(--primary-green);font-size:26px;">${__('Dashboard')}</h1><p style="color:var(--text-muted,#888);font-size:14px;">${__('OPTECH IT Solutions — Activity Summary')}</p></div>
-            <div style="font-size:12px;color:#888;background:var(--card-bg,white);padding:6px 12px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.06);">${DbClient.IS_SERVER?__('🟢 Server Mode'):__('🟡 Local Mode')}</div>
+            <div style="font-size:12px;color:#888;background:var(--card-bg,white);padding:6px 12px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.06);">${DbClient.IS_SERVER?icon('circle')+__(' Server Mode'):icon('circle')+__(' Local Mode')}</div>
         </div>
         <div class="stats-grid">
-            <div class="stat-card"><h3>${__('Total Sales')}</h3><p>EGP ${ts.toLocaleString()}</p></div>
-            <div class="stat-card"><h3>${__('Cash Collected')}</h3><p>EGP ${tr.toLocaleString()}</p></div>
-            <div class="stat-card"><h3>${__('Invoices')}</h3><p>${db.invoices.length}</p></div>
-            <div class="stat-card"><h3>${__('Quotations')}</h3><p>${db.quotations.length}</p></div>
-            <div class="stat-card" style="border-right-color:#ffa000;"><h3>${__('Customers')}</h3><p>${db.customers.length}</p></div>
-            <div class="stat-card" style="border-right-color:#1565C0;"><h3>${__('CRM Leads')}</h3><p>${(db.leads||[]).length}</p></div>
-            <div class="stat-card" style="border-right-color:#6a1b9a;"><h3>${__('Inventory Items')}</h3><p>${(db.inventory||[]).length}</p></div>
-            ${lowStock>0?`<div class="stat-card" style="border-right-color:#c62828;"><h3>${icon('w')} ${__('Low Stock')}</h3><p style="color:#c62828;">${lowStock}</p></div>`:''}
+            <div class="stat-card"><h3>${icon('dollar')} ${__('Total Sales')}</h3><p>EGP ${ts.toLocaleString()}</p></div>
+            <div class="stat-card"><h3>${icon('credit-card')} ${__('Cash Collected')}</h3><p>EGP ${tr.toLocaleString()}</p></div>
+            <div class="stat-card"><h3>${icon('document')} ${__('Invoices')}</h3><p>${db.invoices.length}</p></div>
+            <div class="stat-card"><h3>${icon('memo')} ${__('Quotations')}</h3><p>${db.quotations.length}</p></div>
+            <div class="stat-card" style="border-right-color:#ffa000;"><h3>${icon('users')} ${__('Customers')}</h3><p>${db.customers.length}</p></div>
+            <div class="stat-card" style="border-right-color:#1565C0;"><h3>${icon('target')} ${__('CRM Leads')}</h3><p>${(db.leads||[]).length}</p></div>
+            <div class="stat-card" style="border-right-color:#6a1b9a;"><h3>${icon('package')} ${__('Inventory Items')}</h3><p>${(db.inventory||[]).length}</p></div>
+            ${lowStock>0?`<div class="stat-card" style="border-right-color:#c62828;"><h3>${icon('warning')} ${__('Low Stock')}</h3><p style="color:#c62828;">${lowStock}</p></div>`:''}
         </div>
         <div style="display:grid;grid-template-columns:2fr 1fr;gap:20px;">
             <div style="background:var(--card-bg,white);padding:20px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.05);">
@@ -646,7 +507,7 @@ async function sendWhatsApp(phone,type,id){let num=(phone||'').replace(/[^0-9]/g
 function renderReceipts(container){container.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;"><h1>${__('Cash Receipts')}</h1><button class="btn-primary" onclick="openReceiptModal()">${__('+ New Receipt')}</button></div><table class="data-table"><thead><tr><th>${__('Ref No.')}</th><th>${__('Received From')}</th><th>${__('Amount')}</th><th>${__('Date')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.receipts.map(rec=>`<tr><td>${rec.id}</td><td>${rec.from}</td><td>${rec.amount}</td><td>${rec.date}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openReceiptModal(db.receipts.find(x=>x.id==='${rec.id}'))">${__('View / Edit')}</button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('receipts','${rec.id}')">${__('Delete')}</button></td></tr>`).join('')||`<tr><td colspan="5" style="text-align:center;padding:30px;color:#aaa;">${__('No receipts yet')}</td></tr>`}</tbody></table>`;}
 
 // ... (rest of the code remains the same)
-function renderCustomers(container){container.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;"><h1>${__('Customer Database')}</h1><div style="display:flex;gap:8px;"><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:10px 16px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;" onclick="exportCustomersCSV()">${__('⬇ Export CSV')}</button><button class="btn-primary" onclick="showAddCustomerForm()">${__('+ Add Customer')}</button></div></div><div id="customer-form-area"></div><table class="data-table" id="customers-table"><thead><tr><th>${__('#')}</th><th>${__('Name')}</th><th>${__('Phone')}</th><th>${__('Email')}</th><th>${__('Company')}</th><th>${__('City')}</th><th>${__('Actions')}</th></tr></thead><tbody>${renderCustomerRows()}</tbody></table>`;}
+function renderCustomers(container){container.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;"><h1>${__('Customer Database')}</h1><div style="display:flex;gap:8px;"><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:10px 16px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;" onclick="exportCustomersCSV()">${icon('download')} ${__('Export CSV')}</button><button class="btn-primary" onclick="showAddCustomerForm()">${__('+ Add Customer')}</button></div></div><div id="customer-form-area"></div><table class="data-table" id="customers-table"><thead><tr><th>${__('#')}</th><th>${__('Name')}</th><th>${__('Phone')}</th><th>${__('Email')}</th><th>${__('Company')}</th><th>${__('City')}</th><th>${__('Actions')}</th></tr></thead><tbody>${renderCustomerRows()}</tbody></table>`;}
 function renderCustomerRows(){if(!db.customers.length)return`<tr><td colspan="7" style="text-align:center;padding:30px;color:#aaa;">${__('No customers yet')}</td></tr>`;return db.customers.map((c,i)=>`<tr><td>${i+1}</td><td>${c.name}</td><td>${c.phone||'—'}</td><td>${c.email||'—'}</td><td>${c.company||'—'}</td><td>${c.city||'—'}</td><td><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;margin-right:4px;" onclick="openCustomerModal(${i})">${__('Edit')}</button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteCustomer(${i})">${__('Delete')}</button></td></tr>`).join('');}
 function showAddCustomerForm(){document.getElementById('customer-form-area').innerHTML=`<div style="background:var(--card-bg,white);padding:22px;border-radius:8px;margin-bottom:18px;box-shadow:0 2px 10px rgba(0,0,0,.07);"><h3 style="margin-bottom:14px;color:var(--primary-green);">${__('New Customer')}</h3><div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;">${[['c-name',__('Full Name *')],['c-phone',__('Phone')],['c-email',__('Email')],['c-company',__('Company')],['c-city',__('City')],['c-notes',__('Notes')]].map(([id,lbl])=>`<div><label style="font-size:12px;color:#666;">${lbl}</label><input id="${id}" type="text" style="width:100%;border:1px solid #ddd;padding:8px;border-radius:4px;margin-top:3px;"></div>`).join('')}</div><div style="margin-top:14px;display:flex;gap:10px;"><button class="btn-primary" onclick="saveCustomer()">${__('Save Customer')}</button><button style="background:white;border:1px solid #ccc;padding:10px 18px;border-radius:7px;cursor:pointer;" onclick="document.getElementById('customer-form-area').innerHTML=''">${__('Cancel')}</button></div></div>`;}
 function saveCustomer(){const name=document.getElementById('c-name').value.trim();if(!name){alert(__('Name is required'));return;}db.customers.push({name,phone:document.getElementById('c-phone').value,email:document.getElementById('c-email').value,company:document.getElementById('c-company').value,city:document.getElementById('c-city').value,notes:document.getElementById('c-notes').value,created:_isoToday()});saveDB('customers');document.querySelector('#customers-table tbody').innerHTML=renderCustomerRows();document.getElementById('customer-form-area').innerHTML='';}
@@ -663,7 +524,7 @@ function renderSuppliers(container){
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
         <h1>${icon('z')} ${__('Suppliers')}</h1>
         <div style="display:flex;gap:8px;">
-            <button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:10px 16px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;" onclick="exportSuppliersCSV()">${__('⬇ Export CSV')}</button>
+            <button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:10px 16px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;" onclick="exportSuppliersCSV()">${icon('download')} ${__('Export CSV')}</button>
             <button class="btn-primary" onclick="openSupplierModal()">${__('+ Add Supplier')}</button>
         </div>
     </div>
@@ -686,11 +547,11 @@ function renderSupplierCards(){
                 </div>
             </div>
             ${s.contactPerson?`<div style="font-size:13px;margin-bottom:4px;">${icon('u')} ${s.contactPerson}</div>`:''}
-            ${s.phone?`<div style="font-size:13px;margin-bottom:4px;">📞 ${s.phone}</div>`:''}
-            ${s.email?`<div style="font-size:13px;margin-bottom:4px;">📧 ${s.email}</div>`:''}
-            ${s.paymentTerms?`<div style="font-size:12px;color:#888;margin-top:6px;background:#f5f5f5;padding:4px 8px;border-radius:4px;">💳 ${s.paymentTerms}</div>`:''}
+            ${s.phone?`<div style="font-size:13px;margin-bottom:4px;">${icon('phone')} ${s.phone}</div>`:''}
+            ${s.email?`<div style="font-size:13px;margin-bottom:4px;">${icon('mail')} ${s.email}</div>`:''}
+            ${s.paymentTerms?`<div style="font-size:12px;color:#888;margin-top:6px;background:#f5f5f5;padding:4px 8px;border-radius:4px;">${icon('credit-card')} ${s.paymentTerms}</div>`:''}
             ${s.products?`<div style="font-size:11px;color:#666;margin-top:6px;">${__('Products:')} ${s.products}</div>`:''}
-            ${s.rating?`<div style="margin-top:8px;font-size:13px;">${'★'.repeat(s.rating)+'☆'.repeat(5-s.rating)}</div>`:''}
+            ${s.rating?`<div style="margin-top:8px;font-size:13px;">${icon('star').repeat(s.rating)+icon('star-outline').repeat(5-s.rating)}</div>`:''}
         </div>`).join('');
 }
 function openSupplierModal(id){
@@ -699,7 +560,7 @@ function openSupplierModal(id){
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;"><h3 style="font-size:17px;color:#1A4325;">${id?__('Edit Supplier'):__('New Supplier')}</h3><button onclick="closeModalShell()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#aaa;">×</button></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
             ${[['s-name',__('Supplier Name *'),'text',s.name||''],['s-category',__('Category'),'text',s.category||''],['s-contact',__('Contact Person'),'text',s.contactPerson||''],['s-phone',__('Phone'),'text',s.phone||''],['s-email',__('Email'),'email',s.email||''],['s-address',__('Address'),'text',s.address||''],['s-terms',__('Payment Terms'),'text',s.paymentTerms||''],['s-products',__('Products Supplied'),'text',s.products||'']].map(([fid,lbl,type,val])=>`<div style="${fid==='s-products'||fid==='s-address'?'grid-column:1/-1':''}"><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${lbl}</label><input id="${fid}" type="${type}" value="${(val||'').replace(/"/g,'&quot;')}" style="width:100%;border:1.5px solid #ddd;padding:8px 10px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;"></div>`).join('')}
-            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('Rating')}</label><select id="s-rating" style="width:100%;border:1.5px solid #ddd;padding:8px 10px;border-radius:7px;font-size:14px;outline:none;"><option value="">—</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${s.rating==n?'selected':''}>${'★'.repeat(n)}</option>`).join('')}</select></div>
+            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('Rating')}</label><select id="s-rating" style="width:100%;border:1.5px solid #ddd;padding:8px 10px;border-radius:7px;font-size:14px;outline:none;"><option value="">—</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${s.rating==n?'selected':''}>${icon('star').repeat(n)}</option>`).join('')}</select></div>
             <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('Notes')}</label><input id="s-notes" type="text" value="${(s.notes||'').replace(/"/g,'&quot;')}" style="width:100%;border:1.5px solid #ddd;padding:8px 10px;border-radius:7px;font-size:14px;outline:none;"></div>
         </div>
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:20px;">
@@ -734,10 +595,10 @@ function renderInventory(container){
         <div style="display:flex;gap:8px;" id="inv-top-actions"></div>
     </div>
     <div class="stats-grid" style="margin-bottom:20px;">
-        <div class="stat-card"><h3>${__('Total Items')}</h3><p>${db.inventory.length}</p></div>
-        <div class="stat-card" style="border-right-color:#1565C0;"><h3>${__('Stock Value')}</h3><p>EGP ${Math.round(totalValue).toLocaleString()}</p></div>
-        <div class="stat-card" style="border-right-color:#c62828;"><h3>${__('Low Stock')}</h3><p style="color:${lowStockItems.length?'#c62828':'inherit'}">${lowStockItems.length}</p></div>
-        <div class="stat-card" style="border-right-color:#ffa000;"><h3>${__('Movements')}</h3><p>${db.inventory_movements.length}</p></div>
+        <div class="stat-card"><h3>${icon('package')} ${__('Total Items')}</h3><p>${db.inventory.length}</p></div>
+        <div class="stat-card" style="border-right-color:#1565C0;"><h3>${icon('dollar')} ${__('Stock Value')}</h3><p>EGP ${Math.round(totalValue).toLocaleString()}</p></div>
+        <div class="stat-card" style="border-right-color:#c62828;"><h3>${icon('warning')} ${__('Low Stock')}</h3><p style="color:${lowStockItems.length?'#c62828':'inherit'}">${lowStockItems.length}</p></div>
+        <div class="stat-card" style="border-right-color:#ffa000;"><h3>${icon('refresh')} ${__('Movements')}</h3><p>${db.inventory_movements.length}</p></div>
     </div>
     <!-- Tabs -->
     <div style="display:flex;gap:4px;background:var(--card-bg,white);border-radius:8px;padding:5px;width:fit-content;margin-bottom:18px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
@@ -751,7 +612,7 @@ function renderInventory(container){
 }
 function invTabStyle(t){return invTab===t?`background:#1A4325;color:white;border:none;padding:9px 20px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:600;`:`background:transparent;border:none;padding:9px 20px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:500;color:#6b8073;`;}
 function switchInvTab(t){invTab=t;document.querySelectorAll('[id^=itab-]').forEach(b=>{const isActive=b.id==='itab-'+t;b.style.background=isActive?'#1A4325':'transparent';b.style.color=isActive?'white':'#6b8073';b.style.fontWeight=isActive?'600':'500';});renderInvTab();updateInvTopActions();}
-function updateInvTopActions(){const el=document.getElementById('inv-top-actions');if(!el)return;if(invTab==='items'){el.innerHTML=`<button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:10px 16px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;" onclick="exportInvCSV()">${__('⬇ Export CSV')}</button><button class="btn-primary" onclick="openItemModal()">${__('+ Add Item')}</button>`;}else if(invTab==='movements'){el.innerHTML=`<button class="btn-primary" onclick="openMovementModal()">${__('+ Record Movement')}</button>`;}else{el.innerHTML='';}}
+function updateInvTopActions(){const el=document.getElementById('inv-top-actions');if(!el)return;if(invTab==='items'){el.innerHTML=`<button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:10px 16px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;" onclick="exportInvCSV()">${icon('download')} ${__('Export CSV')}</button><button class="btn-primary" onclick="openItemModal()">${__('+ Add Item')}</button>`;}else if(invTab==='movements'){el.innerHTML=`<button class="btn-primary" onclick="openMovementModal()">${__('+ Record Movement')}</button>`;}else{el.innerHTML='';}}
 function renderInvTab(){
     const el=document.getElementById('inv-content'); if(!el)return;
     if(invTab==='items')     el.innerHTML=renderItemsTable();
@@ -812,7 +673,7 @@ function openItemModal(id, prefill){
                     <div id="it-img-preview">${imgPreview}</div>
                     <div>
                         <label style="cursor:pointer;background:#D6F0E0;border:1px solid #2E7D32;color:#1A4325;padding:8px 14px;border-radius:7px;font-size:13px;font-weight:700;display:inline-block;">
-                            ${icon('n')} Upload Image
+                            ${icon('upload')} Upload Image
                             <input type="file" accept="image/*" onchange="handleItemImage(this)" style="display:none;">
                         </label>
                         <input type="hidden" id="it-img" value="${it.imgBase64||''}">
@@ -824,7 +685,7 @@ function openItemModal(id, prefill){
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:20px;">
             <button onclick="closeModalShell()" style="background:white;border:1.5px solid #ddd;padding:10px 20px;border-radius:7px;cursor:pointer;font-size:13px;">Cancel</button>
             <button onclick="saveItem('${id||''}')" style="background:#1A4325;color:white;border:none;padding:10px 24px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;">Save Item</button>
-            <button onclick="showAIAssistant('inventory')" style="background:#9c27b0;color:white;border:none;padding:10px 20px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;">${icon('a')} AI</button>
+            <button onclick="showAIAssistant('inventory')" style="background:#9c27b0;color:white;border:none;padding:10px 20px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;">${icon('ai')} AI</button>
         </div>
     </div>`);
 }
@@ -983,10 +844,10 @@ function renderReports(container){
     const ts=db.invoices.reduce((s,i)=>s+(parseFloat(i.total)||0),0),tr=db.receipts.reduce((s,r)=>s+(parseFloat(r.amount)||0),0)+db.invoices.reduce((s,i)=>s+(parseFloat(i._paid)||0),0);
     container.innerHTML=`<h1 style="margin-bottom:20px;">Reports & Analytics</h1>
         <div class="stats-grid" style="margin-bottom:22px;">
-            <div class="stat-card"><h3>Total Revenue</h3><p>EGP ${ts.toLocaleString()}</p></div>
-            <div class="stat-card" style="border-right-color:#1565C0;"><h3>Collected</h3><p>EGP ${tr.toLocaleString()}</p></div>
-            <div class="stat-card" style="border-right-color:#c62828;"><h3>Outstanding</h3><p>EGP ${(ts-tr).toLocaleString()}</p></div>
-            <div class="stat-card" style="border-right-color:#ffa000;"><h3>Avg Invoice</h3><p>EGP ${db.invoices.length?Math.round(ts/db.invoices.length).toLocaleString():0}</p></div>
+            <div class="stat-card"><h3>${icon('dollar')} Total Revenue</h3><p>EGP ${ts.toLocaleString()}</p></div>
+            <div class="stat-card" style="border-right-color:#1565C0;"><h3>${icon('credit-card')} Collected</h3><p>EGP ${tr.toLocaleString()}</p></div>
+            <div class="stat-card" style="border-right-color:#c62828;"><h3>${icon('clock')} Outstanding</h3><p>EGP ${(ts-tr).toLocaleString()}</p></div>
+            <div class="stat-card" style="border-right-color:#ffa000;"><h3>${icon('calculator')} Avg Invoice</h3><p>EGP ${db.invoices.length?Math.round(ts/db.invoices.length).toLocaleString():0}</p></div>
         </div>
         <div style="display:grid;grid-template-columns:2fr 1fr;gap:20px;">
             <div style="background:var(--card-bg,white);padding:22px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.05);"><h3 style="margin-bottom:14px;">Monthly Sales (EGP)</h3><canvas id="salesChart" height="100"></canvas></div>
@@ -1008,6 +869,7 @@ function getTopCustomers(){const m={};db.invoices.forEach(inv=>{if(!inv.client)r
 let pinBuffer='';
 async function renderAuth(container){
     container.innerHTML=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:22px;"><h1>${icon('l')} Admin Panel</h1><div id="auth-server-badge"></div></div>
+    <div id="security-banner-area" style="margin-bottom:16px;"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
       <!-- PIN Panel -->
       <div style="background:var(--card-bg,white);border-radius:10px;padding:28px;box-shadow:0 2px 12px rgba(0,0,0,.07);">
@@ -1066,14 +928,35 @@ async function renderAuth(container){
       </div>
     </div>`;
 
+    loadSecurityStatus();
+
     // Show server badge
     const badge = document.getElementById('auth-server-badge');
-    if(badge) badge.innerHTML = DbClient.IS_SERVER ? '<span style="background:#e8f5e9;color:#2E7D32;padding:4px 12px;border-radius:12px;font-size:12px;font-weight:600;">🟢 Server Connected</span>' : '<span style="background:#fff8e1;color:#e65100;padding:4px 12px;border-radius:12px;font-size:12px;font-weight:600;">🟡 Local Mode</span>';
+    if(badge) badge.innerHTML = DbClient.IS_SERVER ? '<span style="background:#e8f5e9;color:#2E7D32;padding:4px 12px;border-radius:12px;font-size:12px;font-weight:600;">'+icon('circle')+' Server Connected</span>' : '<span style="background:#fff8e1;color:#e65100;padding:4px 12px;border-radius:12px;font-size:12px;font-weight:600;">'+icon('circle')+' Local Mode</span>';
 
     // Load users
     loadUsersTable();
     // Load today's activities
     loadTodayActivities();
+}
+
+// Security posture banner (Admin Panel): warns loudly when the default admin
+// password is still in use. Never displays the password itself.
+async function loadSecurityStatus(){
+    const area = document.getElementById('security-banner-area');
+    if(!area || !DbClient.IS_SERVER || !DbClient.getToken()) return;
+    try {
+        const d = await DbClient.fetch('/api/auth/security-status');
+        if(!d || !d.ok || !d.defaultAdminPassword) return;
+        area.innerHTML = `<div role="alert" style="display:flex;align-items:center;gap:12px;background:#fff3e0;border:1.5px solid #ff9800;border-left:5px solid #e65100;border-radius:10px;padding:14px 18px;">
+            <span style="font-size:20px;">⚠️</span>
+            <div style="flex:1;">
+                <div style="font-weight:700;color:#e65100;font-size:14px;">${__('Security warning: default admin password in use')}</div>
+                <div style="font-size:12px;color:#8d5b00;margin-top:2px;">${__('The seeded admin account still uses the default password. Change it immediately in User Management before going public.')}</div>
+            </div>
+            <button onclick="showSection('auth')" style="background:#e65100;color:white;border:none;padding:8px 16px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;white-space:nowrap;">${__('Change now')}</button>
+        </div>`;
+    } catch { /* non-fatal: banner is advisory only */ }
 }
 
 function loadTodayActivities(){
@@ -1091,7 +974,7 @@ function loadTodayActivities(){
     const activityIcons = {
         invoice: `${icon('f')}`,
         receipt: `${icon('d')}`, 
-        quotation: '📜',
+        quotation: icon('document'),
         customer: `${icon('v')}`,
         supplier: `${icon('z')}`,
         inventory: `${icon('p')}`,
@@ -1140,7 +1023,7 @@ function openUserModal(id,username,name,role,active){
         <div style="display:flex;flex-direction:column;gap:14px;">
             <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Full Name</label><input id="u-name" type="text" value="${name||''}" style="width:100%;border:1.5px solid #ddd;padding:9px 10px;border-radius:7px;font-size:14px;outline:none;"></div>
             <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Username *</label><input id="u-username" type="text" value="${username||''}" ${id==='1'?'readonly style="background:#f5f5f5;"':''} style="width:100%;border:1.5px solid #ddd;padding:9px 10px;border-radius:7px;font-size:14px;outline:none;"></div>
-            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${id?'New Password (leave blank to keep)':'Password *'}</label><div style="position:relative;"><input id="u-password" type="password" placeholder="${id?'••••••• (unchanged)':'Enter password'}" style="width:100%;border:1.5px solid #ddd;padding:9px 38px 9px 10px;border-radius:7px;font-size:14px;outline:none;"><button type="button" onclick="const el=document.getElementById('u-password');el.type=el.type==='password'?'text':'password'" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#aaa;font-size:15px;">👁</button></div></div>
+            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${id?'New Password (leave blank to keep)':'Password *'}</label><div style="position:relative;"><input id="u-password" type="password" placeholder="${id?'••••••• (unchanged)':'Enter password'}" style="width:100%;border:1.5px solid #ddd;padding:9px 38px 9px 10px;border-radius:7px;font-size:14px;outline:none;"><button type="button" onclick="const el=document.getElementById('u-password');el.type=el.type==='password'?'text':'password'" style="position:absolute;right:10px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#aaa;font-size:15px;">${icon('eye')}</button></div></div>
             <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Role</label><select id="u-role" style="width:100%;border:1.5px solid #ddd;padding:9px 10px;border-radius:7px;font-size:14px;outline:none;"><option value="admin" ${role==='admin'?'selected':''}>Admin (full access)</option><option value="manager" ${role==='manager'?'selected':''}>Manager</option><option value="user" ${(!role||role==='user')?'selected':''}>User (read/create)</option></select></div>
             ${id?`<div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Status</label><select id="u-active" style="width:100%;border:1.5px solid #ddd;padding:9px 10px;border-radius:7px;font-size:14px;outline:none;"><option value="true" ${active!=='false'?'selected':''}>Active</option><option value="false" ${active==='false'?'selected':''}>Disabled</option></select></div>`:''}
         </div>
@@ -1172,7 +1055,7 @@ async function doDeleteUser(id){
     }else alert(__('Error: ')+(r.error||__('Unknown')));
 }
 
-function pinField(id,lbl){return `<div style="margin-bottom:10px;"><label style="font-size:12px;color:#888;display:block;margin-bottom:4px;">${lbl}</label><div style="position:relative;"><input id="${id}" type="password" maxlength="4" inputmode="numeric" style="width:100%;border:1.5px solid #ddd;border-radius:6px;padding:9px 38px 9px 12px;font-size:18px;letter-spacing:8px;outline:none;font-family:inherit;"><button type="button" onmousedown="togglePinVis('${id}')" onmouseup="togglePinVis('${id}')" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:16px;color:#aaa;">👁</button></div></div>`;}
+function pinField(id,lbl){return `<div style="margin-bottom:10px;"><label style="font-size:12px;color:#888;display:block;margin-bottom:4px;">${lbl}</label><div style="position:relative;"><input id="${id}" type="password" maxlength="4" inputmode="numeric" style="width:100%;border:1.5px solid #ddd;border-radius:6px;padding:9px 38px 9px 12px;font-size:18px;letter-spacing:8px;outline:none;font-family:inherit;"><button type="button" onmousedown="togglePinVis('${id}')" onmouseup="togglePinVis('${id}')" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:16px;color:#aaa;">${icon('eye')}</button></div></div>`;}
 function togglePinVis(id){const el=document.getElementById(id);if(el)el.type=el.type==='password'?'text':'password';}
 function pinPress(d){if(d==='⌫')pinBuffer=pinBuffer.slice(0,-1);else if(d!==''&&pinBuffer.length<4)pinBuffer+=String(d);updatePinDots();}
 function updatePinDots(){for(let i=0;i<4;i++){const dot=document.getElementById('pin-dot-'+i);if(dot){dot.style.background=i<pinBuffer.length?'#1A4325':'white';dot.style.borderColor=i<pinBuffer.length?'#1A4325':'#ccc';}}if(pinBuffer.length===4)setTimeout(pinSubmit,120);}
@@ -1290,7 +1173,7 @@ function showAIAssistant(mode) {
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10003;display:flex;align-items:center;justify-content:center;padding:20px;';
     overlay.innerHTML = `<div style="background:white;border-radius:14px;padding:24px;max-width:540px;width:100%;box-shadow:0 24px 64px rgba(0,0,0,.3);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-            <h3 style="color:#1A4325;font-size:16px;display:flex;align-items:center;gap:8px;">${icon('a')} AI Assistant — ${labels[mode]||'Form'}</h3>
+            <h3 style="color:#1A4325;font-size:16px;display:flex;align-items:center;gap:8px;">${icon('ai')} AI Assistant — ${labels[mode]||'Form'}</h3>
             <button onclick="closeAIAssistant()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#aaa;line-height:1;">×</button>
         </div>
         <p style="font-size:12px;color:#888;margin-bottom:10px;">Describe the data you want to enter in natural language. The AI will fill in the form.</p>
@@ -1299,7 +1182,7 @@ function showAIAssistant(mode) {
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
             <button onclick="closeAIAssistant()" style="background:white;border:1.5px solid #ddd;padding:9px 18px;border-radius:7px;cursor:pointer;font-size:13px;">Cancel</button>
             <button id="ai-apply-btn" onclick="applyAIResult('${mode}')" style="background:#2E7D32;color:white;border:none;padding:9px 18px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;display:none;">Apply to Form</button>
-            <button onclick="runAIAssistant('${mode}')" style="background:#9c27b0;color:white;border:none;padding:9px 22px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;">✨ Generate</button>
+            <button onclick="runAIAssistant('${mode}')" style="background:#9c27b0;color:white;border:none;padding:9px 22px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;">${icon('sparkles')} Generate</button>
         </div>
     </div>`;
     overlay.addEventListener('mousedown', e => { if (e.target === overlay) closeAIAssistant(); });
@@ -1334,7 +1217,7 @@ async function runAIAssistant(mode) {
             body: JSON.stringify({ prompt, systemMessage: systemPrompts[mode] || '' })
         });
         const data = await resp.json();
-        if (data.error) { toast(__('AI Error: ') + data.error, 'error'); if (genBtn) { genBtn.textContent = __('✨ Generate'); genBtn.disabled = false; } return; }
+        if (data.error) { toast(__('AI Error: ') + data.error, 'error'); if (genBtn) { genBtn.innerHTML = icon('sparkles') + ' ' + __('Generate'); genBtn.disabled = false; } return; }
 
         window._aiResult = { mode, data: parseAIJSON(data.content) };
         const resultArea = document.getElementById('ai-result-area');
@@ -1348,7 +1231,7 @@ async function runAIAssistant(mode) {
     } catch (e) {
         toast(__('AI request failed: ') + e.message, 'error');
     }
-    if (genBtn) { genBtn.textContent = __('✨ Generate'); genBtn.disabled = false; }
+    if (genBtn) { genBtn.innerHTML = icon('sparkles') + ' ' + __('Generate'); genBtn.disabled = false; }
 }
 
 function parseAIJSON(text) {

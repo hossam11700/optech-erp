@@ -4,8 +4,9 @@ const rateLimit = require('express-rate-limit');
 const config = require('../config');
 const logger = require('../lib/logger');
 const db = require('../lib/db');
-const { csvCell } = require('../lib/csv');
+const { moduleFor, canWriteCollection } = require('../lib/collection-perms');
 const { requireAuth, requireAdmin } = require('../middleware/requireAuth');
+const { csvCell } = require('../lib/csv');
 
 const router = Router();
 const pendingDeletions = new Map();
@@ -285,6 +286,9 @@ Respond ONLY with a JSON object in this exact format (no markdown). REMEMBER: su
 function executeTool(tool, params, user) {
   switch (tool) {
     case 'add_invoice': {
+      if (!canWriteCollection(user, 'invoices')) {
+        return Promise.resolve({ ok: false, summary: 'Access denied: missing invoices permission.' });
+      }
       const items = (params.items || []).map(it => ({ desc: it.desc || '', qty: Number(it.qty) || 1, price: Number(it.price) || 0 }));
       const total = items.reduce((s, it) => s + it.qty * it.price, 0);
       const record = {
@@ -331,6 +335,9 @@ function executeTool(tool, params, user) {
     }
 
     case 'add_quotation': {
+      if (!canWriteCollection(user, 'quotations')) {
+        return Promise.resolve({ ok: false, summary: 'Access denied: missing quotations permission.' });
+      }
       const items = (params.items || []).map(it => ({ desc: it.desc || '', spec: it.spec || '', imgBase64: '', qty: Number(it.qty) || 1, price: Number(it.price) || 0 }));
       const total = items.reduce((s, it) => s + it.qty * it.price, 0);
       const record = {
@@ -381,6 +388,9 @@ function executeTool(tool, params, user) {
     }
 
     case 'add_inventory_item': {
+      if (!canWriteCollection(user, 'inventory')) {
+        return Promise.resolve({ ok: false, summary: 'Access denied: missing inventory permission.' });
+      }
       const record = {
         id: Date.now().toString(),
         name: params.name || 'New Item',
@@ -402,6 +412,9 @@ function executeTool(tool, params, user) {
     }
 
     case 'add_receipt': {
+      if (!canWriteCollection(user, 'receipts')) {
+        return Promise.resolve({ ok: false, summary: 'Access denied: missing receipts permission.' });
+      }
       const record = {
         id: Date.now().toString(),
         from: params.from || 'Unknown',
@@ -417,6 +430,9 @@ function executeTool(tool, params, user) {
     }
 
     case 'add_activity': {
+      if (!canWriteCollection(user, 'activities')) {
+        return Promise.resolve({ ok: false, summary: 'Access denied: missing CRM permission.' });
+      }
       const activities = db.collection('activities');
       const activity = {
         id: Date.now().toString(),
@@ -437,6 +453,9 @@ function executeTool(tool, params, user) {
     }
 
     case 'add_customer': {
+      if (!canWriteCollection(user, 'customers')) {
+        return Promise.resolve({ ok: false, summary: 'Access denied: missing customers permission.' });
+      }
       if (Array.isArray(params.name)) {
         const names = params.name;
         if (!names.length) return Promise.resolve({ ok: false, summary: 'No customers provided' });
@@ -466,6 +485,9 @@ function executeTool(tool, params, user) {
     }
 
     case 'add_lead': {
+      if (!canWriteCollection(user, 'leads')) {
+        return Promise.resolve({ ok: false, summary: 'Access denied: missing CRM permission.' });
+      }
       if (Array.isArray(params.name)) {
         const names = params.name;
         if (!names.length) return Promise.resolve({ ok: false, summary: 'No leads provided' });
@@ -532,6 +554,9 @@ function executeTool(tool, params, user) {
 
     case 'export_data': {
       const col = params.collection;
+      if (user && user.role !== 'admin' && !(user.permissions || {})[moduleFor(col)]) {
+        return Promise.resolve({ ok: false, summary: `Access denied: you do not have ${moduleFor(col)} permission.` });
+      }
       const fmt = (params.format || 'csv').toLowerCase();
       const valid = ['invoices', 'receipts', 'customers', 'quotations', 'leads', 'inventory', 'suppliers', 'activities'];
       if (!valid.includes(col)) {
@@ -573,14 +598,15 @@ function executeTool(tool, params, user) {
     }
 
     case 'delete_record': {
-      const role = user && user.role;
-      if (role !== 'admin') {
-        return Promise.resolve({ ok: false, summary: 'حذف السجلات يتطلب صلاحيات مدير النظام (Admin).' });
-      }
       const col = params.collection;
       const valid = ['invoices', 'receipts', 'customers', 'quotations', 'leads', 'inventory', 'suppliers', 'activities'];
       if (!valid.includes(col)) {
         return Promise.resolve({ ok: false, summary: `Unknown collection "${col}". Valid: ${valid.join(', ')}` });
+      }
+      // Server-side RBAC parity with the generic data API: managers may delete
+      // (write-any role); users need the collection's module permission.
+      if (!canWriteCollection(user, col)) {
+        return Promise.resolve({ ok: false, summary: `حذف سجلات ${col} يتطلب صلاحية ${moduleFor(col)}. تواصل مع مدير النظام.` });
       }
       const records = db.collection(col);
       let matches;
@@ -908,6 +934,12 @@ router.post('/confirm', aiLimiter, requireAdmin, async (req, res) => {
     const pending = pendingDeletions.get(confirmToken);
     if (!pending) {
       return res.status(404).json({ ok: false, error: 'Confirmation token not found or expired. Please try the delete command again.' });
+    }
+    // Re-check permissions at confirm time (defense in depth — tokens are
+    // scoped to the requester's session, but the guard is cheap).
+    if (!canWriteCollection(req.user, pending.collection)) {
+      pendingDeletions.delete(confirmToken);
+      return res.status(403).json({ ok: false, error: 'Access denied: missing ' + moduleFor(pending.collection) + ' permission' });
     }
     pendingDeletions.delete(confirmToken);
     const { collection, ids } = pending;

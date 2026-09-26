@@ -7,6 +7,21 @@ const audit = require('../lib/audit');
 
 const router = Router();
 
+// Guards against locking everyone out: an admin cannot demote themselves,
+// disable themselves, or remove permissions/role from the last active admin.
+function isLastActiveAdmin(users, id) {
+  const target = users.find(u => String(u.id) === String(id));
+  if (!target || target.role !== 'admin' || target.active === false) return false;
+  return !users.some(u => u.id !== target.id && u.role === 'admin' && u.active !== false);
+}
+
+function lastAdminViolation(users, id, body) {
+  if (!isLastActiveAdmin(users, id)) return null;
+  const demotes = body.role !== undefined && body.role !== 'admin';
+  const disables = body.active === false || body.active === 'false';
+  return demotes || disables ? 'Cannot demote or disable the last active admin account' : null;
+}
+
 router.get('/', requireAdmin, (req, res) => {
   const users = db.collection('users');
   res.json(users.map(u => ({ ...u, password: undefined })));
@@ -44,6 +59,10 @@ router.put('/:id', requireAdmin, async (req, res) => {
     const idx = users.findIndex(u => u.id === req.params.id);
     if (idx < 0) return res.status(404).json({ ok: false, error: 'User not found' });
     const { username, name, password, role, active, permissions } = req.body;
+    const violation = lastAdminViolation(users, req.params.id, { role, active });
+    if (violation) {
+      return res.status(400).json({ ok: false, error: violation });
+    }
     const securityChanged = username || password || role || active !== undefined || permissions !== undefined;
     if (username) users[idx].username = username;
     if (name) users[idx].name = name;
@@ -70,6 +89,9 @@ router.delete('/:id', requireAdmin, (req, res) => {
   const users = db.collection('users');
   const idx = users.findIndex(u => u.id === req.params.id);
   if (idx < 0) return res.status(404).json({ ok: false, error: 'User not found' });
+  if (isLastActiveAdmin(users, req.params.id)) {
+    return res.status(400).json({ ok: false, error: 'Cannot delete the last active admin account' });
+  }
   const victimUsername = users[idx].username;
   users.splice(idx, 1);
   db.write();

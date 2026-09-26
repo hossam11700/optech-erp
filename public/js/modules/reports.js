@@ -11,10 +11,10 @@ function renderReports(container){
     incomeByMonth.forEach((_,i)=>incomeByMonth[i]=byMonth[i]);
     container.innerHTML=`<h1 style="margin-bottom:20px;">${__('Reports & Analytics')}</h1>
         <div class="stats-grid" style="margin-bottom:22px;">
-            <div class="stat-card"><h3>${__('Total Revenue')}</h3><p>EGP ${ts.toLocaleString()}</p></div>
-            <div class="stat-card" style="border-right-color:#1565C0;"><h3>${__('Collected')}</h3><p>EGP ${tr.toLocaleString()}</p></div>
-            <div class="stat-card" style="border-right-color:#c62828;"><h3>${__('Outstanding')}</h3><p>EGP ${(ts-tr).toLocaleString()}</p></div>
-            <div class="stat-card" style="border-right-color:#ffa000;"><h3>${__('Avg Invoice')}</h3><p>EGP ${db.invoices.length?Math.round(ts/db.invoices.length).toLocaleString():0}</p></div>
+            <div class="stat-card"><h3>${icon('dollar')} ${__('Total Revenue')}</h3><p>EGP ${ts.toLocaleString()}</p></div>
+            <div class="stat-card" style="border-right-color:#1565C0;"><h3>${icon('credit-card')} ${__('Collected')}</h3><p>EGP ${tr.toLocaleString()}</p></div>
+            <div class="stat-card" style="border-right-color:#c62828;"><h3>${icon('clock')} ${__('Outstanding')}</h3><p>EGP ${(ts-tr).toLocaleString()}</p></div>
+            <div class="stat-card" style="border-right-color:#ffa000;"><h3>${icon('calculator')} ${__('Avg Invoice')}</h3><p>EGP ${db.invoices.length?Math.round(ts/db.invoices.length).toLocaleString():0}</p></div>
         </div>
         <div style="display:grid;grid-template-columns:2fr 1fr;gap:20px;">
             <div style="background:var(--card-bg,white);padding:22px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.05);"><h3 style="margin-bottom:14px;">${__('Monthly Sales (EGP)')}</h3><canvas id="salesChart" height="100"></canvas></div>
@@ -57,6 +57,7 @@ function getTopCustomers(){const m={};db.invoices.forEach(inv=>{if(!inv.client)r
 let pinBuffer='';
 async function renderAuth(container){
     container.innerHTML=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:22px;"><h1 style="display:flex;align-items:center;gap:8px;"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> ${__('Admin Panel')}</h1><div id="auth-server-badge"></div></div>
+    <div id="security-banner-area" style="margin-bottom:16px;"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
       <!-- PIN Panel -->
       <div style="background:var(--card-bg,white);border-radius:10px;padding:28px;box-shadow:0 2px 12px rgba(0,0,0,.07);">
@@ -103,7 +104,7 @@ async function renderAuth(container){
         <p style="font-size:12px;color:#888;margin-bottom:14px;">${__('Configure AI Assistant and AI Agent to use OpenRouter or any OpenAI-compatible API.')}</p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
             <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('API Endpoint')}</label><input id="ai-endpoint" type="text" placeholder="https://openrouter.ai/api/v1" style="width:100%;border:1.5px solid #ddd;padding:9px 10px;border-radius:7px;font-size:13px;outline:none;box-sizing:border-box;"></div>
-            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('API Key')}</label><div style="position:relative;"><input id="ai-apikey" type="password" placeholder="sk-..." style="width:100%;border:1.5px solid #ddd;padding:9px 38px 9px 10px;border-radius:7px;font-size:13px;outline:none;box-sizing:border-box;"><button type="button" onclick="const el=document.getElementById('ai-apikey');el.type=el.type==='password'?'text':'password'" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#aaa;font-size:15px;">👁</button></div></div>
+            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('API Key')}</label><div style="position:relative;"><input id="ai-apikey" type="password" placeholder="sk-..." style="width:100%;border:1.5px solid #ddd;padding:9px 38px 9px 10px;border-radius:7px;font-size:13px;outline:none;box-sizing:border-box;"><button type="button" onclick="const el=document.getElementById('ai-apikey');el.type=el.type==='password'?'text':'password'" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#aaa;font-size:15px;">${icon('eye')}</button></div></div>
             <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('Model')}</label><input id="ai-model" type="text" placeholder="openai/gpt-4o-mini" style="width:100%;border:1.5px solid #ddd;padding:9px 10px;border-radius:7px;font-size:13px;outline:none;box-sizing:border-box;"></div>
             <div style="display:flex;align-items:flex-end;gap:8px;">
                 <button onclick="saveAiConfig()" style="background:#1A4325;color:white;border:none;padding:10px 24px;border-radius:7px;cursor:pointer;font-weight:700;font-size:13px;">${__('Save')}</button>
@@ -151,6 +152,7 @@ async function renderAuth(container){
     loadUsersTable();
     // Load today's activities
     loadTodayActivities();
+    if (typeof loadSecurityStatus === 'function') loadSecurityStatus();
     // Load system logs
     loadSystemLogs();
     // Load AI config

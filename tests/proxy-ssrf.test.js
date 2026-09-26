@@ -1,12 +1,22 @@
 'use strict';
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { startServer, api } = require('./helpers/server');
+const { startServer, api, login } = require('./helpers/server');
 
 let srv;
+let token;
 
-before(async () => { srv = await startServer(); });
+before(async () => {
+  srv = await startServer();
+  const l = await login(srv, 'admin', '1234');
+  token = l.data.token;
+});
 after(async () => { if (srv) await srv.stop(); });
+
+test('proxy-image requires authentication', async () => {
+  const r = await api(srv.baseUrl, 'GET', '/api/proxy-image?url=https://example.com/x.png');
+  assert.equal(r.status, 401);
+});
 
 test('proxy-image blocks SSRF destinations', async () => {
   const blocked = [
@@ -20,12 +30,12 @@ test('proxy-image blocks SSRF destinations', async () => {
     'javascript:alert(1)'                  // non-http protocol
   ];
   for (const url of blocked) {
-    const r = await api(srv.baseUrl, 'GET', '/api/proxy-image?url=' + encodeURIComponent(url));
+    const r = await api(srv.baseUrl, 'GET', '/api/proxy-image?url=' + encodeURIComponent(url), { token });
     assert.equal(r.status, 400, url + ' must be rejected');
   }
 });
 
 test('proxy-image with no url returns 400', async () => {
-  const r = await api(srv.baseUrl, 'GET', '/api/proxy-image');
+  const r = await api(srv.baseUrl, 'GET', '/api/proxy-image', { token });
   assert.equal(r.status, 400);
 });

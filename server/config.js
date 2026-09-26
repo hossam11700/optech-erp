@@ -10,6 +10,7 @@ module.exports = {
   DATA_LIMIT: process.env.DATA_LIMIT || '50mb',
   TRUST_PROXY: process.env.TRUST_PROXY || 'loopback',
   ALLOWED_HOSTS: process.env.ALLOWED_HOSTS || '',
+  CORS_ORIGINS: process.env.CORS_ORIGINS || '',
   MEDIA_SIGN_KEY: process.env.MEDIA_SIGN_KEY || '',
   MEDIA_SIGN_TTL_MS: parseInt(process.env.MEDIA_SIGN_TTL_HOURS || '24') * 60 * 60 * 1000,
   MEDIA_KEY_FILE: process.env.MEDIA_KEY_FILE || path.join(__dirname, '..', 'data', '.media-key'),

@@ -65,11 +65,11 @@ app.use(helmet({
     directives: {
       "script-src-attr": ["'unsafe-inline'"],
       defaultSrc:["'self'"],
-      scriptSrc:["'self'","'unsafe-inline'","'unsafe-eval'","https://cdn.jsdelivr.net","https://cdnjs.cloudflare.com"],
+      scriptSrc:["'self'","'unsafe-inline'","https://cdn.jsdelivr.net","https://cdnjs.cloudflare.com"],
       styleSrc:["'self'","'unsafe-inline'","https://fonts.googleapis.com"],
       fontSrc:["'self'","https://fonts.gstatic.com","data:"],
       imgSrc:["'self'","data:","blob:","*"],
-      connectSrc:["'self'","*"],
+      connectSrc:["'self'", ...(config.ai.endpoint ? [new URL(config.ai.endpoint).origin] : [])],
       objectSrc:["'none'"],
       baseUri:["'self'"],
       frameAncestors:["'none'"]
@@ -87,15 +87,32 @@ const loginLimiter = rateLimit({
 // Rate-limit login BEFORE body parsing so unauthenticated requests can't burn CPU on 50MB bodies.
 app.use('/api/auth/login', loginLimiter);
 
+// Stricter limiter for the server-side image proxy (authenticated but abusable).
+const proxyLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'Too many proxy requests. Try again in 60 seconds.' }
+});
+
 app.use(express.json({ limit: config.DATA_LIMIT }));
 app.use('/api/images', express.json({ limit: '50mb' }));
 app.use(guardBody);
 
+// ── CORS: same-origin app + allowlisted extra origins ──
+// The SPA is served by this same server, so browsers never need cross-origin
+// grants for normal use. Anything beyond the allowlist gets no ACAO header.
+const corsAllowlist = netSecurity.normalizeCorsOrigins(config.CORS_ORIGINS);
 app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, x-auth-token');
-  if (req.method === 'OPTIONS') return res.sendStatus(200);
+  const origin = req.headers.origin;
+  if (origin && corsAllowlist.includes(origin)) {
+    res.header('Access-Control-Allow-Origin', origin);
+    res.header('Vary', 'Origin');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, x-auth-token');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(corsAllowlist.includes(origin) ? 200 : 403);
   next();
 });
 
@@ -412,7 +429,7 @@ app.post('/api/woocommerce/media/:id/replace', requireAuth, async (req, res) => 
 
 app.use('/api/woocommerce', require('./routes/woocommerce'));
 
-app.get('/api/proxy-image', async (req, res) => {
+app.get('/api/proxy-image', requireAuth, proxyLimiter, async (req, res) => {
     const raw = req.query.url;
     if (!raw || typeof raw !== 'string') return res.status(400).end();
     try {

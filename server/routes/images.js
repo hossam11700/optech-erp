@@ -2,6 +2,9 @@ const { Router } = require('express');
 const fs = require('fs');
 const path = require('path');
 const { requireAuth } = require('../middleware/requireAuth');
+const mediaAuth = require('../lib/media-auth');
+const logger = require('../lib/logger');
+const config = require('../config');
 
 const IMAGES_DIR = path.resolve(__dirname, '..', '..', 'data', 'images');
 if (!fs.existsSync(IMAGES_DIR)) {
@@ -36,7 +39,7 @@ router.post('/upload', requireAuth, (req, res) => {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     const filename = id + '.' + ext;
     fs.writeFileSync(filePathInImagesDir(filename), buf);
-    const url = '/api/images/file/' + filename;
+    const url = mediaAuth.signMediaUrl('/api/images/file/' + filename) || ('/api/images/file/' + filename);
     res.json({ ok: true, url, filename, id });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
@@ -58,7 +61,7 @@ router.post('/migrate', requireAuth, (req, res) => {
         const buf = Buffer.from(matches[2], 'base64');
         const filename = safeFilenamePart(img.id) + '.' + ext;
         fs.writeFileSync(filePathInImagesDir(filename), buf);
-        img.data = '/api/images/file/' + filename;
+        img.data = mediaAuth.signMediaUrl('/api/images/file/' + filename) || img.data;
         migrated++;
       }
     }
@@ -74,7 +77,7 @@ router.post('/migrate', requireAuth, (req, res) => {
         if (!fs.existsSync(filePathInImagesDir(filename))) {
           fs.writeFileSync(filePathInImagesDir(filename), buf);
         }
-        it.imgBase64 = '/api/images/file/' + filename;
+        it.imgBase64 = mediaAuth.signMediaUrl('/api/images/file/' + filename) || it.imgBase64;
         migrated++;
       }
     }
@@ -86,6 +89,13 @@ router.post('/migrate', requireAuth, (req, res) => {
 });
 
 router.get('/file/:filename', (req, res) => {
+  // Production: require a valid time-limited HMAC signature (same scheme as
+  // /media/wa). Development/test: open access for backward compatibility with
+  // existing stored URLs and print templates.
+  if (process.env.NODE_ENV === 'production' && !mediaAuth.verifyMediaRequest(req, { ttlMs: config.MEDIA_SIGN_TTL_MS })) {
+    logger.warn('images.file.unsigned-rejected', { url: req.originalUrl });
+    return res.status(403).end();
+  }
   const filename = path.basename(req.params.filename);
   const filepath = path.join(IMAGES_DIR, filename);
   if (!fs.existsSync(filepath)) return res.status(404).end();

@@ -73,4 +73,11 @@ function createHostGuard({ allowed, isProduction, logger, tag }) {
   };
 }
 
-module.exports = { parseTrustProxy, normalizeAllowedHosts, isHostAllowed, createHostGuard };
+function normalizeCorsOrigins(value) {
+  if (!value) return [];
+  return String(value).split(/[\s,]+/).map(s => s.trim().replace(/\/+$/, '').toLowerCase()).filter(Boolean)
+    .filter(o => o === '*' || /^https?:\/\/[a-z0-9.-]+(:\d+)?$/.test(o))
+    .reduce((seen, o) => (seen.includes(o) ? seen : [...seen, o]), []);
+}
+
+module.exports = { parseTrustProxy, normalizeAllowedHosts, isHostAllowed, createHostGuard, normalizeCorsOrigins };
