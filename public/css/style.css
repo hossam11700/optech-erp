@@ -744,7 +744,7 @@ body.dark-mode #ai-float-icon::after {
 @media (max-width: 480px) {
     /* Clear the fixed sidebar-toggle that overlays the page title on phones */
     #ai-float-window { width: calc(100vw - 32px); right: 16px; bottom: 84px; max-height: 60vh; min-height: 0; }
-    #ai-float-icon { bottom: 16px; right: 16px; width: 48px; height: 48px; font-size: 24px; }
+    #ai-float-icon { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); right: 16px; width: 48px; height: 48px; font-size: 24px; }
     .main-content { padding: 64px 12px 12px !important; }
     h1 { font-size: 20px !important; }
     h2 { font-size: 17px !important; }
@@ -1256,3 +1256,49 @@ button:disabled {
     cursor: not-allowed;
     opacity: .6;
 }
+
+/* ─── MOBILE BOTTOM NAVIGATION (one-thumb primary nav) ─── */
+#bottom-nav { display: none; }
+@media (max-width: 768px) {
+    #bottom-nav {
+        display: flex;
+        position: fixed;
+        left: 0; right: 0; bottom: 0;
+        z-index: 10000; /* below sidebar drawer (10001) + its toggle (10002) */
+        background: var(--primary-green, #0f2d1d);
+        border-top: 1px solid rgba(255,255,255,.08);
+        padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
+        justify-content: space-around;
+        align-items: stretch;
+        box-shadow: 0 -4px 16px rgba(0,0,0,.25);
+    }
+    #bottom-nav a {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        padding: 8px 4px;
+        min-height: 52px;           /* touch floor */
+        min-width: 56px;
+        color: rgba(255,255,255,.65);
+        text-decoration: none;
+        font-size: 11px;
+        font-weight: 600;
+        border-radius: 10px;
+        transition: color .15s ease, background .15s ease;
+        cursor: pointer;
+    }
+    #bottom-nav a span { pointer-events: none; }
+    #bottom-nav a.active {
+        color: #6fcf8a;
+        background: rgba(111,207,138,.12);
+    }
+    #bottom-nav a:active { background: rgba(255,255,255,.08); }
+    /* Content clears the bar + iOS home indicator */
+    .main-content { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)) !important; }
+    /* Keep the AI Agent launcher above the bar, not overlapping it */
+    #ai-float-icon { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
+    body.dark-mode #bottom-nav { background: #0a0f0c; }
+}
+@media print { #bottom-nav { display: none !important; } }

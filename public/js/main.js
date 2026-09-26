@@ -177,6 +177,31 @@ function _renderSkeleton(container, section) {
 }
 
 function toggleMobileNav(){ document.querySelector('.sidebar').classList.toggle('nav-open'); }
+
+// ── Mobile bottom navigation ──
+// Keep the bar's active state in sync with showSection() and hide entries
+// the signed-in user has no permission for (same model as the sidebar).
+function _setBottomNavActive(section){
+    const bar = document.getElementById('bottom-nav');
+    if (!bar) return;
+    const map = { 'crm':'dashboard', 'crm-leads':'dashboard', 'crm-activities':'dashboard', 'crm-analytics':'dashboard',
+                  'purchase-orders':null, 'dispatch-notes':null, 'purchases':null, 'suppliers':null,
+                  'customers':null, 'images':null, 'woocommerce':null, 'odoo':null, 'whatsapp':null,
+                  'reports':null, 'auth':null };
+    const activeKey = section === 'dashboard' ? 'dashboard' : (section in map ? (map[section] || '') : section);
+    bar.querySelectorAll('a[data-bn]').forEach(a => {
+        a.classList.toggle('active', a.dataset.bn === activeKey);
+    });
+}
+function _filterBottomNav(){
+    const bar = document.getElementById('bottom-nav');
+    if (!bar) return;
+    bar.querySelectorAll('a[data-bn]').forEach(a => {
+        const key = a.dataset.bn;
+        if (key === 'more') { a.style.display = ''; return; }
+        a.style.display = _hasModuleAccess(key) ? '' : 'none';
+    });
+}
 function toggleCRMDropdown() {
     const dd = document.getElementById('crm-dropdown');
     if (dd) dd.classList.toggle('open');
@@ -240,6 +265,7 @@ function showSection(section){
     const dd = document.getElementById('crm-dropdown');
     if (dd) dd.classList.remove('open');
     _currentSection = section;
+    _setBottomNavActive(section);
     _renderSkeleton(c, section);
     _loadingTimer = setTimeout(() => {
         _loadingTimer = null;
@@ -1285,6 +1311,7 @@ let _notifCheckInterval = null;
         syncImageLibrary();
         _setUserBadge();
         _filterNavByPermissions();
+        _filterBottomNav();
     } catch (e) { console.error('[Boot]', e); }
     try { showSection('dashboard'); } catch (e) { console.error('[Boot] showSection', e); }
     setTimeout(() => {
