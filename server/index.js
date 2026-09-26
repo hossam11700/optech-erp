@@ -72,7 +72,13 @@ app.use(helmet({
       connectSrc:["'self'", ...(config.ai.endpoint ? [new URL(config.ai.endpoint).origin] : [])],
       objectSrc:["'none'"],
       baseUri:["'self'"],
-      frameAncestors:["'none'"]
+      frameAncestors:["'none'"],
+      // helmet's default includes upgrade-insecure-requests, which silently
+      // rewrites every http:// subresource to https:// — fatal on plain-HTTP
+      // LAN deployments (phone requests http://mac:3000/css/x.css → browser
+      // tries https:// → connection fails → unstyled, scriptless page).
+      // Re-enable ONLY when TLS actually terminates in front of the app.
+      upgradeInsecureRequests: null
     }
   }
 }));
