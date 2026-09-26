@@ -16,14 +16,21 @@ async function initDB() {
 }
 async function saveDB(k){
     db[k]=db[k]||[];
-    const res = await DbClient.saveCollection(k, db[k]);
-    if (res && res.conflict) {
-        // Another user saved this collection first — reload server state so
-        // local edits aren't silently clobbered; surface it loudly.
-        toast(__('Save conflict: ') + k + __(' was just modified by someone else. Reloading latest data…'), 'warn');
-        const fresh = await DbClient.loadAll();
-        if (fresh) { db = { ...db, ...fresh }; }
-        if (typeof _refreshView === 'function') _refreshView();
+    // Disable the triggering button during the async save (loading-buttons UX).
+    const btn = (typeof event !== 'undefined' && event && event.currentTarget instanceof HTMLButtonElement) ? event.currentTarget : null;
+    if (btn) { btn.disabled = true; if (!btn.dataset.label) btn.dataset.label = btn.innerHTML; btn.innerHTML = '<span class="spinner"></span> ' + __('Saving…'); }
+    try {
+        const res = await DbClient.saveCollection(k, db[k]);
+        if (res && res.conflict) {
+            // Another user saved this collection first — reload server state so
+            // local edits aren't silently clobbered; surface it loudly.
+            toast(__('Save conflict: ') + k + __(' was just modified by someone else. Reloading latest data…'), 'warn');
+            const fresh = await DbClient.loadAll();
+            if (fresh) { db = { ...db, ...fresh }; }
+            if (typeof _refreshView === 'function') _refreshView();
+        }
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.label; }
     }
 }
 
