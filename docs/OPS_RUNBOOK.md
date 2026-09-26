@@ -30,6 +30,7 @@ Environment variables (see `server/config.js` and `.env.example`):
 | `DATA_LIMIT` | `50mb` | JSON body size cap |
 | `TRUST_PROXY` | `loopback` | Express trust-proxy value (see Production section) |
 | `ALLOWED_HOSTS` | *(empty)* | Required in production; Host-header allowlist |
+| `CORS_ORIGINS` | *(empty)* | Extra browser origins allowed to call the API (same-origin SPA needs none) |
 | `MEDIA_SIGN_KEY` | *(empty)* | HMAC key for `/media/wa` signed URLs |
 | `MEDIA_SIGN_TTL_HOURS` | `24` | Signed-media URL validity window |
 | `MEDIA_KEY_FILE` | `data/.media-key` | Auto-generated key file (0600) when `MEDIA_SIGN_KEY` empty |
@@ -56,14 +57,35 @@ LOG_LEVEL=info
   `ALLOWED_HOSTS` set, any request whose `Host` header is not in the list gets
   `403`. In development the guard is off. Settings are validated at boot;
   invalid `TRUST_PROXY` values warn and fall back to `false`.
-- **WhatsApp media (`/media/wa`):** in production every media URL returned by
-  the API carries a time-limited HMAC `?sig=` (SHA-256 of path + timestamp).
-  Direct unsigned requests get `403`; signatures rotate (default 24h). Keep
-  `MEDIA_SIGN_KEY` stable so signatures survive restarts — otherwise set a
-  `MEDIA_KEY_FILE` and let the server persist an auto-generated key (0600) at
-  first boot.
+- **WhatsApp media (`/media/wa`) + ERP images (`/api/images/file`):** in
+  production every media URL returned by the API carries a time-limited HMAC
+  `?sig=` (SHA-256 of path + timestamp). Direct unsigned requests get `403`;
+  signatures rotate (default 24h). Keep `MEDIA_SIGN_KEY` stable so signatures
+  survive restarts — otherwise set a `MEDIA_KEY_FILE` and let the server
+  persist an auto-generated key (0600) at first boot.
+- **RBAC (server-side):** writes and deletes through `POST/DELETE
+  /api/db/:col` require the collection's module permission (shared map in
+  `server/lib/collection-perms.js`); admins bypass, managers are write-any,
+  plain `user` roles are limited to their granted modules regardless of what
+  the UI shows. The AI agent tools (`add_*`, `delete_record`, `export_data`,
+  `/api/ai/agent/confirm`) enforce the same permissions.
+- **CORS:** no wildcard. Cross-origin browser access requires the origin to be
+  listed in `CORS_ORIGINS`; unknown-origin preflights get `403`. The bundled
+  SPA needs nothing (same-origin).
+- **CSP:** `unsafe-eval` removed; `connect-src` limited to `'self'` + the
+  configured AI endpoint origin. `script-src-attr 'unsafe-inline'` remains
+  until the inline-handler migration completes (documented follow-up).
+- **Last-admin guard:** the last active admin account cannot be demoted,
+  disabled, or deleted via the API (400).
+- **Default-password banner:** `GET /api/auth/security-status` reports
+  `defaultAdminPassword: true` while the seeded `admin`/`1234` credentials are
+  unchanged; the Admin Panel shows a red banner until rotated.
+- **Image proxy:** `/api/proxy-image` requires authentication and is rate-
+  limited to 30/min (SSRF guard still applies).
 - **Data file masks:** `data/` is created `0700`, `data/optech.json` and
-  `data/.media-key` are written `0600`. `data/wa_media` is `0700`.
+  `data/.media-key` are written `0600`. `data/wa_media` is `0700`. Backups
+  (`optech.backup-*`, `optech.pre-restore-*`) are written `0600`; a boot
+  sweep tightens any legacy world-readable backup files.
 - **Default admin:** on first boot, if no admin exists, `admin`/`1234` is
   seeded and a warning is logged — rotate the password immediately.
 - Bind to `127.0.0.1` when a local reverse proxy terminates TLS; point it at
@@ -144,7 +166,7 @@ CR/LF by prefixing `'`, and quote-escape embedded `"`.
 
 ## Testing
 
-`npm test` runs 79 tests: auth + login rate limit, admin-gating + session
+`npm test` runs 101 tests: auth + login rate limit, admin-gating + session
 revocation + session-per-user/global caps, secret-collection blocking,
 collection write/read/delete + type validation, backup/restore validation +
 pre-restore snapshots, corrupt-DB preservation, health endpoint, SSRF guard,

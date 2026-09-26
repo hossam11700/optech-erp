@@ -1,162 +1,74 @@
 # OPTECH ERP - Deployment Guide
 
-## Step 1: GitHub Setup
+> **Read this together with [`docs/OPS_RUNBOOK.md`](docs/OPS_RUNBOOK.md)** — it is the
+> authoritative operations reference (environment variables, security posture, backups,
+> first-run checklist). This guide covers only the hosting mechanics.
 
-1. **Create GitHub Repository**
-   - Go to https://github.com/new
-   - Repository name: `optech-erp`
-   - Description: `OPTECH ERP System - Complete Business Management`
-   - Make it **Public** (required for free hosting)
-   - Click "Create repository"
+## Before you deploy: security checklist
 
-2. **Push Your Code**
-   ```bash
-   # Replace YOUR_USERNAME with your actual GitHub username
-   git remote add origin https://github.com/YOUR_USERNAME/optech-erp.git
-   git branch -M main
-   git push -u origin main
-   ```
+1. **Keep this repository private.** The ERP contains business logic and its git
+   history must never be public. If you use GitHub/GitLab, use a private repo.
+2. **No credentials in the repo, ever.** `data/optech.json`, `logs/`, and
+   `.env` are gitignored. Never commit API keys, passwords, or the database.
+3. **Change the default admin password immediately.** The server seeds
+   `admin` / `1234` on first boot only to guarantee access. The Admin Panel
+   shows a red banner until this password is rotated.
+4. **Set the production environment variables** (see table below). In
+   `NODE_ENV=production` the server refuses to start serving until
+   `ALLOWED_HOSTS` is configured (fail-closed Host-header guard).
 
-## Step 2: Render.com Deployment
+## Environment variables
 
-1. **Sign Up for Render**
-   - Go to https://render.com
-   - Click "Sign Up" and use your GitHub account
-   - Verify your email
+| Variable | Required in production | Purpose |
+|---|---|---|
+| `NODE_ENV` | yes | Set to `production` — enables fail-closed host guard, signed media URLs |
+| `ALLOWED_HOSTS` | **yes** | Comma list of hostnames the app answers as (e.g. `erp.example.com`) |
+| `TRUST_PROXY` | yes | `loopback` when behind nginx/caddy on the same host |
+| `HOST` | recommended | `127.0.0.1` behind a reverse proxy, `0.0.0.0` for direct LAN exposure |
+| `MEDIA_SIGN_KEY` | recommended | Stable HMAC key for `/media/wa` + `/api/images/file` signed URLs |
+| `CORS_ORIGINS` | optional | Extra browser origins allowed to call the API (same-origin app needs none) |
+| `AI_API_KEY` / `AI_ENDPOINT` / `AI_MODEL` | if AI used | LLM configuration (also settable in Admin → AI) |
+| `DB_FILE` / `PORT` / `LOG_LEVEL` / `SESSION_TTL_HOURS` | optional | See `.env.example` and the runbook |
 
-2. **Create New Web Service**
-   - Click "New +" button
-   - Select "Web Service"
-   - Connect your GitHub account
-   - Choose the `optech-erp` repository
-   - Click "Connect"
+## Option A: VPS (recommended for ERP workloads)
 
-3. **Configure Deployment Settings**
+Render's free tier sleeps, restarts unpredictably, and has an ephemeral
+filesystem — a poor fit for a JSON-file database. A small VPS is preferred:
 
-   **Basic Settings:**
-   - Name: `optech-erp`
-   - Region: Choose nearest to your users
-   - Branch: `main`
+```bash
+# Ubuntu/Debian example
+sudo apt update && sudo apt install -y nodejs npm nginx
+git clone <your-private-repo> /opt/optech-erp && cd /opt/optech-erp
+npm ci --omit=dev
 
-   **Environment:**
-   - Runtime: `Node`
-   - Build Command: `npm install`
-   - Start Command: `node server.js`
+# Run under a process manager (systemd unit, pm2, etc.) with:
+#   NODE_ENV=production HOST=127.0.0.1 PORT=3000
+#   ALLOWED_HOSTS=erp.example.com TRUST_PROXY=loopback
+#   MEDIA_SIGN_KEY=<long-random-hex>
 
-   **Advanced Settings:**
-   - Instance Type: `Free` (750 hours/month)
-   - Auto-Deploy: `Yes` (updates automatically when you push to GitHub)
+# nginx reverse proxy: terminate TLS, forward real client IPs
+#   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+#   proxy_pass http://127.0.0.1:3000;
+```
 
-4. **Environment Variables (if needed)**
-   - PORT: `3000` (Render sets this automatically)
-   - NODE_ENV: `production`
+Use a real TLS certificate (Let's Encrypt via certbot). The app sends HSTS.
 
-5. **Click "Create Web Service"**
+## Option B: Render.com (acceptable, understand the limits)
 
-## Step 3: Wait for Deployment
+1. Push to a **private** GitHub/GitLab repo.
+2. Render → New → Web Service → connect the repo.
+3. Build command `npm install`, start command `node server/index.js`.
+4. Add the environment variables from the table above. Render sets `PORT`
+   and terminates TLS; set `TRUST_PROXY` per the runbook (Render proxies are
+   not on loopback — use the runbook's guidance for `TRUST_PROXY` values).
+5. Attach a **persistent disk** mounted at `/opt/data` and point `DB_FILE`
+   there — otherwise every deploy erases the ERP data.
 
-- Render will automatically:
-  - Install dependencies
-  - Build your application
-  - Start the server
-  - Provide a public URL
+## Post-deploy verification
 
-- Deployment takes 2-5 minutes
-- You'll see logs in the Render dashboard
-
-## Step 4: Access Your Application
-
-Once deployed, your app will be available at:
-`https://optech-erp.onrender.com`
-
-**Test the deployment:**
-1. Open the URL in your browser
-2. Try logging in with: `admin / 1234`
-3. Test all features (create users, activities, etc.)
-
-## Step 5: Custom Domain (Optional)
-
-1. **Get a Free Domain**
-   - Go to https://freenom.com
-   - Search for available domains (.tk, .ml, .ga, .cf)
-   - Register for free (12 months)
-
-2. **Configure Custom Domain in Render**
-   - Go to your Web Service settings
-   - Click "Custom Domains"
-   - Add your domain (e.g., `your-domain.tk`)
-   - Render will provide DNS records
-
-3. **Update DNS at Freenom**
-   - Go to your Freenom dashboard
-   - Click "Manage Domain"
-   - Add the DNS records provided by Render
-   - Wait 1-24 hours for propagation
-
-## Troubleshooting
-
-### Common Issues:
-
-**Build Failed:**
-- Check package.json has correct dependencies
-- Ensure server.js exists and is valid
-
-**Deployment Failed:**
-- Check Render logs for specific errors
-- Make sure your repository is public
-
-**Can't Access API:**
-- Ensure CORS headers are in server.js (already added)
-- Check if the app is running on correct port
-
-**Database Issues:**
-- db.json should be in the repository
-- File permissions should allow read/write
-
-### Important Notes:
-
-1. **Free Tier Limitations:**
-   - App sleeps after 15 minutes of inactivity
-   - Takes ~30 seconds to wake up
-   - 750 hours/month (enough for continuous use)
-
-2. **Data Persistence:**
-   - Your db.json file persists between deployments
-   - Back up your data regularly
-
-3. **Security:**
-   - Change default admin password after first login
-   - Use HTTPS (Render provides this automatically)
-
-## Alternative Hosting Options
-
-If Render doesn't work, try:
-
-1. **Vercel** (Free)
-   - Similar setup process
-   - Good Node.js support
-
-2. **Railway** ($5/month after credits)
-   - More reliable than free tiers
-   - Better performance
-
-3. **DigitalOcean** ($4-6/month)
-   - Full VPS control
-   - Install Node.js manually
-
-## Next Steps
-
-After successful deployment:
-
-1. Test all features thoroughly
-2. Change default admin password
-3. Set up regular backups
-4. Consider upgrading to paid plan for better performance
-5. Add your own branding/customization
-
----
-
-**Need Help?**
-- Check Render documentation: https://render.com/docs
-- Review deployment logs in Render dashboard
-- Email: support@render.com
+1. `curl https://your-host/api/health` → `{"ok":true,...,"db":{"ok":true}}`
+2. Log in and **rotate the admin password** (Admin Panel → User Management).
+3. Confirm the red "default password" banner is gone.
+4. Create a backup (Admin → Server Backup) and verify a file appears in the
+   data directory with `0600` permissions.
+5. Test login rate limiting: 11 wrong passwords in a minute must return 429.
