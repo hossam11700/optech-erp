@@ -129,6 +129,10 @@ router.post('/restore/:name', requireAdmin, (req, res) => {
 router.get('/', requireAuth, (req, res) => {
   const data = db.all();
   SENSITIVE_COLLECTIONS.forEach(c => { delete data[c]; });
+  // Per-collection revision counters for optimistic concurrency.
+  const revs = {};
+  for (const c of COLLECTIONS) revs[c] = db.getRev(c);
+  data._revs = revs;
   res.json(data);
 });
 
@@ -147,9 +151,33 @@ router.post('/:col', requireAuth, (req, res) => {
       return res.status(403).json({ error: 'Access denied: missing ' + (COLLECTION_MODULE[col] || col) + ' permission' });
     }
     if (!Array.isArray(req.body)) return res.status(400).json({ error: 'Collection data must be an array' });
-    db.setCollection(col, req.body);
-    logger.info('db.save', { collection: col, count: req.body.length });
-    res.json({ ok: true, count: req.body.length });
+
+    // Optimistic concurrency: a client that sends ?rev=N must still be on the
+    // latest revision. Stale writers get 409 + the current rev so they can
+    // reload and re-apply instead of silently clobbering another user's save.
+    const ifRev = req.query.rev !== undefined ? parseInt(req.query.rev, 10) : null;
+    if (ifRev !== null && Number.isFinite(ifRev)) {
+      const current = db.getRev(col);
+      if (current !== ifRev) {
+        return res.status(409).json({ ok: false, error: 'Conflict: this collection was modified by someone else.', rev: current });
+      }
+    }
+    const newRev = db.bumpRev(col);
+
+    // Stamp the mutating actor (unless the client already maintains the field).
+    const actor = (req.user && (req.user.name || req.user.username)) || 'unknown';
+    const now = new Date().toISOString();
+    for (const rec of req.body) {
+      if (rec && typeof rec === 'object' && !Array.isArray(rec)) {
+        if (!rec.updatedAt) rec.updatedAt = now;
+        if (!rec.updatedBy) rec.updatedBy = actor;
+      }
+    }
+
+    db.setCollection(col, req.body, { rev: newRev, lastModifiedBy: actor, lastModifiedAt: now });
+    audit.recordAudit({ req, actor: req.user.username, action: 'db.save', detail: { collection: col, count: req.body.length, rev: newRev } });
+    logger.info('db.save', { collection: col, count: req.body.length, rev: newRev });
+    res.json({ ok: true, count: req.body.length, rev: newRev });
   } catch (e) {
     logger.error('db.save.error', e.message);
     res.status(500).json({ error: e.message });
@@ -165,8 +193,11 @@ router.delete('/:col/:id', requireAuth, (req, res) => {
       return res.status(403).json({ error: 'Access denied: missing ' + (COLLECTION_MODULE[col] || col) + ' permission' });
     }
     db.remove(col, req.params.id);
-    logger.info('db.delete', { collection: col, id: req.params.id });
-    res.json({ ok: true });
+    const newRev = db.bumpRev(col);
+    db.setCollection(col, db.collection(col), { rev: newRev, lastModifiedBy: (req.user && req.user.username) || 'unknown', lastModifiedAt: new Date().toISOString() });
+    audit.recordAudit({ req, actor: req.user.username, action: 'db.delete', detail: { collection: col, id: req.params.id, rev: newRev } });
+    logger.info('db.delete', { collection: col, id: req.params.id, rev: newRev });
+    res.json({ ok: true, rev: newRev });
   } catch (e) {
     logger.error('db.delete.error', e.message);
     res.status(500).json({ error: e.message });

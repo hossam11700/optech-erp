@@ -14,7 +14,18 @@ async function initDB() {
         });
     }
 }
-async function saveDB(k){ db[k]=db[k]||[]; await DbClient.saveCollection(k, db[k]); }
+async function saveDB(k){
+    db[k]=db[k]||[];
+    const res = await DbClient.saveCollection(k, db[k]);
+    if (res && res.conflict) {
+        // Another user saved this collection first — reload server state so
+        // local edits aren't silently clobbered; surface it loudly.
+        toast(__('Save conflict: ') + k + __(' was just modified by someone else. Reloading latest data…'), 'warn');
+        const fresh = await DbClient.loadAll();
+        if (fresh) { db = { ...db, ...fresh }; }
+        if (typeof _refreshView === 'function') _refreshView();
+    }
+}
 
 function getPin(){ return _ls('optech_pin','1234'); }
 function setPin(p){ _lss('optech_pin',p); }
@@ -35,7 +46,12 @@ function printModal(cardId){ document.getElementById('modal-print-area').innerHT
 // DARK MODE
 // ═══════════════════════════════════════════
 function toggleDarkMode(){ const d=document.body.classList.toggle('dark-mode'); _lss('optech_dark',d?'1':'0'); }
-function applyDarkMode(){ if(_ls('optech_dark')==='1') document.body.classList.add('dark-mode'); }
+function applyDarkMode(){
+  const mq=window.matchMedia('(prefers-color-scheme: dark)');
+  function sync(dark){ if(dark) document.body.classList.add('dark-mode'); else document.body.classList.remove('dark-mode'); }
+  sync(mq.matches);
+  mq.addEventListener('change', e => sync(e.matches));
+}
 
 // ═══════════════════════════════════════════
 // SVG ICONS (shared)
@@ -70,19 +86,19 @@ const _S={
   z:'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></svg>',
   '?':'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;display:inline-block"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>'
 };
-function icon(n){return _S[n]||'';}
+function icon(n){return _S[n]||(window._ICONS&&window._ICONS[n])||'';}
 function _isoToday(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function _isoDate(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function _ls(k,d){try{const v=localStorage.getItem(k);return v!==null?v:d;}catch{return d;}}
 function _lss(k,v){try{localStorage.setItem(k,v);}catch{}}
 function _lsr(k){try{localStorage.removeItem(k);}catch{}}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');}
 function csvSafe(v){
   if (v === null || v === undefined) return '""';
   let s = String(v);
   if (/^[=+\-@\t\r\n]/.test(s)) s = "'" + s;
   return '"' + s.replace(/"/g, '""') + '"';
 }
-function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');}
 const TAX_RATE=0.14;
 
 // ═══════════════════════════════════════════
@@ -158,7 +174,51 @@ function toggleCRMDropdown() {
     const dd = document.getElementById('crm-dropdown');
     if (dd) dd.classList.toggle('open');
 }
+
+function _hasModuleAccess(section){
+    if (!DbClient.IS_SERVER) return true;
+    const user = DbClient.getCurrentUser();
+    if (!user) return false;
+    if (user.role === 'admin') return true;
+    const perms = user.permissions || {};
+    const map = { 'dashboard':'dashboard', 'invoices':'invoices', 'receipts':'receipts', 'quotations':'quotations', 'purchase-orders':'purchase_orders', 'dispatch-notes':'dispatch_notes', 'purchases':'purchases', 'crm':'crm', 'crm-leads':'crm', 'crm-activities':'crm', 'crm-analytics':'crm', 'inventory':'inventory', 'suppliers':'suppliers', 'customers':'customers', 'images':'images', 'woocommerce':'woocommerce', 'odoo':'odoo', 'reports':'reports', 'auth':'auth', 'whatsapp':'whatsapp' };
+    return !!perms[map[section] || section];
+}
+function _filterNavByPermissions(){
+    document.querySelectorAll('nav a[onclick*="showSection"]').forEach(a => {
+        const m = a.getAttribute('onclick').match(/'([^']+)'/);
+        if (m && !_hasModuleAccess(m[1])) a.style.display = 'none';
+    });
+    if (!_hasModuleAccess('crm')) {
+        const dd = document.querySelector('.nav-dropdown');
+        if (dd) dd.style.display = 'none';
+    }
+}
+function _setUserBadge(){
+    const u = DbClient.getCurrentUser();
+    const nb = document.getElementById('user-name');
+    const rb = document.getElementById('user-role');
+    if (u) {
+        if (nb) nb.textContent = u.name || u.username || __('User');
+        if (rb) rb.textContent = u.role || '—';
+    } else {
+        if (nb) nb.textContent = __('Offline');
+        if (rb) rb.textContent = __('local mode');
+    }
+}
+
 function showSection(section){
+    if (!_hasModuleAccess(section)) {
+        toast(__('Access denied'), 'error');
+        section = 'dashboard';
+        if (!_hasModuleAccess('dashboard')) {
+            const c = document.getElementById('view-container');
+            if (c) c.innerHTML = '<div style="text-align:center;padding:60px;color:var(--text-muted,#888);"><h2>'+__('Access Denied')+'</h2><p style="margin-top:12px;">'+__('You do not have permission to access any section. Contact your administrator.')+'</p></div>';
+            _currentSection = '';
+            document.querySelectorAll('.nav-item, .nav-subitem').forEach(el=>el.classList.remove('active'));
+            return;
+        }
+    }
     const c=document.getElementById('view-container');
     console.log('[showSection]', section, 'container:', !!c);
     if (_loadingTimer) { clearTimeout(_loadingTimer); _loadingTimer = null; }
@@ -192,6 +252,7 @@ function showSection(section){
             case 'images':     renderImageManager(c); break;
             case 'woocommerce': renderWooCommerce(c); break;
             case 'odoo':       renderOdoo(c); break;
+            case 'whatsapp':   renderWhatsApp(c); break;
             case 'crm':        renderCRM(c, 'pipeline'); break;
             case 'crm-leads':      renderCRM(c, 'leads'); break;
             case 'crm-activities': renderCRM(c, 'activities'); break;
@@ -379,6 +440,17 @@ async function autoRegisterCustomer(client, phone, email){
 }
 function exportData(){exportAllData();}
 
+function _popWaCustomerRef() {
+  try {
+    const raw = localStorage.getItem('wa_customer_ref');
+    if (!raw) return null;
+    localStorage.removeItem('wa_customer_ref');
+    const ref = JSON.parse(raw);
+    if (ref && (ref.name || ref.phone)) return ref;
+  } catch (_) {}
+  return null;
+}
+
 async function logActivity(type, description, snapshot){
     const now = new Date();
     const activity = {
@@ -470,7 +542,7 @@ function showAIAssistant(mode) {
     overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10003;display:flex;align-items:center;justify-content:center;padding:20px;';
     overlay.innerHTML = `<div style="background:white;border-radius:14px;padding:24px;max-width:540px;width:100%;box-shadow:0 24px 64px rgba(0,0,0,.3);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-            <h3 style="color:#1A4325;font-size:16px;display:flex;align-items:center;gap:8px;">${icon('a')} ${__('AI Assistant')} — ${labels[mode]||__('Form')}</h3>
+            <h3 style="color:#1A4325;font-size:16px;display:flex;align-items:center;gap:8px;">${icon('ai')} ${__('AI Assistant')} — ${labels[mode]||__('Form')}</h3>
             <button onclick="closeAIAssistant()" style="background:none;border:none;font-size:22px;cursor:pointer;color:#aaa;line-height:1;">×</button>
         </div>
         <p style="font-size:12px;color:#888;margin-bottom:10px;">${__('Describe the data you want to enter in natural language. The AI will fill in the form.')}</p>
@@ -479,7 +551,7 @@ function showAIAssistant(mode) {
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
             <button onclick="closeAIAssistant()" style="background:white;border:1.5px solid #ddd;padding:9px 18px;border-radius:7px;cursor:pointer;font-size:13px;">${__('Cancel')}</button>
             <button id="ai-apply-btn" onclick="applyAIResult('${mode}')" style="background:#2E7D32;color:white;border:none;padding:9px 18px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;display:none;">${__('Apply to Form')}</button>
-            <button onclick="runAIAssistant('${mode}')" style="background:#9c27b0;color:white;border:none;padding:9px 22px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;">${__('✨ Generate')}</button>
+            <button onclick="runAIAssistant('${mode}')" style="background:#9c27b0;color:white;border:none;padding:9px 22px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;">${icon('sparkles')} ${__('Generate')}</button>
         </div>
     </div>`;
     overlay.addEventListener('mousedown', e => { if (e.target === overlay) closeAIAssistant(); });
@@ -515,7 +587,7 @@ async function runAIAssistant(mode) {
             body: JSON.stringify({ prompt, systemMessage: systemPrompts[mode] || '' })
         });
         const data = await resp.json();
-        if (data.error) { toast(__('AI Error: ') + data.error, 'error'); if (genBtn) { genBtn.textContent = __('✨ Generate'); genBtn.disabled = false; } return; }
+        if (data.error) { toast(__('AI Error: ') + data.error, 'error'); if (genBtn) { genBtn.innerHTML = icon('sparkles') + ' ' + __('Generate'); genBtn.disabled = false; } return; }
 
         window._aiResult = { mode, data: parseAIJSON(data.content) };
         const resultArea = document.getElementById('ai-result-area');
@@ -529,7 +601,7 @@ async function runAIAssistant(mode) {
     } catch (e) {
         toast(__('AI request failed: ') + e.message, 'error');
     }
-    if (genBtn) { genBtn.textContent = __('✨ Generate'); genBtn.disabled = false; }
+    if (genBtn) { genBtn.innerHTML = icon('sparkles') + ' ' + __('Generate'); genBtn.disabled = false; }
 }
 
 function parseAIJSON(text) {
@@ -668,19 +740,19 @@ function _ensureAIFloatingElements() {
     _aiFloatingInitialized = true;
 
     // Floating trigger icon (bottom-right)
-    const icon = document.createElement('div');
-    icon.id = 'ai-float-icon';
-    icon.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg>';
-    icon.setAttribute('title', __('AI Agent'));
-    icon.addEventListener('click', toggleAIAgent);
-    document.body.appendChild(icon);
+    const floatIcon = document.createElement('div');
+    floatIcon.id = 'ai-float-icon';
+    floatIcon.innerHTML = icon('ai').replace('width="16"','width="28"').replace('height="16"','height="28"').replace('stroke="currentColor"','stroke="white"');
+    floatIcon.setAttribute('title', __('AI Agent'));
+    floatIcon.addEventListener('click', toggleAIAgent);
+    document.body.appendChild(floatIcon);
 
     // Floating chat window (hidden by default)
     const win = document.createElement('div');
     win.id = 'ai-float-window';
     win.style.display = 'none';
     win.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;padding:16px 20px;border-bottom:1px solid #eee;flex-shrink:0;">
-            <h3 style="color:#1A4325;font-size:15px;display:flex;align-items:center;gap:8px;margin:0;">${icon('a')} ${__('AI Agent')}</h3>
+            <h3 style="color:#1A4325;font-size:15px;display:flex;align-items:center;gap:8px;margin:0;">${icon('ai')} ${__('AI Agent')}</h3>
             <div style="display:flex;gap:6px;">
                 <button onclick="clearAgentChat()" style="background:#f5f5f5;border:none;padding:4px 10px;border-radius:7px;cursor:pointer;font-size:11px;color:#666;">${__('New Chat')}</button>
                 <button onclick="closeAIAgent()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#aaa;line-height:1;">×</button>
@@ -688,12 +760,12 @@ function _ensureAIFloatingElements() {
         </div>
         <div id="agent-chat-messages" style="flex:1;overflow-y:auto;padding:16px 20px;min-height:0;display:flex;flex-direction:column;gap:10px;">
             <div style="background:#f3e5f5;padding:12px 14px;border-radius:10px;font-size:12px;color:#4a148c;align-self:flex-start;max-width:85%;line-height:1.5;">
-                ${icon('a')} ${__('I\'m your ERP assistant. I can create invoices, quotations, inventory items, receipts, customers, leads, activities, and look up data. Try a command like:')}
+                ${icon('ai')} ${__('I\'m your ERP assistant. I can create invoices, quotations, inventory items, receipts, customers, leads, activities, and look up data. Try a command like:')}
                 <div style="margin-top:6px;font-size:11px;color:#7b1fa2;">• ${__('"Create invoice for Ahmed, 1x Display at 79000 EGP"')}</div>
                 <div style="font-size:11px;color:#7b1fa2;">• ${__('"Add inventory item: Dell laptop, SKU LT-001, 10 in stock"')}</div>
                 <div style="font-size:11px;color:#7b1fa2;">• ${__('"Add lead: Mohamed Ali from ABC Corp, value 50000"')}</div>
                 <div style="font-size:11px;color:#7b1fa2;">• ${__('"Log activity: called client about quotation"')}</div>
-                <div style="margin-top:6px;font-size:11px;color:#7b1fa2;">${icon('n')} ${__('You can also upload an image (business card, note, document) and I\'ll extract the contact info!')}</div>
+                <div style="margin-top:6px;font-size:11px;color:#7b1fa2;">${icon('upload')} ${__('You can also upload an image (business card, note, document) and I\'ll extract the contact info!')}</div>
             </div>
         </div>
         <div id="agent-image-preview" style="display:none;padding:8px 20px 0 20px;flex-shrink:0;">
@@ -705,7 +777,7 @@ function _ensureAIFloatingElements() {
         </div>
         <div style="border-top:1px solid #eee;padding:12px 20px;display:flex;gap:8px;flex-shrink:0;">
             <textarea id="agent-chat-input" rows="1" placeholder="${__('Type a command... (Ctrl+Enter to send)')}" style="flex:1;border:1.5px solid #ddd;padding:9px 12px;border-radius:8px;font-size:13px;outline:none;font-family:inherit;resize:none;overflow-y:auto;line-height:1.4;max-height:100px;"></textarea>
-            <button id="agent-image-btn" onclick="document.getElementById('agent-image-input').click()" style="background:#7b1fa2;color:white;border:none;padding:9px 12px;border-radius:7px;cursor:pointer;font-size:16px;line-height:1;" title="${__('Upload image to extract contact info')}">${icon('n')}</button>
+            <button id="agent-image-btn" onclick="document.getElementById('agent-image-input').click()" style="background:#7b1fa2;color:white;border:none;padding:9px 12px;border-radius:7px;cursor:pointer;font-size:16px;line-height:1;" title="${__('Upload image to extract contact info')}">${icon('upload')}</button>
             <button id="agent-send-btn" onclick="sendAgentMessage()" style="background:#9c27b0;color:white;border:none;padding:9px 16px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;white-space:nowrap;">${__('Send')}</button>
         </div>`;
     document.body.appendChild(win);
@@ -890,7 +962,7 @@ async function sendAgentMessage() {
             const a = document.createElement('a');
             a.href = url; a.download = data.exportFilename || 'export.csv'; a.click();
             URL.revokeObjectURL(url);
-            addAgentMessage('bot', `<strong style="color:#2E7D32;">${__('📥 Downloaded:')} ${escapeHtml(data.exportFilename)}</strong><br><span style="font-size:12px;color:#555;">${escapeHtml(data.message)}</span>`);
+            addAgentMessage('bot', `<strong style="color:#2E7D32;">${icon('inbox')} ${__('Downloaded:')} ${escapeHtml(data.exportFilename)}</strong><br><span style="font-size:12px;color:#555;">${escapeHtml(data.message)}</span>`);
         } else if (data.ok) {
             let detailHtml = '';
             if (data.data) {
@@ -991,7 +1063,7 @@ function formatDataForDisplay(arr) {
         if (label === 'Customer') return `  ${icon('v')} ${r.name} — ${r.phone || 'N/A'}${r.company ? ' · ' + r.company : ''}`;
         if (label === 'Activity') return `  ${r.type === 'login' ? `${icon('l')}` : `${icon('c')}`} ${r.description || ''} — ${r.date || ''}`;
         if (label === 'Supplier') return `  ${icon('z')} ${r.name} — ${r.phone || 'N/A'}`;
-        if (label === 'Quotation') return `  📜 #${r.id} — ${r.client}, EGP ${(r.total || 0).toLocaleString()} (${r.date || ''})`;
+        if (label === 'Quotation') return `  ${icon('document')} #${r.id} — ${r.client}, EGP ${(r.total || 0).toLocaleString()} (${r.date || ''})`;
         return `  • ${r.name || r.id || JSON.stringify(r).slice(0, 60)}`;
     }).join('\n');
 
@@ -1008,9 +1080,9 @@ const NOTIF_TYPES = {
     update:    { icon: `${icon('e')}`, color: '#1565C0' },
     payment:   { icon: `${icon('d')}`, color: '#e65100' },
     low_stock: { icon: `${icon('w')}`, color: '#c62828' },
-    ai_agent:  { icon: `${icon('a')}`, color: '#9c27b0' },
+    ai_agent:  { icon: `${icon('ai')}`, color: '#9c27b0' },
     crm:       { icon: `${icon('c')}`, color: '#1565C0' },
-    info:      { icon: 'ℹ️', color: '#1A4325' }
+    info:      { icon: `${icon('info')}`, color: '#1A4325' }
 };
 let _notifications = [];
 
@@ -1071,7 +1143,7 @@ function _renderNotifPanel() {
         </div>
         <div class="notif-body">
             ${hasItems ? _notifications.map(n => _notifItemHTML(n)).join('') :
-                '<div class="notif-empty">' + __('✨ No notifications yet') + '</div>'}
+                '<div class="notif-empty">' + icon('sparkles') + ' ' + __('No notifications yet') + '</div>'}
         </div>`;
     panel.style.display = 'flex';
 }
@@ -1204,6 +1276,8 @@ let _notifCheckInterval = null;
         await initDB();
         ensureImageLibrary();
         syncImageLibrary();
+        _setUserBadge();
+        _filterNavByPermissions();
     } catch (e) { console.error('[Boot]', e); }
     try { showSection('dashboard'); } catch (e) { console.error('[Boot] showSection', e); }
     setTimeout(() => {
@@ -1254,6 +1328,7 @@ function _refreshView(){
         case 'crm-analytics': renderCRM(c, _currentSection === 'crm' ? 'pipeline' : _currentSection.replace('crm-','')); break;
         case 'images':       renderImageManager(c); break;
         case 'woocommerce':  renderWooCommerce(c); break;
+        case 'whatsapp':     renderWhatsApp(c); break;
         case 'odoo':         renderOdoo(c); break;
         default: renderDashboard(c);
     }
@@ -1271,20 +1346,20 @@ function _invStatusBadge(inv){
     if(p>0) return '<span style="background:#ffa000;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">' + __('Partial') + '</span> <a href="javascript:void(0)" onclick="toggleInvoicePaid(\''+inv.id+'\')" style="color:#2E7D32;font-size:10px;margin-left:4px;text-decoration:none;font-weight:600;">' + __('Pay') + '</a>';
     return '<span style="background:#c62828;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">' + __('Unpaid') + '</span> <a href="javascript:void(0)" onclick="toggleInvoicePaid(\''+inv.id+'\')" style="color:#4CAF50;font-size:10px;margin-left:4px;text-decoration:none;font-weight:600;">' + __('Pay') + '</a>';
 }
-function renderInvoices(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">        <h1>${__('Invoice Management')}</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search invoices...')}" oninput="filterInvoices(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportInvoicesCSV()">${__('⬇ CSV')}</button><button class="btn-primary" onclick="openInvoiceModal()">${__('+ New Invoice')}</button></div></div><table class="data-table" id="inv-table"><thead><tr><th>${__('#')}</th><th>${__('Client')}</th><th>${__('Date')}</th><th>${__('Total')}</th><th>${__('Status')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.invoices.map(inv=>`<tr><td>${inv.id}</td><td>${esc(inv.client)}</td><td>${esc(inv.date)}</td><td>${parseFloat(inv.total).toLocaleString()} EGP</td><td style="text-align:right;white-space:nowrap;">${_invStatusBadge(inv)}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openInvoiceModal(db.invoices.find(x=>x.id===\'${inv.id}\'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateInvoice('${inv.id}')">${__('Dup')}</button><button style="background:#4CAF50;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="printInvoiceDirect('${inv.id}')">${__('Print')}</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadInvoicePDF('${inv.id}')">${__('PDF')}</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${esc(inv.phone||'')}','Invoice','${inv.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="setTimeout(() => deleteRecord('invoices',\'${inv.id}\'), 0)">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;padding:30px;color:#aaa;">' + __('Click "+ New Invoice" to get started') + '</td></tr>'}</tbody></table>`;}
+function renderInvoices(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">        <h1>${__('Invoice Management')}</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search invoices...')}" oninput="filterInvoices(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportInvoicesCSV()">${icon('download')} ${__('CSV')}</button><button class="btn-primary" onclick="openInvoiceModal()">${__('+ New Invoice')}</button></div></div><table class="data-table" id="inv-table"><thead><tr><th>${__('#')}</th><th>${__('Client')}</th><th>${__('Date')}</th><th>${__('Total')}</th><th>${__('Status')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.invoices.map(inv=>`<tr><td>${inv.id}</td><td>${esc(inv.client)}</td><td>${esc(inv.date)}</td><td>${parseFloat(inv.total).toLocaleString()} EGP</td><td style="text-align:right;white-space:nowrap;">${_invStatusBadge(inv)}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openInvoiceModal(db.invoices.find(x=>x.id===\'${inv.id}\'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateInvoice('${inv.id}')">${__('Dup')}</button><button style="background:#4CAF50;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="printInvoiceDirect('${inv.id}')">${__('Print')}</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadInvoicePDF('${inv.id}')">${__('PDF')}</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${esc(inv.phone||'')}','Invoice','${inv.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="setTimeout(() => deleteRecord('invoices',\'${inv.id}\'), 0)">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;padding:30px;color:#aaa;">' + __('Click "+ New Invoice" to get started') + '</td></tr>'}</tbody></table>`;}
 function filterInvoices(q){const tbl=document.querySelector('#inv-table tbody');if(!tbl)return;const rows=tbl.querySelectorAll('tr'),lq=q.toLowerCase();rows.forEach(r=>{r.style.display=!lq||r.textContent.toLowerCase().includes(lq)?'':'none';});}
 function exportInvoicesCSV(){const rows=[[__('#'),__('Client'),__('Phone'),__('Date'),__('Due'),__('Total'),__('Paid'),__('Balance')],...db.invoices.map(inv=>[inv.id,inv.client,inv.phone||'',inv.date,inv.due||'',inv.total,inv._paid||0,parseFloat(inv.total)-(inv._paid||0)])];const csv=rows.map(r=>r.map(v=>csvSafe(v)).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_invoices_${_isoToday()}.csv`;a.click();}
 
 async function toggleInvoicePaid(id){const inv=db.invoices.find(x=>x.id===id);if(!inv)return;if((parseFloat(inv._paid)||0)>=(parseFloat(inv.total)||0))inv._paid=0;else inv._paid=parseFloat(inv.total)||0;await saveDB('invoices');renderInvoices(document.getElementById('view-container'));}
 function _qValidityBadge(validUntil,date){if(!validUntil)return'';const today=_isoToday();if(validUntil<today)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#c62828;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">${__('Expired')}</span>`;const d1=new Date(today),d2=new Date(validUntil),diffDays=Math.ceil((d2-d1)/864e5);if(diffDays<=3)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#e65100;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">${diffDays}${__('d left')}</span>`;if(date){const d3=new Date(date),daysSinceCreated=Math.ceil((d1-d3)/864e5);if(daysSinceCreated<=7)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#2E7D32;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">${__('New')}</span>`;}return'';}
-function renderQuotations(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>${__('Quotations / عروض الأسعار')}</h1><div style="display:flex;gap:8px;align-items:center;">    <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search quotations...')}" oninput="filterQuotations(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportQuotationsCSV()">${__('⬇ CSV')}</button><button class="btn-primary" onclick="openQuotationModal()">${__('+ New Quotation')}</button></div></div><table class="data-table" id="q-table"><thead><tr><th>${__('#')}</th><th>${__('Client')}</th><th>${__('Date')}</th><th>${__('Valid Until')}</th><th>${__('Total')}</th><th>${__('Status')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.quotations.map(q=>`<tr><td>${q.id}</td><td>${esc(q.client)}</td><td>${esc(q.date)}</td><td>${esc(q.validUntil||'—')}${_qValidityBadge(q.validUntil, q.date)}</td><td>${parseFloat(q.total||0).toLocaleString()} EGP</td><td><select onchange="updateQuotationStatus('${q.id}',this.value)" style="border:1px solid #ddd;padding:3px 8px;border-radius:4px;font-size:12px;font-weight:600;color:${STATUS_COLORS[q.status||'pending']};">${Object.keys(STATUS_LABELS).map(k=>`<option value="${k}" ${q.status===k?'selected':''}>${__(STATUS_LABELS[k])}</option>`).join('')}</select></td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openQuotationModal(db.quotations.find(x=>x.id==='${q.id}'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateQuotation('${q.id}')">${__('Dup')}</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadQuotationPDF('${q.id}')">${__('PDF')}</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${esc(q.phone||'')}','Quotation','${q.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('quotations','${q.id}')">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="7" style="text-align:center;padding:30px;color:#aaa;">' + __('No quotations yet') + '</td></tr>'}</tbody></table>`;}
+function renderQuotations(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>${__('Quotations / عروض الأسعار')}</h1><div style="display:flex;gap:8px;align-items:center;">    <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search quotations...')}" oninput="filterQuotations(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportQuotationsCSV()">${icon('download')} ${__('CSV')}</button><button class="btn-primary" onclick="openQuotationModal()">${__('+ New Quotation')}</button></div></div><table class="data-table" id="q-table"><thead><tr><th>${__('#')}</th><th>${__('Client')}</th><th>${__('Date')}</th><th>${__('Valid Until')}</th><th>${__('Total')}</th><th>${__('Status')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.quotations.map(q=>`<tr><td>${q.id}</td><td>${esc(q.client)}</td><td>${esc(q.date)}</td><td>${esc(q.validUntil||'—')}${_qValidityBadge(q.validUntil, q.date)}</td><td>${parseFloat(q.total||0).toLocaleString()} EGP</td><td><select onchange="updateQuotationStatus('${q.id}',this.value)" style="border:1px solid #ddd;padding:3px 8px;border-radius:4px;font-size:12px;font-weight:600;color:${STATUS_COLORS[q.status||'pending']};">${Object.keys(STATUS_LABELS).map(k=>`<option value="${k}" ${q.status===k?'selected':''}>${__(STATUS_LABELS[k])}</option>`).join('')}</select></td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openQuotationModal(db.quotations.find(x=>x.id==='${q.id}'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateQuotation('${q.id}')">${__('Dup')}</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadQuotationPDF('${q.id}')">${__('PDF')}</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${esc(q.phone||'')}','Quotation','${q.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('quotations','${q.id}')">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="7" style="text-align:center;padding:30px;color:#aaa;">' + __('No quotations yet') + '</td></tr>'}</tbody></table>`;}
 function filterQuotations(q){const tbl=document.querySelector('#q-table tbody');if(!tbl)return;const rows=tbl.querySelectorAll('tr'),lq=q.toLowerCase();rows.forEach(r=>{r.style.display=!lq||r.textContent.toLowerCase().includes(lq)?'':'none';});}
 function exportQuotationsCSV(){const rows=[[__('#'),__('Client'),__('Phone'),__('Email'),__('Date'),__('Valid Until'),__('Total'),__('Status')],...db.quotations.map(q=>[q.id,q.client,q.phone||'',q.email||'',q.date,q.validUntil||'',q.total||0,q.status||'pending'])];const csv=rows.map(r=>r.map(v=>csvSafe(v)).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_quotations_${_isoToday()}.csv`;a.click();}
 
 async function updateQuotationStatus(id,status){const q=db.quotations.find(x=>x.id===id);if(q){q.status=status;await saveDB('quotations');addNotification('update',__('Quotation Status Changed'),`#${id} — ${q.client}: ${status}`);}}
 async function sendWhatsApp(phone,type,id){let num=(phone||'').replace(/[^0-9]/g,'');if(num&&num.startsWith('01'))num='2'+num;if(!num&&type!=='Test'){toast(__('No phone number for ')+type+' #'+id,'warn');return;}try{const t=DbClient.getToken();const ep=type==='Quotation'?'quotation':'invoice';const r=await fetch('/api/pdf/'+ep+'/'+id,{headers:{'x-auth-token':t}});if(!r.ok){toast(__('Failed to generate PDF'),'error');return;}const b=await r.blob();const cd=r.headers.get('Content-Disposition');const m=cd&&cd.match(/filename="?(.+?)"?$/);const fn=m?m[1]:ep+'_'+id+'.pdf';const f=new File([b],fn,{type:'application/pdf'});if(navigator.share&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:fn});return;}catch(e){}}const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(a.href);toast(__('PDF downloaded. Send it to the client via WhatsApp.'),'info');}catch(e){toast(__('Error: ')+e.message,'error');}}
 
-function renderReceipts(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>${__('Cash Receipts')}</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search receipts...')}" oninput="filterReceipts(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportReceiptsCSV()">${__('⬇ CSV')}</button><button class="btn-primary" onclick="openReceiptModal()">${__('+ New Receipt')}</button></div></div><table class="data-table" id="rec-table"><thead><tr><th>${__('Ref No.')}</th><th>${__('Received From')}</th><th>${__('Amount')}</th><th>${__('Date')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.receipts.map(rec=>`<tr><td>${rec.id}</td><td>${esc(rec.from)}</td><td>${esc(rec.amount)}</td><td>${esc(rec.date)}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openReceiptModal(db.receipts.find(x=>x.id==='${rec.id}'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateReceipt('${rec.id}')">${__('Dup')}</button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('receipts','${rec.id}')">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="5" style="text-align:center;padding:30px;color:#aaa;">' + __('No receipts yet') + '</td></tr>'}</tbody></table>`;}
+function renderReceipts(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>${__('Cash Receipts')}</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search receipts...')}" oninput="filterReceipts(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportReceiptsCSV()">${icon('download')} ${__('CSV')}</button><button class="btn-primary" onclick="openReceiptModal()">${__('+ New Receipt')}</button></div></div><table class="data-table" id="rec-table"><thead><tr><th>${__('Ref No.')}</th><th>${__('Received From')}</th><th>${__('Amount')}</th><th>${__('Date')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.receipts.map(rec=>`<tr><td>${rec.id}</td><td>${esc(rec.from)}</td><td>${esc(rec.amount)}</td><td>${esc(rec.date)}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openReceiptModal(db.receipts.find(x=>x.id==='${rec.id}'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateReceipt('${rec.id}')">${__('Dup')}</button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('receipts','${rec.id}')">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="5" style="text-align:center;padding:30px;color:#aaa;">' + __('No receipts yet') + '</td></tr>'}</tbody></table>`;}
 function filterReceipts(q){const tbl=document.querySelector('#rec-table tbody');if(!tbl)return;const rows=tbl.querySelectorAll('tr'),lq=q.toLowerCase();rows.forEach(r=>{r.style.display=!lq||r.textContent.toLowerCase().includes(lq)?'':'none';});}
 function exportReceiptsCSV(){const rows=[[__('#'),__('Received From'),__('Phone'),__('Email'),__('Amount'),__('Method'),__('Description'),__('Date')],...db.receipts.map(rec=>[rec.id,rec.from,rec.phone||'',rec.email||'',rec.amount,rec.method||'',rec.desc||'',rec.date])];const csv=rows.map(r=>r.map(v=>csvSafe(v)).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_receipts_${_isoToday()}.csv`;a.click();}
 

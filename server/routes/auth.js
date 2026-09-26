@@ -2,6 +2,7 @@ const { Router } = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../lib/db');
 const logger = require('../lib/logger');
+const config = require('../config');
 const { createSession, destroySession, requireAuth, getDefaultPermissions } = require('../middleware/requireAuth');
 const audit = require('../lib/audit');
 
@@ -30,6 +31,13 @@ router.post('/login', async (req, res) => {
     logger.info('auth.login', { username });
     audit.recordAudit({ req, actor: username, action: 'auth.login', detail: {} });
     const permissions = user.permissions || getDefaultPermissions(user.role);
+    // HttpOnly session cookie: lets <img>/media tags authenticate without
+    // exposing the token to document.cookie. Same TTL as the server session.
+    res.cookie('optech_token', token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      maxAge: config.SESSION_TTL_MS
+    });
     res.json({ ok: true, token, user: { id: user.id, username: user.username, name: user.name, role: user.role, permissions } });
   } catch (error) {
     logger.error('auth.login.error', error.message);
@@ -42,6 +50,7 @@ router.post('/logout', requireAuth, (req, res) => {
   destroySession(token);
   logger.info('auth.logout', { username: req.user.username });
   audit.recordAudit({ req, actor: req.user.username, action: 'auth.logout', detail: {} });
+  res.clearCookie('optech_token');
   res.json({ ok: true });
 });
 

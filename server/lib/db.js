@@ -157,9 +157,29 @@ function remove(name, id) {
   return write().then(() => true);
 }
 
-function setCollection(name, data) {
-  read()[name] = data;
+function setCollection(name, data, meta) {
+  const d = read();
+  d[name] = data;
+  if (meta && typeof meta === 'object') {
+    if (!d._meta || typeof d._meta !== 'object') d._meta = {};
+    d._meta[name] = { ...(d._meta[name] || {}), ...meta };
+  }
   return write();
+}
+
+// Per-collection revision counters, persisted in db._meta, used by the
+// generic data API for optimistic concurrency (stale writers get 409).
+function getRev(name) {
+  const d = read();
+  return (d._meta && d._meta[name] && Number(d._meta[name].rev)) || 0;
+}
+
+function bumpRev(name) {
+  const d = read();
+  if (!d._meta || typeof d._meta !== 'object') d._meta = {};
+  if (!d._meta[name] || typeof d._meta[name] !== 'object') d._meta[name] = {};
+  d._meta[name].rev = (Number(d._meta[name].rev) || 0) + 1;
+  return d._meta[name].rev;
 }
 
 function all() {
@@ -172,4 +192,4 @@ function reload() {
   cache = null;
 }
 
-module.exports = { read, write, collection, get, insert, update, remove, setCollection, all, ensureWritable, reload, health };
+module.exports = { read, write, collection, get, insert, update, remove, setCollection, all, ensureWritable, reload, health, getRev, bumpRev };

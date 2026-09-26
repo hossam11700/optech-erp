@@ -6,6 +6,9 @@ module.exports = {
   NODE_ENV: process.env.NODE_ENV || 'development',
   LOG_LEVEL: process.env.LOG_LEVEL || 'info',
   DB_FILE: process.env.DB_FILE || path.join(__dirname, '..', 'data', 'optech.json'),
+  // Image store lives beside the DB file so DB_FILE redirects (e.g. Render
+  // persistent disk) move the images with it. Override with IMAGES_DIR.
+  IMAGES_DIR: process.env.IMAGES_DIR || path.join(path.dirname(process.env.DB_FILE || path.join(__dirname, '..', 'data', 'optech.json')), 'images'),
   SESSION_TTL_MS: parseInt(process.env.SESSION_TTL_HOURS || '24') * 60 * 60 * 1000,
   DATA_LIMIT: process.env.DATA_LIMIT || '50mb',
   TRUST_PROXY: process.env.TRUST_PROXY || 'loopback',

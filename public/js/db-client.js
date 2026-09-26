@@ -60,27 +60,50 @@ const DbClient = (() => {
     }
 
     // ── Data ─────────────────────────────────────────────────────────────
+    // Per-collection revision numbers for optimistic concurrency (see saveCollection).
+    const revs = {};
+
     async function loadAll() {
         if (!IS_SERVER || !getToken()) return null;
         try {
             const r = await fetchWithTimeout('/api/db', { headers: headers(), cache: 'no-store' });
             if (r.status === 401) { clearToken(); return null; }
             if (!r.ok) return null;
-            return await r.json();
+            const payload = await r.json();
+            if (payload && typeof payload._revs === 'object' && payload._revs) {
+                Object.assign(revs, payload._revs);
+            }
+            if (payload) delete payload._revs;
+            return payload;
         } catch { return null; }
     }
 
+    /**
+     * Save a whole collection. Sends the locally-known rev; on 409 (another
+     * user saved first) reports the conflict instead of clobbering their data.
+     * @returns {{ok:boolean, conflict?:boolean, serverRev?:number}}
+     */
     async function saveCollection(collection, data) {
         try { _lss('optech_' + collection, JSON.stringify(data)); } catch {}
-        if (!IS_SERVER || !getToken()) return;
+        if (!IS_SERVER || !getToken()) return { ok: true, localOnly: true };
         try {
-            await fetchWithTimeout('/api/db/' + collection, {
+            const q = revs[collection] !== undefined ? '?rev=' + encodeURIComponent(revs[collection]) : '';
+            const r = await fetchWithTimeout('/api/db/' + collection + q, {
                 method:  'POST',
                 headers: headers(),
                 body:    JSON.stringify(data)
             });
+            const payload = await r.json().catch(() => ({}));
+            if (r.status === 409) {
+                if (payload.rev !== undefined) revs[collection] = payload.rev;
+                console.warn('[DbClient] save conflict on ' + collection + ' (server rev ' + payload.rev + ')');
+                return { ok: false, conflict: true, serverRev: payload.rev };
+            }
+            if (r.ok && payload.rev !== undefined) revs[collection] = payload.rev;
+            return { ok: r.ok, ...payload };
         } catch (e) {
             console.warn('[DbClient] API save failed, localStorage-only:', e.message);
+            return { ok: false, error: e.message };
         }
     }
 
@@ -115,11 +138,27 @@ const DbClient = (() => {
         return await r.json();
     }
 
+    // ── Generic authenticated fetch ────────────────────────────────────────
+    async function apiFetch(url, opts = {}) {
+        if (!IS_SERVER || !getToken()) return { ok: false, error: 'Not authenticated' };
+        try {
+            const { headers: extraHeaders, timeout, ...fetchOpts } = opts;
+            fetchOpts.method = (fetchOpts.method || 'GET').toUpperCase();
+            fetchOpts.headers = headers(extraHeaders);
+            const r = await fetchWithTimeout(url, fetchOpts, timeout || 30000);
+            const data = await r.json().catch(() => ({ ok: false, error: 'Invalid JSON' }));
+            return data;
+        } catch (e) {
+            return { ok: false, error: e.message };
+        }
+    }
+
     return {
         IS_SERVER,
         login, logout, ping,
         getToken, setToken, clearToken, getCurrentUser,
         loadAll, saveCollection,
-        getUsers, createUser, updateUser, deleteUser
+        getUsers, createUser, updateUser, deleteUser,
+        fetch: apiFetch
     };
 })();

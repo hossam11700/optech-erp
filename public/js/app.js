@@ -25,7 +25,17 @@ image_library:       JSON.parse(_ls('optech_image_library'))       || []
         };
     }
 }
-function saveDB(k){ db[k]=db[k]||[]; DbClient.saveCollection(k, db[k]); }
+function saveDB(k){
+    db[k]=db[k]||[];
+    DbClient.saveCollection(k, db[k]).then(res => {
+        if (res && res.conflict) {
+            // Another user saved this collection first — reload server state so
+            // local edits aren't silently clobbered; surface it loudly.
+            toast(__('Save conflict: ') + k + __(' was just modified by someone else. Reloading latest data…'), 'warn');
+            DbClient.loadAll().then(fresh => { if (fresh) { db = { ...db, ...fresh }; if (typeof _refreshView === 'function') _refreshView(); } });
+        }
+    });
+}
 
 function getPin(){ return _ls('optech_pin')||'1234'; }
 function setPin(p){ _lss('optech_pin',p); }
