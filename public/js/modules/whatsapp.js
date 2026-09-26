@@ -927,9 +927,22 @@ async function _waFetchContactInfo(phone) {
 async function _waRefreshActiveChat() {
   const phone = waState.selectedPhone;
   if (!phone) return;
+  // Re-fetch the live WhatsApp history and use it as the message source of
+  // truth. Previously this called /linked-device/history but discarded the
+  // result and re-rendered /conversation/:phone (the raw DB), so the open chat
+  // displayed stale system messages that are not on the phone. Only fall back
+  // to the DB conversation when the live fetch returns nothing.
+  let histRes = null;
   try {
-    await DbClient.fetch(`/api/whatsapp/linked-device/history/${encodeURIComponent(phone)}`);
+    histRes = await DbClient.fetch(`/api/whatsapp/linked-device/history/${encodeURIComponent(phone)}`);
   } catch (_) {}
+  const hasLive = histRes && histRes.ok && histRes.messages && histRes.messages.length;
+  if (hasLive) {
+    waState.messages = histRes.messages;
+    _waRenderMessages();
+    _waScrollBottom();
+    return;
+  }
   try {
     const res = await DbClient.fetch(`/api/whatsapp/conversation/${encodeURIComponent(phone)}`);
     if (res.ok) {
@@ -1016,14 +1029,16 @@ async function _waSelectConv(phone) {
   let historyMsgs = [];
   try {
     const histRes = await DbClient.fetch(`/api/whatsapp/linked-device/history/${encodeURIComponent(phone)}`);
-    if (histRes.ok && histRes.messages) historyMsgs = histRes.messages;
+    if (histRes.ok && histRes.messages && histRes.messages.length) historyMsgs = histRes.messages;
   } catch (_) {}
+  // The DB (whatsapp_messages) can hold rows that are no longer on the phone
+  // (revoked, or left over from a previous session). When the live WhatsApp
+  // history fetch succeeds it is the source of truth: render exactly that, so
+  // the chat matches the phone. _waFetchMessages still refreshes the
+  // customer/contact metadata; only the message list comes from history. Fall
+  // back to the DB conversation when the live fetch yields nothing (link down).
   await _waFetchMessages(phone);
-  if (historyMsgs.length) {
-    const histIds = new Set(historyMsgs.map(m => m.id));
-    const dbOnly = waState.messages.filter(m => !histIds.has(m.id));
-    waState.messages = [...historyMsgs, ...dbOnly].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
-  }
+  if (historyMsgs.length) waState.messages = historyMsgs;
   _waRenderMessages();
   _waRenderCustomerPanel();
 }
