@@ -886,12 +886,16 @@
     "Mark all read": "تحديد الكل كمقروء",
 
     "Client": "العميل",
+    "Details": "البيانات",
     "Review": "المراجعة",
     "Next": "التالي",
     "Back": "رجوع",
     "Done": "تم",
     "Invoice Details": "بيانات الفاتورة",
     "Client name is required": "اسم العميل مطلوب",
+    "Add at least one item with quantity": "أضف صنف واحد على الأقل مع الكمية",
+    "Enter amount and received-from to continue": "أدخل المبلغ واسم المستلم للمتابعة",
+    "Review before saving": "راجع قبل الحفظ",
     "Add at least one item with quantity": "أضف صنف واحد على الأقل مع الكمية",
     "AI Fill": "تعبئة بالذكاء الاصطناعي",
     "Inventory": "المخزون"

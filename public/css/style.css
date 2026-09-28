@@ -1304,10 +1304,12 @@ button:disabled {
 @media print { #bottom-nav { display: none !important; } }
 
 /* ═══════════════════════════════════════════
-   INVOICE WIZARD (mobile ≤768px only)
-   Desktop keeps the full printable sheet; on
-   phones the same DOM becomes a 3-step flow:
-   Client → Items → Review.
+   MOBILE DOCUMENT WIZARD (≤768px only)
+   Shared by invoices, quotations and cash
+   receipts: desktop keeps the full printable
+   sheet; on phones the same DOM becomes a
+   3-step flow (wizard chrome + step class
+   names are shared — .inv-wiz-* / .inv-step-*).
    ═══════════════════════════════════════════ */
 @media (max-width: 768px) {
     /* Full-screen sheet: overlay stops scrolling, card owns it */
@@ -1349,9 +1351,14 @@ button:disabled {
         right: 10px !important;
         z-index: 30;
     }
-    /* Old global toolbar: replaced by the per-step helper bar
-       (scoped to the invoice modal — quotation/receipt keep theirs) */
+    /* Full-screen sheet: overlay stops scrolling, card owns it.
+       Old invoice-only toolbar hidden; quotation/receipt toolbars
+       are hidden by the generic rule further down. */
     #app-modal-overlay > div > .no-print-in-modal:first-of-type:has(button[onclick*="openInventoryPicker('invoice')"]) { display: none !important; }
+    /* Quotation & receipt toolbars are flat divs too — hide when a wizard card
+       is present (they precede their card inside the same wrapper). */
+    #app-modal-overlay > div > .no-print-in-modal:first-of-type:has(button[onclick*="qSaveAndPrint"]),
+    #app-modal-overlay > div > .no-print-in-modal:first-of-type:has(button[onclick*="recSaveAndPrint"]) { display: none !important; }
 
     /* Progress header */
     .inv-wiz-progress {
@@ -1409,11 +1416,13 @@ button:disabled {
     .inv-wiz-card .inv-step:not([hidden]) { display: block !important; }
     .inv-wiz-card { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 
-    /* Compact letterhead on phones — the print sheet keeps its full banner */
-    .inv-wiz-card > div:nth-child(2) { padding: 8px 14px !important; }
-    .inv-wiz-card > div:nth-child(2) > div:first-child > div:last-child { display: none !important; } /* address block */
-    .inv-wiz-card > div:nth-child(2) > div:nth-child(2) > div:first-child { font-size: 15px !important; letter-spacing: 2px !important; }
-    .inv-wiz-card > div:nth-child(2) > div:nth-child(3) img { width: 36px !important; }
+    /* Compact letterhead on phones — the print sheet keeps its full banner.
+       Scoped to the invoice card: the receipt's step-1 also lands on
+       nth-child(2) and must keep its fields visible. */
+    #invoice-modal-card > div:nth-child(2) { padding: 8px 14px !important; }
+    #invoice-modal-card > div:nth-child(2) > div:first-child > div:last-child { display: none !important; } /* address block */
+    #invoice-modal-card > div:nth-child(2) > div:nth-child(2) > div:first-child { font-size: 15px !important; letter-spacing: 2px !important; }
+    #invoice-modal-card > div:nth-child(2) > div:nth-child(3) img { width: 36px !important; }
 
     /* Step 2: items table full-width, no 40px sheet margins */
     .inv-wiz-card #inv-items { width: calc(100% - 20px) !important; margin: 8px 10px !important; }
@@ -1425,6 +1434,34 @@ button:disabled {
     /* Step 3 (review): totals + terms stack full-width */
     .inv-wiz-card .inv-step-3 [style*="width:55%"],
     .inv-wiz-card .inv-step-3 [style*="width:35%"] { width: 100% !important; }
+
+    /* ── Quotation-specific tweaks (scoped to its card — sibling cards differ) ── */
+    #quotation-modal-card #q-items { width: calc(100% - 20px) !important; margin: 8px 10px !important; }
+    #quotation-modal-card #q-items th { font-size: 11px; padding: 8px 4px; }
+    #quotation-modal-card #q-items td { padding: 6px 4px; }
+    #quotation-modal-card .q-desc, #quotation-modal-card .q-spec { font-size: 16px !important; min-height: 40px; }
+    #quotation-modal-card .q-qty, #quotation-modal-card .q-price { font-size: 16px !important; min-height: 40px; width: 100%; }
+    /* Quote-to fields stack full width; meta (no/date) hides on step 1 */
+    #quotation-modal-card .inv-step-1 > div:last-child { display: none !important; }
+    #quotation-modal-card #q-client, #quotation-modal-card #q-phone, #quotation-modal-card #q-email { width: 100% !important; }
+    #quotation-modal-card > div:nth-child(3) { padding: 10px 14px !important; } /* validity strip */
+    #quotation-modal-card .inv-step-1 { padding: 12px 14px !important; }
+    #quotation-modal-card .inv-step-3 { padding: 10px 14px !important; }
+    #quotation-modal-card .inv-step-3 [style*="width:54%"],
+    #quotation-modal-card .inv-step-3 [style*="width:36%"] { width: 100% !important; }
+
+    /* ── Cash-receipt-specific tweaks (rows were built for the print sheet) ── */
+    #receipt-modal-card > div:first-child > div:first-child { width: 64px !important; padding: 10px !important; }
+    #receipt-modal-card > div:first-child > div:last-child { padding: 10px !important; }
+    #receipt-modal-card > div:first-child > div:last-child > div:first-child { font-size: 22px !important; }
+    #receipt-modal-card .inv-step { padding-left: 16px !important; padding-right: 16px !important; }
+    /* Serif label would run into the input on narrow screens — stack it instead */
+    #receipt-modal-card .inv-step > div[style*="align-items:center"] { flex-wrap: wrap; }
+    #receipt-modal-card .inv-step span[style*="min-width:160px"] { min-width: 0 !important; width: 100%; }
+    #receipt-modal-card .inv-step-3 { padding: 18px 16px !important; }
+    #receipt-modal-card .inv-step-3[style*="margin"] { margin: 20px 10px 30px !important; }
+    /* Review summary rows */
+    #receipt-modal-card #rec-review > div { gap: 10px; }
 
     /* Sticky bottom nav bar (lives inside the scrolling card) */
     .inv-wiz-nav {

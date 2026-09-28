@@ -89,14 +89,22 @@ function invInitWizard(){
           <button class="inv-wiz-done" onclick="invSaveAndPrint()">✓ ${__('Done')}</button>`;
         card.appendChild(nav);
     }
-    // Returning to the wizard after inventory/AI pickers rebuilds #inv-items —
-    // refresh step visibility so the mobile helper bar targets the right step.
-    const shellClose=closeModalShell;
-    if(!window._invWizPatched){
-        window._invWizPatched=true;
-        window.closeModalShell=function(){ shellClose(); if(document.querySelector('.inv-wiz-card')) invShowStep(invCurStep()); };
+    // Returning to the wizard after inventory/AI pickers rebuilds the modal —
+    // re-apply step visibility so the mobile helper bar targets the right step.
+    // Shared by every wizard modal (invoices installed it first — script order).
+    if(!window._wizShellPatched){
+        window._wizShellPatched=true;
+        const shellClose=closeModalShell;
+        window._wizOnModalReopen=function(){
+            const c=document.querySelector('.inv-wiz-card'); if(!c) return;
+            const fn={ 'invoice-modal-card':function(){ invShowStep(invCurStep()); },
+                       'quotation-modal-card':function(){ if(typeof qShowStep==='function') qShowStep(qCurStep()); },
+                       'receipt-modal-card':function(){ if(typeof recShowStep==='function') recShowStep(recCurStep()); } }[c.id];
+            if(fn) fn();
+        };
+        window.closeModalShell=function(){ shellClose(); window._wizOnModalReopen(); };
         const _pick=pickInventoryItem;
-        window.pickInventoryItem=function(id,mode){ _pick(id,mode); if(mode==='invoice') invShowStep(2); };
+        window.pickInventoryItem=function(id,mode){ _pick(id,mode); if(mode==='invoice') invShowStep(2); else if(mode==='quotation') qShowStep(2); };
     }
     if(window.matchMedia('(max-width:768px)').matches) invShowStep(1);
 }

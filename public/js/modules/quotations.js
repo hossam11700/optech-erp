@@ -10,19 +10,30 @@ function openQuotationModal(existing){
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
       <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;"><button onclick="openInventoryPicker('quotation')" style="${B('#6a1b9a')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> ${__('From Inventory')}</button><button onclick="qAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button><button onclick="qRemoveRow()" style="${B('#f44336')}">${__('− Remove Item')}</button><button onclick="qSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button><button onclick="qSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button><button onclick="showAIAssistant('quotation')" style="${B('#9c27b0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg> ${__('AI')}</button></div>
-      <div id="quotation-modal-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;">
+      <div class="inv-wiz-progress no-print-in-modal" style="display:none;">
+        <div class="inv-wiz-steps">
+          <div class="inv-wiz-dot active" data-s="1" onclick="qShowStep(1)"><span>1</span><label>${__('Client')}</label></div>
+          <div class="inv-wiz-line"></div>
+          <div class="inv-wiz-dot" data-s="2" onclick="qShowStep(2)"><span>2</span><label>${__('Items')}</label></div>
+          <div class="inv-wiz-line"></div>
+          <div class="inv-wiz-dot" data-s="3" onclick="qShowStep(3)"><span>3</span><label>${__('Review')}</label></div>
+        </div>
+      </div>
+      <div id="quotation-modal-card" class="inv-wiz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;">
         <div style="height:8px;background:linear-gradient(to right,#0b2414,#4CAF50);"></div>
         <div style="padding:14px 36px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:1px solid var(--border-color,#eee);"><div><div style="color:#1A4325;font-size:20px;font-weight:700;margin-bottom:4px;">${__('Optech IT Solutions')}</div><div style="font-size:12px;color:var(--text-muted,#666);line-height:1.6;">${__('21/2 Oriana Mall, El Mokattam<br>Mokattam • 11693 • Cairo<br>+20 1121450646 • info@optech-eg.com')}</div></div><div style="text-align:center;"><div style="color:#1A4325;letter-spacing:3px;font-size:30px;font-weight:700;">${__('QUOTATION')}</div><div style="color:var(--text-muted,#888);font-size:11px;letter-spacing:1px;margin-top:3px;">${__('PRICE OFFER')}</div></div><div style="text-align:right;"><img src="optech-green-dot copy 2.png" alt="" style="width:80px;height:auto;" onerror="this.style.display='none'"></div></div>
         <div style="background:var(--card-bg,#D6F0E0);padding:7px 36px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border-color,#c8e6c9);"><span style="font-size:12px;color:#1A4325;font-weight:600;">${__('Valid Until')}:</span><input id="q-valid" type="text" value="${rec.validUntil||_isoDate(vDate)}" style="border:1px solid #a5d6a7;border-radius:4px;padding:3px 8px;font-size:12px;color:#1A4325;font-weight:600;background:var(--card-bg,white);outline:none;font-family:inherit;"><span style="font-size:11px;color:#2E7D32;">${__('Subject to stock availability')}</span></div>
-        <div style="padding:14px 36px;display:flex;justify-content:space-between;background:var(--bg-gray,#fcfcfc);"><div><div style="color:#1A4325;font-size:14px;font-weight:700;margin-bottom:7px;border-bottom:2px solid #2E7D32;display:inline-block;padding-bottom:2px;">${__('Quote To')}</div><input id="q-client" type="text" value="${esc(rec.client||'')}" placeholder="${__('Client Name')}" style="${FLD('260px')}font-weight:700;"><input id="q-phone" type="text" value="${esc(rec.phone||'')}" placeholder="${__('Phone')}" style="${FLD('260px')}margin-top:4px;"><input id="q-email" type="email" value="${esc(rec.email||'')}" placeholder="${__('Email')}" style="${FLD('260px')}margin-top:4px;"></div><div style="text-align:right;">${metaRow('q-no',rec.id||'QUO-'+String(qNum).padStart(6,'0'),__('Quotation No'))}${metaRow('q-date',rec.date||_isoDate(t),__('Issue Date'))}${metaRow('q-by',rec.preparedBy||'',__('Prepared By'))}</div></div>
+        <div class="inv-step inv-step-1" style="padding:14px 36px;display:flex;justify-content:space-between;background:var(--bg-gray,#fcfcfc);"><div><div style="color:#1A4325;font-size:14px;font-weight:700;margin-bottom:7px;border-bottom:2px solid #2E7D32;display:inline-block;padding-bottom:2px;">${__('Quote To')}</div><input id="q-client" type="text" value="${esc(rec.client||'')}" placeholder="${__('Client Name')}" style="${FLD('260px')}font-weight:700;"><input id="q-phone" type="text" value="${esc(rec.phone||'')}" placeholder="${__('Phone')}" style="${FLD('260px')}margin-top:4px;"><input id="q-email" type="email" value="${esc(rec.email||'')}" placeholder="${__('Email')}" style="${FLD('260px')}margin-top:4px;"></div><div style="text-align:right;">${metaRow('q-no',rec.id||'QUO-'+String(qNum).padStart(6,'0'),__('Quotation No'))}${metaRow('q-date',rec.date||_isoDate(t),__('Issue Date'))}${metaRow('q-by',rec.preparedBy||'',__('Prepared By'))}</div></div>
+        <div class="inv-step inv-step-2 no-print" style="padding:0;">
         <table id="q-items" style="width:calc(100% - 72px);margin:8px 36px;border-collapse:collapse;"><thead><tr><th style="${TH()}width:28px;"></th><th style="${TH()}width:40px;">${__('Image')}</th><th style="${TH()}width:30%;">${__('Description')}</th><th style="${TH()}width:20%;">${__('Specifications')}</th><th style="${TH()}width:7%;">${__('Qty')}</th><th style="${TH()}width:13%;">${__('Unit Price')}</th><th style="${TH()}width:13%;">${__('Amount')}</th><th class="no-print-in-modal" style="${TH()}width:30px;"></th></tr></thead><tbody>${items.map(it=>qRowHTML(it)).join('')}</tbody></table>
-        <div style="padding:10px 36px;display:flex;justify-content:space-between;"><div style="width:54%;"><div style="color:#1A4325;font-weight:700;font-size:13px;margin-bottom:7px;">${__('Terms & Conditions')}</div><div id="q-terms">${(rec._terms||['الأسعار صالحة لمدة 7 أيام من تاريخ العرض.','الأسعار شاملة ضريبة القيمة المضافة 14%.','يُعتبر هذا العرض ملغياً في حالة تغيُّر سعر الصرف بأكثر من 5%.','ضمان الأجهزة وفق الشروط المعتمدة من الموزع الرسمي.']).map(tt=>qTermLine(tt)).join('')}</div><div class="no-print-in-modal" style="margin-top:5px;"><button onclick="qAddTerm()" style="background:var(--card-bg,#D6F0E0);border:1px solid #2E7D32;color:#1A4325;padding:2px 8px;border-radius:7px;cursor:pointer;font-size:10px;font-weight:700;">${__('+ Add Term')}</button></div></div>
+        <div class="inv-step inv-step-3 no-print" style="padding:10px 36px;display:flex;justify-content:space-between;"><div style="width:54%;"><div style="color:#1A4325;font-weight:700;font-size:13px;margin-bottom:7px;">${__('Terms & Conditions')}</div><div id="q-terms">${(rec._terms||['الأسعار صالحة لمدة 7 أيام من تاريخ العرض.','الأسعار شاملة ضريبة القيمة المضافة 14%.','يُعتبر هذا العرض ملغياً في حالة تغيُّر سعر الصرف بأكثر من 5%.','ضمان الأجهزة وفق الشروط المعتمدة من الموزع الرسمي.']).map(tt=>qTermLine(tt)).join('')}</div><div class="no-print-in-modal" style="margin-top:5px;"><button onclick="qAddTerm()" style="background:var(--card-bg,#D6F0E0);border:1px solid #2E7D32;color:#1A4325;padding:2px 8px;border-radius:7px;cursor:pointer;font-size:10px;font-weight:700;">${__('+ Add Term')}</button></div></div>
         <div style="width:36%;">${tRow(__('Subtotal'),'<span id="q-sub">0.00</span>')}${tRowCb('q-disc-cb',__('Discount'),`<input type="number" id="q-disc" value="${rec._discVal||0}" oninput="qCalc()" style="width:60px;border:1px solid var(--border-color,#eee);padding:3px;text-align:right;font-size:12px;">`,rec._disc===true,'qCalc()')}${tRowCb('q-tax-cb',__('VAT (14%)'),'<span id="q-tax">0.00</span>',rec._tax!==false,'qCalc()')}${tRow(__('Shipping'),`<input type="number" id="q-ship" value="${rec._ship||0}" oninput="qCalc()" style="width:60px;border:1px solid var(--border-color,#eee);padding:3px;text-align:right;font-size:12px;">`)}${tRowCb('q-inst-cb',__('Installation'),`<input type="number" id="q-inst" value="${rec._instVal||0}" oninput="qCalc()" style="width:60px;border:1px solid var(--border-color,#eee);padding:3px;text-align:right;font-size:12px;">`,rec._inst!==false,'qCalc()')}<div style="display:flex;justify-content:space-between;align-items:center;background:var(--card-bg,#D6F0E0);padding:8px;margin-top:5px;font-weight:700;font-size:15px;color:#1A4325;"><span id="q-grand">EGP 0.00</span><span>${__('TOTAL')}</span></div></div></div>
-        <div style="padding:8px 36px 22px;text-align:center;display:flex;flex-direction:column;align-items:center;"><div style="position:relative;width:200px;padding-top:14px;"><img src="Signature.png" alt="" style="width:140px;height:auto;margin-bottom:-10px;position:relative;z-index:1;" onerror="this.style.display='none'"><div style="border-top:2px solid #1A4325;width:100%;padding-top:4px;font-weight:700;font-size:12px;">${__('Authorized Signature')}</div></div></div>
-        <div style="text-align:center;padding:6px 36px 16px;font-size:11px;color:var(--text-muted,#999);border-top:1px solid var(--border-color,#eee);">${__('Thank you for considering OPTECH IT Solutions — info@optech-eg.com | +20 1121450646')}</div>
+        <div class="inv-step inv-step-3 no-print" style="padding:8px 36px 22px;text-align:center;display:flex;flex-direction:column;align-items:center;"><div style="position:relative;width:200px;padding-top:14px;"><img src="Signature.png" alt="" style="width:140px;height:auto;margin-bottom:-10px;position:relative;z-index:1;" onerror="this.style.display='none'"><div style="border-top:2px solid #1A4325;width:100%;padding-top:4px;font-weight:700;font-size:12px;">${__('Authorized Signature')}</div></div></div>
+        <div class="inv-step inv-step-3 no-print" style="text-align:center;padding:6px 36px 16px;font-size:11px;color:var(--text-muted,#999);border-top:1px solid var(--border-color,#eee);">${__('Thank you for considering OPTECH IT Solutions — info@optech-eg.com | +20 1121450646')}</div>
       </div></div>`);
     ['q-tax-cb','q-inst-cb','q-disc-cb'].forEach(id=>{const el=document.getElementById(id);if(el)el.onchange=qCalc;});
     qCalc(); makeSortable('q-terms'); makeTableDraggable('q-items', qCalc);
+    qInitWizard();
 }
 function qRowHTML(it){it=it||{};const inS=`width:100%;border:none;padding:5px;font-size:12px;background:var(--card-bg,#f9f9f9);border-radius:3px;font-family:inherit;`;const imgPrev=it.imgBase64?`<img src="${it.imgBase64}" style="width:120px;height:100px;object-fit:cover;border-radius:3px;display:block;margin-bottom:4px;">`:'<div style="width:120px;height:100px;border:2px dashed var(--border-color,#ddd);border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--text-muted,#aaa);text-align:center;margin-bottom:4px;">'+__('No image')+'</div>';return `<tr class="q-item-row"><td style="${TD()}text-align:center;padding:6px 2px;width:28px;">${DRAG_HANDLE()}</td><td style="${TD()}text-align:center;vertical-align:top;padding:6px;"><div class="q-img-preview">${imgPrev}</div><label class="no-print-in-modal" style="cursor:pointer;"><span style="font-size:10px;color:#1A4325;text-decoration:underline;">${__('Upload')}</span><input type="file" accept="image/*" class="q-img-input" onchange="qHandleImage(this)" style="display:none;"></label><input type="hidden" class="q-img-data" value="${it.imgBase64||''}"></td><td style="${TD()}vertical-align:top;"><input type="text" class="q-desc" value="${(it.desc||'').replace(/"/g,'&quot;')}" placeholder="${__('Product name...')}" style="${inS}text-align:right;"></td><td style="${TD()}vertical-align:top;"><textarea class="q-spec" placeholder="${__('Specifications...')}" rows="2" style="${inS}resize:vertical;min-height:40px;text-align:right;">${it.spec||''}</textarea></td><td style="${TD()}vertical-align:top;"><input type="number" class="q-qty" value="${it.qty||1}" oninput="qCalc()" style="${inS}text-align:center;"></td><td style="${TD()}vertical-align:top;"><input type="number" class="q-price" value="${it.price||0}" oninput="qCalc()" style="${inS}text-align:center;"></td><td class="q-total-cell" style="${TD()}font-weight:700;text-align:center;font-size:13px;vertical-align:top;padding-top:12px;">0.00</td><td class="no-print-in-modal" style="${TD()}text-align:center;vertical-align:top;"><button onclick="this.closest('tr').remove();qCalc();" style="background:none;border:none;color:#f44336;cursor:pointer;font-size:18px;line-height:1;padding:4px;">×</button></td></tr>`;}
 function qHandleImage(input){const row=input.closest('tr.q-item-row');if(!row||!input.files[0])return;const reader=new FileReader();reader.onload=e=>{const img=new Image();img.onload=()=>{const canvas=document.createElement('canvas');const maxW=400,maxH=300;let w=img.width,h=img.height;if(w>maxW){h=Math.round(h*maxW/w);w=maxW;}if(h>maxH){w=Math.round(w*maxH/h);h=maxH;}canvas.width=w;canvas.height=h;canvas.getContext('2d').drawImage(img,0,0,w,h);const small=canvas.toDataURL('image/jpeg',0.7);row.querySelector('.q-img-data').value=small;row.querySelector('.q-img-preview').innerHTML=`<img src="${small}" style="width:120px;height:100px;object-fit:cover;border-radius:3px;display:block;margin-bottom:4px;">`;};img.src=e.target.result;};reader.readAsDataURL(input.files[0]);}
@@ -42,6 +53,8 @@ async function qSaveOnly(btn){showBtnSpinner(btn,__('Saving...'));const rec=qCol
 async function qSaveAndPrint(){
     const rec=qCollect();
     await _pushQuotation(rec);
+    // Mobile wizard: saving ends the flow — close the sheet and confirm.
+    if(window.matchMedia('(max-width:768px)').matches){ toast(__('Quotation saved')); closeModalShell(); }
     _lss('printQuotationData', JSON.stringify(rec));
     const client=(rec.client||__('Client')).trim().replace(/\s+/g,'_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g,'');
     const num=(rec.id||'000').replace(/\//g,'-');
@@ -68,6 +81,96 @@ async function qSaveAndPrint(){
 function duplicateQuotation(id){const orig=db.quotations.find(x=>x.id===id);if(!orig)return;qNum++;_lss('lastQuotationNum',qNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openQuotationModal(copy);}
 
 async function downloadQuotationPDF(id){const t=DbClient.getToken();const r=await fetch('/api/pdf/quotation/'+id,{headers:{'x-auth-token':t}});if(!r.ok){alert(__('Failed to download PDF'));return;}const b=await r.blob();const cd=r.headers.get('Content-Disposition');const m=cd&&cd.match(/filename="?(.+?)"?$/);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=m?m[1]:'quotation.pdf';document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+
+// ═══ MOBILE STEPPER WIZARD (≤768px only — same pattern as the invoice one; desktop keeps the full sheet) ═══
+// Reuses the exact same DOM as desktop: CSS shows one .inv-step at a time,
+// so every existing function (qCalc, pickInventoryItem, AI fill…) works.
+function qInitWizard(){
+    const card=document.getElementById('quotation-modal-card');
+    if(!card)return;
+    const bar=document.createElement('div');
+    bar.className='inv-wiz-actions no-print-in-modal';
+    bar.style.display='none';
+    bar.innerHTML=`
+      <div class="inv-wiz-actions-s1">
+        <button onclick="showAIAssistant('quotation')">✨ ${__('AI Fill')}</button>
+      </div>
+      <div class="inv-wiz-actions-s2">
+        <button onclick="openInventoryPicker('quotation')">📦 ${__('Inventory')}</button>
+        <button onclick="qAddRow()">＋ ${__('Add Item')}</button>
+        <button onclick="qRemoveRow()">− ${__('Remove')}</button>
+      </div>
+      <div class="inv-wiz-actions-s3">
+        <button onclick="showAIAssistant('quotation')">✨ ${__('AI Fill')}</button>
+        <button onclick="qSaveOnly(this)" class="inv-wa">💾 ${__('Save Only')}</button>
+      </div>`;
+    const outer=card.parentElement;
+    outer.insertBefore(bar, card);
+    if(!card.querySelector('.inv-wiz-nav')){
+        const nav=document.createElement('div');
+        nav.className='inv-wiz-nav no-print-in-modal';
+        nav.innerHTML=`
+          <button class="inv-wiz-back" onclick="qPrevStep()">← ${__('Back')}</button>
+          <div class="inv-wiz-nav-err"></div>
+          <button class="inv-wiz-next" onclick="qNextStep()">${__('Next')} →</button>
+          <button class="inv-wiz-done" onclick="qSaveAndPrint()">✓ ${__('Done')}</button>`;
+        card.appendChild(nav);
+    }
+    if(window.matchMedia('(max-width:768px)').matches) qShowStep(1);
+}
+function qCurStep(){
+    const s=document.querySelector('.inv-wiz-card .inv-step:not([hidden])');
+    if(!s)return 1;
+    const m=s.className.match(/inv-step-(\d)/);
+    return m?+m[1]:1;
+}
+function qShowStep(n){
+    if(!window.matchMedia('(max-width:768px)').matches) return;
+    n=Math.max(1,Math.min(3,n));
+    const card=document.getElementById('quotation-modal-card');
+    if(!card)return;
+    card.querySelectorAll('.inv-step').forEach(s=>{ s.hidden=(s.className.indexOf('inv-step-'+n)<0); });
+    document.querySelectorAll('.inv-wiz-dot').forEach(d=>{ d.classList.toggle('active',+d.dataset.s===n); d.classList.toggle('done',+d.dataset.s<n); });
+    document.querySelectorAll('.inv-wiz-actions [class*=inv-wiz-actions-s]').forEach(g=>{ g.style.display=(g.className.indexOf('s'+n)>=0)?'flex':'none'; });
+    const nb=card.querySelector('.inv-wiz-back'), nx=card.querySelector('.inv-wiz-next'), dn=card.querySelector('.inv-wiz-done'), err=card.querySelector('.inv-wiz-nav-err');
+    if(nb)nb.hidden=(n===1);
+    if(nx)nx.hidden=(n===3);
+    if(dn)dn.hidden=(n!==3);
+    if(err){err.textContent='';}
+    const bar=document.querySelector('.inv-wiz-actions');
+    if(bar)bar.style.display='flex';
+    const prog=document.querySelector('.inv-wiz-progress');
+    if(prog)prog.style.display='block';
+    const sc=document.querySelector('.app-modal-overlay-scroll');
+    if(sc)sc.scrollTop=0;
+    const ov=document.getElementById('app-modal-overlay');
+    if(ov)ov.scrollTop=0;
+}
+function qValidateStep(n){
+    const g=id=>document.getElementById(id);
+    if(n===1){
+        const c=(g('q-client')?.value||'').trim();
+        if(!c){const el=g('q-client');if(el)el.focus();return __('Client name is required');}
+    }
+    if(n===2){
+        const rows=[...document.querySelectorAll('#q-items tbody tr')];
+        const has=rows.some(r=>(r.querySelector('.q-desc')?.value||'').trim()&&(parseFloat(r.querySelector('.q-qty')?.value)||0)>0);
+        if(!has)return __('Add at least one item with quantity');
+    }
+    return '';
+}
+function qNextStep(){
+    const n=qCurStep();
+    const err=qValidateStep(n);
+    if(err){
+        const el=document.querySelector('.inv-wiz-card .inv-wiz-nav-err');
+        if(el){el.textContent=err;el.style.color='#e65100';}
+        toast(err);
+        return;
+    }
+    qShowStep(n+1);
+}
+function qPrevStep(){ qShowStep(qCurStep()-1); }
 
 // ═══════════════════════════════════════════
 // LIVE VIEW REFRESH
