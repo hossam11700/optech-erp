@@ -95,10 +95,21 @@ function openDispatchModal(existingId) {
   openModalShell('<div style="position:relative;width:100%;max-width:960px;margin:auto;">' +
     '<button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;color:var(--text-color,#333);">×</button>' +
     '<div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">' +
-      '<button onclick="dispatchSaveAndPrint()" style="' + B('#1A4325') + '">' + __('🖨️ Print & Save') + '</button>' +
-      '<button onclick="dispatchSaveOnly(this)" style="' + B('#e65100') + '">' + __('💾 حفظ') + '</button>' +
+      '<button onclick="dispAddRow()" class="disp-wiz-step2only" style="' + B('#2E7D32') + '">' + __('+ إضافة صنف') + '</button>' +
+      '<button onclick="showInventoryPicker()" class="disp-wiz-step2only" style="' + B('#1565C0') + '">' + __('📦 من المخزن') + '</button>' +
+      '<button onclick="dispatchSaveAndPrint()" class="disp-wiz-saveonly" style="' + B('#1A4325') + '">' + __('🖨️ Print & Save') + '</button>' +
+      '<button onclick="dispatchSaveOnly(this)" class="disp-wiz-saveonly" style="' + B('#e65100') + '">' + __('💾 حفظ') + '</button>' +
     '</div>' +
-    '<div id="dispatch-modal-card" style="background:var(--card-bg,white);border:1px solid var(--border-color,#999);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:\'Segoe UI\',Roboto,sans-serif;overflow:hidden;">' +
+    '<div class="inv-wiz-progress no-print-in-modal" style="display:none;">' +
+      '<div class="inv-wiz-steps">' +
+        '<div class="inv-wiz-dot active" data-s="1" onclick="dispShowStep(1)"><span>1</span><label>' + __('البيانات') + '</label></div>' +
+        '<div class="inv-wiz-line"></div>' +
+        '<div class="inv-wiz-dot" data-s="2" onclick="dispShowStep(2)"><span>2</span><label>' + __('الأصناف') + '</label></div>' +
+        '<div class="inv-wiz-line"></div>' +
+        '<div class="inv-wiz-dot" data-s="3" onclick="dispShowStep(3)"><span>3</span><label>' + __('الاستلام') + '</label></div>' +
+      '</div>' +
+    '</div>' +
+    '<div id="dispatch-modal-card" class="inv-wiz-card" style="background:var(--card-bg,white);border:1px solid var(--border-color,#999);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:\'Segoe UI\',Roboto,sans-serif;overflow:hidden;">' +
       // Header
       '<div style="display:flex;align-items:stretch;border-bottom:2px solid #1A4325;">' +
         '<div style="background:#1A4325;width:140px;padding:14px;display:flex;align-items:center;justify-content:center;"><img src="optech-green-dot copy.png" alt="" style="width:100%;height:auto;" onerror="this.style.display=\'none\'"></div>' +
@@ -108,7 +119,7 @@ function openDispatchModal(existingId) {
         '</div>' +
       '</div>' +
       // Body
-      '<div style="padding:28px 36px;display:flex;flex-direction:column;gap:18px;">' +
+      '<div class="inv-step inv-step-1" style="padding:28px 36px;display:flex;flex-direction:column;gap:18px;">' +
         // Date + status
         '<div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">' +
           '<div style="display:flex;align-items:center;gap:8px;"><span style="font-size:14px;font-weight:600;color:#1A4325;">' + __('التاريخ:') + '</span><input id="disp-d" type="text" value="' + dd + '" style="' + DI('50px') + '"> / <input id="disp-m" type="text" value="' + mm + '" style="' + DI('50px') + '"> / <input id="disp-y" type="text" value="' + yy + '" style="' + DI('70px') + '"></div>' +
@@ -125,7 +136,7 @@ function openDispatchModal(existingId) {
           fld(__('جهة الصرف:'), 'disp-destination', rec.destination||'', 'rtl', true) +
         '</div>' +
         // Items table
-        '<div style="margin-top:8px;">' +
+        '<div class="inv-step inv-step-2 no-print" style="margin-top:8px;">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
             '<span style="font-size:15px;font-weight:700;color:#1A4325;">' + __('الأصناف') + '</span>' +
             '<div style="display:flex;gap:6px;">' +
@@ -150,7 +161,7 @@ function openDispatchModal(existingId) {
           '</div>' +
         '</div>' +
         // Receiving section
-        '<div style="margin-top:12px;padding:16px;background:var(--card-bg,#f9f9f9);border:1px solid var(--border-color,#ddd);border-radius:8px;">' +
+        '<div class="inv-step inv-step-3 no-print" style="margin-top:12px;padding:16px;background:var(--card-bg,#f9f9f9);border:1px solid var(--border-color,#ddd);border-radius:8px;">' +
           '<div style="font-size:14px;font-weight:700;color:#1A4325;margin-bottom:10px;">' + __('📝 استلام الأصناف') + '</div>' +
           '<div style="font-size:12px;color:var(--text-muted,#666);margin-bottom:12px;">' + __('تم استلام الأصناف بدون كسر وتسلم بحالة جيدة.') + '</div>' +
           '<div style="display:flex;gap:24px;flex-wrap:wrap;">' +
@@ -165,7 +176,113 @@ function openDispatchModal(existingId) {
       // Footer
       '<div style="display:flex;height:10px;width:100%;"><div style="background:#0b2414;flex:1;"></div><div style="background:#1A4325;flex:1;"></div><div style="background:#2E7D32;flex:1;"></div><div style="background:#4CAF50;flex:1;"></div></div>' +
     '</div></div>');
+
+  dispInitWizard();
 }
+// ═══ MOBILE STEPPER WIZARD (≤768px — same shared pattern as the other wizards) ═══
+// Steps: البيانات → الأصناف → الاستلام. Reuses the same DOM; CSS shows one
+// .inv-step at a time so every existing function keeps working.
+function dispInitWizard(){
+  var card=document.getElementById('dispatch-modal-card');
+  if(!card)return;
+  var bar=document.createElement('div');
+  bar.className='inv-wiz-actions no-print-in-modal';
+  bar.style.display='none';
+  bar.innerHTML=
+    '<div class="inv-wiz-actions-s1">' +
+      '<button onclick="document.getElementById(\'disp-warehouse\').focus()">🏭 ' + __('المستودع') + '</button>' +
+    '</div>' +
+    '<div class="inv-wiz-actions-s2">' +
+      '<button onclick="dispAddRow()">＋ ' + __('+ إضافة صنف') + '</button>' +
+      '<button onclick="showInventoryPicker()">📦 ' + __('من المخزن') + '</button>' +
+    '</div>' +
+    '<div class="inv-wiz-actions-s3">' +
+      '<button onclick="dispatchSaveOnly(this)" class="inv-wa">💾 ' + __('💾 حفظ') + '</button>' +
+    '</div>';
+  card.parentElement.insertBefore(bar, card);
+  if(!card.querySelector('.inv-wiz-nav')){
+    var nav=document.createElement('div');
+    nav.className='inv-wiz-nav no-print-in-modal';
+    nav.innerHTML=
+      '<button class="inv-wiz-back" onclick="dispPrevStep()">← ' + __('Back') + '</button>' +
+      '<div class="inv-wiz-nav-err"></div>' +
+      '<button class="inv-wiz-next" onclick="dispNextStep()">' + __('Next') + ' →</button>' +
+      '<button class="inv-wiz-done" onclick="dispatchSaveAndPrint()">✓ ' + __('Done') + '</button>';
+    card.appendChild(nav);
+  }
+  if(!window._wizShellPatched){
+    window._wizShellPatched=true;
+    var shellClose=closeModalShell;
+    window._wizOnModalReopen=function(){
+      var c=document.querySelector('.inv-wiz-card'); if(!c) return;
+      var fn={ 'invoice-modal-card':function(){ invShowStep(invCurStep()); },
+               'quotation-modal-card':function(){ if(typeof qShowStep==='function') qShowStep(qCurStep()); },
+               'receipt-modal-card':function(){ if(typeof recShowStep==='function') recShowStep(recCurStep()); },
+               'po-modal-card':function(){ if(typeof poShowStep==='function') poShowStep(poCurStep()); },
+               'dispatch-modal-card':function(){ if(typeof dispShowStep==='function') dispShowStep(dispCurStep()); } }[c.id];
+      if(fn) fn();
+    };
+    window.closeModalShell=function(){ shellClose(); window._wizOnModalReopen(); };
+    var _pick=pickInventoryItem;
+    window.pickInventoryItem=function(id,mode){ _pick(id,mode); if(mode==='invoice') invShowStep(2); else if(mode==='quotation') qShowStep(2); };
+  }
+  if(window.matchMedia('(max-width:768px)').matches) dispShowStep(1);
+}
+function dispCurStep(){
+  var s=document.querySelector('.inv-wiz-card .inv-step:not([hidden])');
+  if(!s)return 1;
+  var m=s.className.match(/inv-step-(\d)/);
+  return m?+m[1]:1;
+}
+function dispShowStep(n){
+  if(!window.matchMedia('(max-width:768px)').matches) return;
+  n=Math.max(1,Math.min(3,n));
+  var card=document.getElementById('dispatch-modal-card');
+  if(!card)return;
+  card.querySelectorAll('.inv-step').forEach(function(s){ s.hidden=(s.className.indexOf('inv-step-'+n)<0); });
+  document.querySelectorAll('.inv-wiz-dot').forEach(function(d){ d.classList.toggle('active',+d.dataset.s===n); d.classList.toggle('done',+d.dataset.s<n); });
+  document.querySelectorAll('.inv-wiz-actions [class*=inv-wiz-actions-s]').forEach(function(g){ g.style.display=(g.className.indexOf('s'+n)>=0)?'flex':'none'; });
+  var nb=card.querySelector('.inv-wiz-back'), nx=card.querySelector('.inv-wiz-next'), dn=card.querySelector('.inv-wiz-done'), err=card.querySelector('.inv-wiz-nav-err');
+  if(nb)nb.hidden=(n===1);
+  if(nx)nx.hidden=(n===3);
+  if(dn)dn.hidden=(n!==3);
+  if(err){err.textContent='';}
+  var isMobile=window.matchMedia('(max-width:768px)').matches;
+  var bar=document.querySelector('.inv-wiz-actions');
+  if(bar)bar.style.display=isMobile?'flex':'none';
+  var prog=document.querySelector('.inv-wiz-progress');
+  if(prog)prog.style.display=isMobile?'block':'none';
+  var sc=document.querySelector('.app-modal-overlay-scroll');
+  if(sc)sc.scrollTop=0;
+  var ov=document.getElementById('app-modal-overlay');
+  if(ov)ov.scrollTop=0;
+}
+function dispValidateStep(n){
+  var g=function(id){ return document.getElementById(id); };
+  if(n===1){
+    if(!(g('disp-warehouse')?.value||'').trim())return __('Warehouse is required');
+    if(!(g('disp-destination')?.value||'').trim())return __('Destination is required');
+  }
+  if(n===2){
+    var rows=document.querySelectorAll('#disp-items-body tr');
+    var has=false;
+    for(var i=0;i<rows.length;i++){ var nm=rows[i].querySelector('[data-disp-field=name]'); if(nm&&(nm.value||'').trim()){has=true;break;} }
+    if(!has)return __('Add at least one item');
+  }
+  return '';
+}
+function dispNextStep(){
+  var n=dispCurStep();
+  var err=dispValidateStep(n);
+  if(err){
+    var el=document.querySelector('.inv-wiz-card .inv-wiz-nav-err');
+    if(el){el.textContent=err;el.style.color='#e65100';}
+    toast(err);
+    return;
+  }
+  dispShowStep(n+1);
+}
+function dispPrevStep(){ dispShowStep(dispCurStep()-1); }
 
 function dispatchItemRowHtml(idx, item) {
   var IT = function(w) { return 'width:' + w + ';padding:6px 4px;border:1px solid var(--border-color,#ddd);background:var(--card-bg,white);color:var(--text-color,#333);font-size:13px;text-align:center;outline:none;font-family:inherit;'; };
@@ -307,14 +424,28 @@ async function _pushDispatch(rec) {
 }
 
 async function dispatchSaveOnly(btn) {
+  if(dispatchSaveOnly._busy)return;dispatchSaveOnly._busy=true;
+  try{
   showBtnSpinner(btn, __('جاري الحفظ…'));
   await _pushDispatch(dispatchCollect());
   toast(__('✅ تم حفظ إذن الصرف'));
+  if(window.matchMedia('(max-width:768px)').matches){ closeModalShell(); return; }
   if (btn) { btn.textContent = __('✅ تم الحفظ!'); btn.style.background = '#2E7D32'; btn.disabled = false; setTimeout(function(){ btn.textContent = __('💾 حفظ'); btn.style.background = '#e65100'; }, 2000); }
+  }finally{ dispatchSaveOnly._busy=false; }
 }
 
 async function dispatchSaveAndPrint() {
+  if(dispatchSaveAndPrint._busy) return; // reentrancy guard — re-fired evaluations once duplicated records
+  dispatchSaveAndPrint._busy=true;
+  try{
   var rec = dispatchCollect();
+  // Mobile wizard: saving ends the flow — close and confirm (no print dialog).
+  if(window.matchMedia('(max-width:768px)').matches){
+    await _pushDispatch(rec);
+    toast(__('✅ تم حفظ إذن الصرف'));
+    closeModalShell();
+    return;
+  }
   await _pushDispatch(rec);
   _lss('printDispatchData', JSON.stringify(rec));
   document.querySelectorAll('iframe.optech-print-frame').forEach(function(f){ try { f.remove(); } catch(_){} });
@@ -332,6 +463,7 @@ async function dispatchSaveAndPrint() {
       }
     }, 0);
   };
+  }finally{ dispatchSaveAndPrint._busy=false; }
 }
 
 async function deleteDispatch(id) {

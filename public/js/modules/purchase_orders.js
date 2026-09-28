@@ -71,12 +71,21 @@ function openPOModal(existing) {
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">${__('×')}</button>
       <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
-        <button onclick="poAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button>
-        <button onclick="poRemoveRow()" style="${B('#f44336')}">${__('− Remove')}</button>
-        <button onclick="poSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button>
-        <button onclick="poSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button>
+        <button onclick="poAddRow()" class="po-wiz-step2only" style="${B('#4CAF50')}">${__('+ Add Item')}</button>
+        <button onclick="poRemoveRow()" class="po-wiz-step2only" style="${B('#f44336')}">${__('− Remove')}</button>
+        <button onclick="poSaveAndPrint()" class="po-wiz-saveonly" style="${B('#1A4325')}">${__('Print & Save')}</button>
+        <button onclick="poSaveOnly(this)" class="po-wiz-saveonly" style="${B('#e65100')}">${__('Save Only')}</button>
       </div>
-      <div id="po-modal-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;">
+      <div class="inv-wiz-progress no-print-in-modal" style="display:none;">
+        <div class="inv-wiz-steps">
+          <div class="inv-wiz-dot active" data-s="1" onclick="poShowStep(1)"><span>1</span><label>${__('Vendor')}</label></div>
+          <div class="inv-wiz-line"></div>
+          <div class="inv-wiz-dot" data-s="2" onclick="poShowStep(2)"><span>2</span><label>${__('Items')}</label></div>
+          <div class="inv-wiz-line"></div>
+          <div class="inv-wiz-dot" data-s="3" onclick="poShowStep(3)"><span>3</span><label>${__('Review')}</label></div>
+        </div>
+      </div>
+      <div id="po-modal-card" class="inv-wiz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;">
         <div style="height:8px;background:linear-gradient(to right,#0b2414,#2E7D32);"></div>
         <div style="padding:14px 36px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:1px solid var(--border-color,#eee);">
           <div><div style="color:#1A4325;font-size:20px;font-weight:700;margin-bottom:3px;">${__('Optech IT Solutions')}</div><div style="font-size:11px;color:var(--text-muted,#666);">+20 1121450646 • info@optech-eg.com</div></div>
@@ -88,7 +97,7 @@ function openPOModal(existing) {
           <span>www.optech-eg.com</span>
         </div>
 
-        <div style="padding:14px 36px;display:grid;grid-template-columns:1fr 1fr;gap:24px;border-bottom:1px solid var(--border-color,#eee);">
+        <div class="inv-step inv-step-1" style="padding:14px 36px;display:grid;grid-template-columns:1fr 1fr;gap:24px;border-bottom:1px solid var(--border-color,#eee);">
           <div>
             <div style="color:#1A4325;font-size:14px;font-weight:700;margin-bottom:8px;border-bottom:2px solid #2E7D32;display:inline-block;padding-bottom:2px;">${__('VENDOR')}</div>
             <select id="po-supplier" onchange="poSyncSupplier()" style="display:block;width:100%;border:1px solid #a5d6a7;padding:6px;border-radius:4px;font-size:13px;font-family:inherit;background:var(--card-bg,white);margin-bottom:4px;">
@@ -155,7 +164,7 @@ function openPOModal(existing) {
           </label>
         </div>
 
-        <table id="po-items" style="width:calc(100% - 72px);margin:10px 36px;border-collapse:collapse;">
+        <table id="po-items" class="inv-step inv-step-2 no-print" style="width:calc(100% - 72px);margin:10px 36px;border-collapse:collapse;">
           <thead><tr>
             <th style="${TH()}width:6%;">${__('#')}</th>
             <th style="${TH()}width:52%;">${__('Description')}</th>
@@ -166,7 +175,7 @@ function openPOModal(existing) {
           <tbody>${items.map((it, i) => poRowHTML(it.desc, it.qty, it.priceEGP, i + 1)).join('')}</tbody>
         </table>
 
-        <div style="padding:10px 36px;display:flex;flex-wrap:wrap;gap:20px;">
+        <div class="inv-step inv-step-3 no-print" style="padding:10px 36px;display:flex;flex-wrap:wrap;gap:20px;">
           <div style="width:50%;min-width:280px;flex:1;">
             <div style="color:#1A4325;font-weight:700;font-size:13px;margin-bottom:6px;">${__('Comments / Special Instructions')}</div>
             <textarea id="po-notes" style="width:100%;border:1px solid var(--border-color,#ddd);padding:6px;border-radius:4px;font-size:12px;font-family:inherit;resize:vertical;min-height:60px;background:var(--card-bg,white);color:var(--text-color,#333);">${escapeHtml(rec.notes || '')}</textarea>
@@ -200,7 +209,7 @@ function openPOModal(existing) {
           </div>
         </div>
 
-        <div style="padding:14px 36px 10px;display:flex;justify-content:space-between;align-items:flex-end;border-top:1px solid var(--border-color,#eee);">
+        <div class="inv-step inv-step-3 no-print" style="padding:14px 36px 10px;display:flex;justify-content:space-between;align-items:flex-end;border-top:1px solid var(--border-color,#eee);">
           <div style="width:55%;font-size:11px;color:var(--text-muted,#666);">
             <p>${__('If you have any questions about this purchase order, please contact')}</p>
             <p style="margin-top:2px;"><strong style="color:#1A4325;">${__('Optech IT Solutions')}</strong> — +20 1121450646 — info@optech-eg.com</p>
@@ -236,7 +245,111 @@ function openPOModal(existing) {
     };
 
     poCalc(); makeSortable('po-term-items');
+    poInitWizard();
 }
+// ═══ MOBILE STEPPER WIZARD (≤768px only — same shared pattern as invoices/quotations/receipts) ═══
+// Reuses the exact same DOM: CSS shows one .inv-step at a time, so poCalc,
+// poSyncSupplier and every existing function keep working.
+function poInitWizard(){
+    const card=document.getElementById('po-modal-card');
+    if(!card)return;
+    const bar=document.createElement('div');
+    bar.className='inv-wiz-actions no-print-in-modal';
+    bar.style.display='none';
+    bar.innerHTML=`
+      <div class="inv-wiz-actions-s1">
+        <button onclick="document.getElementById('po-supplier').focus()">🏢 ${__('Vendor')}</button>
+      </div>
+      <div class="inv-wiz-actions-s2">
+        <button onclick="poAddRow()">＋ ${__('Add Item')}</button>
+        <button onclick="poRemoveRow()">− ${__('Remove')}</button>
+      </div>
+      <div class="inv-wiz-actions-s3">
+        <button onclick="poSaveOnly(this)" class="inv-wa">💾 ${__('Save Only')}</button>
+      </div>`;
+    const outer=card.parentElement;
+    outer.insertBefore(bar, card);
+    if(!card.querySelector('.inv-wiz-nav')){
+        const nav=document.createElement('div');
+        nav.className='inv-wiz-nav no-print-in-modal';
+        nav.innerHTML=`
+          <button class="inv-wiz-back" onclick="poPrevStep()">← ${__('Back')}</button>
+          <div class="inv-wiz-nav-err"></div>
+          <button class="inv-wiz-next" onclick="poNextStep()">${__('Next')} →</button>
+          <button class="inv-wiz-done" onclick="poSaveAndPrint()">✓ ${__('Done')}</button>`;
+        card.appendChild(nav);
+    }
+    if(!window._wizShellPatched){
+        window._wizShellPatched=true;
+        const shellClose=closeModalShell;
+        window._wizOnModalReopen=function(){
+            const c=document.querySelector('.inv-wiz-card'); if(!c) return;
+            const fn={ 'invoice-modal-card':function(){ invShowStep(invCurStep()); },
+                       'quotation-modal-card':function(){ if(typeof qShowStep==='function') qShowStep(qCurStep()); },
+                       'receipt-modal-card':function(){ if(typeof recShowStep==='function') recShowStep(recCurStep()); },
+                       'po-modal-card':function(){ if(typeof poShowStep==='function') poShowStep(poCurStep()); },
+                       'dispatch-modal-card':function(){ if(typeof dispShowStep==='function') dispShowStep(dispCurStep()); } }[c.id];
+            if(fn) fn();
+        };
+        window.closeModalShell=function(){ shellClose(); window._wizOnModalReopen(); };
+        const _pick=pickInventoryItem;
+        window.pickInventoryItem=function(id,mode){ _pick(id,mode); if(mode==='invoice') invShowStep(2); else if(mode==='quotation') qShowStep(2); };
+    }
+    if(window.matchMedia('(max-width:768px)').matches) poShowStep(1);
+}
+function poCurStep(){
+    const s=document.querySelector('.inv-wiz-card .inv-step:not([hidden])');
+    if(!s)return 1;
+    const m=s.className.match(/inv-step-(\d)/);
+    return m?+m[1]:1;
+}
+function poShowStep(n){
+    if(!window.matchMedia('(max-width:768px)').matches) return;
+    n=Math.max(1,Math.min(3,n));
+    const card=document.getElementById('po-modal-card');
+    if(!card)return;
+    card.querySelectorAll('.inv-step').forEach(s=>{ s.hidden=(s.className.indexOf('inv-step-'+n)<0); });
+    document.querySelectorAll('.inv-wiz-dot').forEach(d=>{ d.classList.toggle('active',+d.dataset.s===n); d.classList.toggle('done',+d.dataset.s<n); });
+    document.querySelectorAll('.inv-wiz-actions [class*=inv-wiz-actions-s]').forEach(g=>{ g.style.display=(g.className.indexOf('s'+n)>=0)?'flex':'none'; });
+    const nb=card.querySelector('.inv-wiz-back'), nx=card.querySelector('.inv-wiz-next'), dn=card.querySelector('.inv-wiz-done'), err=card.querySelector('.inv-wiz-nav-err');
+    if(nb)nb.hidden=(n===1);
+    if(nx)nx.hidden=(n===3);
+    if(dn)dn.hidden=(n!==3);
+    if(err){err.textContent='';}
+    const isMobile=window.matchMedia('(max-width:768px)').matches;
+    const bar=document.querySelector('.inv-wiz-actions');
+    if(bar)bar.style.display=isMobile?'flex':'none';
+    const prog=document.querySelector('.inv-wiz-progress');
+    if(prog)prog.style.display=isMobile?'block':'none';
+    const sc=document.querySelector('.app-modal-overlay-scroll');
+    if(sc)sc.scrollTop=0;
+    const ov=document.getElementById('app-modal-overlay');
+    if(ov)ov.scrollTop=0;
+}
+function poValidateStep(n){
+    if(n===1){
+        const sup=(document.getElementById('po-supplier-custom')?.value||document.getElementById('po-supplier')?.value||'').trim();
+        if(!sup)return __('Supplier name is required');
+    }
+    if(n===2){
+        const rows=[...document.querySelectorAll('#po-items tbody tr')];
+        const has=rows.some(r=>(r.querySelector('.po-desc')?.value||'').trim()&&(parseFloat(r.querySelector('.po-qty')?.value)||0)>0);
+        if(!has)return __('Add at least one item');
+    }
+    return '';
+}
+function poNextStep(){
+    const n=poCurStep();
+    const err=poValidateStep(n);
+    if(err){
+        const el=document.querySelector('.inv-wiz-card .inv-wiz-nav-err');
+        if(el){el.textContent=err;el.style.color='#e65100';}
+        toast(err);
+        return;
+    }
+    poShowStep(n+1);
+}
+function poPrevStep(){ poShowStep(poCurStep()-1); }
 function poTermLine(text){return `<div class="term-item" style="display:flex;align-items:center;gap:4px;margin-bottom:2px;"><span class="drag-handle no-print-in-modal" draggable="true" style="cursor:grab;font-size:13px;color:#999;user-select:none;padding:0 4px;touch-action:none;">⠿</span><button class="no-print-in-modal" onclick="this.parentElement.remove()" style="background:none;border:none;color:#f44336;cursor:pointer;font-size:13px;padding:0 2px;">×</button><span style="color:var(--text-muted,#999);">•</span><input type="text" value="${(text||'').replace(/"/g,'&quot;')}" style="border:none;background:transparent;width:100%;font-size:11px;color:var(--text-muted,#555);padding:2px;font-family:inherit;outline:none;"></div>`;}
 function poAddTerm(){document.getElementById('po-term-items').insertAdjacentHTML('beforeend',poTermLine(''));}
 
@@ -346,20 +459,33 @@ async function _pushPO(rec) {
 }
 
 async function poSaveOnly(btn) {
+    if(poSaveOnly._busy)return;poSaveOnly._busy=true;
+    try{
     if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner"></span> ' + __('Saving…'); }
     const rec = poCollect();
     if (rec._items.length === 0) { toast(__('Add at least one item')); if (btn) { btn.disabled = false; btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> ' + __('Save'); } return; }
     await _pushPO(rec);
     toast(__('Purchase order saved'));
-    closeModalShell();
+    if(window.matchMedia('(max-width:768px)').matches){ closeModalShell(); return; }
     logActivity('add', (db.purchase_orders.find(x => x.id === rec.id) ? __('Updated') : __('Created')) + ' ' + __('purchase order #') + rec.id);
     renderPurchaseOrders(document.getElementById('view-container'));
     if (btn) { btn.textContent = __('Saved!'); btn.style.background = '#2E7D32'; btn.disabled = false; setTimeout(() => { btn.textContent = __('Save Only'); btn.style.background = '#e65100'; }, 2000); }
+    }finally{ poSaveOnly._busy=false; }
 }
 
 async function poSaveAndPrint() {
+    if(poSaveAndPrint._busy) return; // reentrancy guard — re-fired evaluations once duplicated records
+    poSaveAndPrint._busy=true;
+    try{
     const rec = poCollect();
     if (rec._items.length === 0) { toast(__('Add at least one item')); return; }
+    // Mobile wizard: saving ends the flow — close and confirm (no print dialog).
+    if(window.matchMedia('(max-width:768px)').matches){
+        await _pushPO(rec);
+        toast(__('Purchase order saved'));
+        closeModalShell();
+        return;
+    }
     _lss('printPOData', JSON.stringify(rec));
     const supplier = (rec.supplier || 'Supplier').trim().replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g, '');
     const num = (rec.id || '000').replace(/\//g, '-');
@@ -382,6 +508,7 @@ async function poSaveAndPrint() {
         }, 0);
     };
     setTimeout(async () => await _pushPO(rec), 50);
+    }finally{ poSaveAndPrint._busy=false; }
 }
 
 function printPO(id) {

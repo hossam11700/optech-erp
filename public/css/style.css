@@ -1384,7 +1384,9 @@ button:disabled {
     /* Quotation & receipt toolbars are flat divs too — hide when a wizard card
        is present (they precede their card inside the same wrapper). */
     #app-modal-overlay > div > .no-print-in-modal:first-of-type:has(button[onclick*="qSaveAndPrint"]),
-    #app-modal-overlay > div > .no-print-in-modal:first-of-type:has(button[onclick*="recSaveAndPrint"]) { display: none !important; }
+    #app-modal-overlay > div > .no-print-in-modal:first-of-type:has(button[onclick*="recSaveAndPrint"]),
+    #app-modal-overlay > div > .no-print-in-modal:first-of-type:has(button[onclick*="poSaveAndPrint"]),
+    #app-modal-overlay > div > .no-print-in-modal:first-of-type:has(button[onclick*="dispatchSaveAndPrint"]) { display: none !important; }
 
     /* Progress header */
     .inv-wiz-progress {
@@ -1476,6 +1478,29 @@ button:disabled {
     #quotation-modal-card .inv-step-3 [style*="width:54%"],
     #quotation-modal-card .inv-step-3 [style*="width:36%"] { width: 100% !important; }
 
+    /* ── Purchase-order-specific tweaks (scoped to its card) ── */
+    #po-modal-card .inv-step-1 { padding: 12px 14px !important; }
+    #po-modal-card .inv-step-1 > div:first-child,
+    #po-modal-card .inv-step-1 > div:last-child { padding: 0 !important; }
+    #po-modal-card #po-items { width: calc(100% - 20px) !important; margin: 8px 10px !important; }
+    #po-modal-card #po-items th { font-size: 11px; padding: 8px 4px; }
+    #po-modal-card #po-items td { padding: 6px 4px; }
+    #po-modal-card .po-desc { font-size: 16px !important; min-height: 40px; }
+    #po-modal-card .po-qty, #po-modal-card .po-price { font-size: 16px !important; min-height: 40px; width: 100%; }
+    #po-modal-card .inv-step-3 { padding: 10px 14px !important; }
+    #po-modal-card .inv-step-3 [style*="width:50%"],
+    #po-modal-card .inv-step-3 [style*="width:35%"] { width: 100% !important; }
+    #po-modal-card #po-notes { font-size: 16px !important; min-height: 60px; }
+
+    /* ── Dispatch-note-specific tweaks (scoped to its card) ── */
+    #dispatch-modal-card .inv-step { padding-left: 16px !important; padding-right: 16px !important; }
+    #dispatch-modal-card .inv-step-1 { padding-top: 18px !important; }
+    #dispatch-modal-card #disp-items-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    #dispatch-modal-card #disp-items-table th, #dispatch-modal-card #disp-items-table td { white-space: nowrap; }
+    #dispatch-modal-card [data-disp-field="name"], #dispatch-modal-card [data-disp-field="qty"] { font-size: 16px !important; min-height: 40px; }
+    #dispatch-modal-card .inv-step-3 { padding: 18px 16px !important; }
+    #dispatch-modal-card .inv-step-3 > div[style*="flex-wrap"] { flex-direction: column; gap: 8px !important; }
+
     /* ── Cash-receipt-specific tweaks (rows were built for the print sheet) ── */
     #receipt-modal-card > div:first-child > div:first-child { width: 64px !important; padding: 10px !important; }
     #receipt-modal-card > div:first-child > div:last-child { padding: 10px !important; }
@@ -1561,4 +1586,6 @@ button:disabled {
 /* Desktop: never show wizard chrome even if JS state leaked */
 @media (min-width: 769px) {
     .inv-wiz-progress, .inv-wiz-nav, .inv-wiz-actions { display: none !important; }
+    .inv-wiz-card .inv-step { display: block !important; }
+    .po-wiz-step2only, .po-wiz-saveonly, .disp-wiz-step2only, .disp-wiz-saveonly { display: inline-block; }
 }
