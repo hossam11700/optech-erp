@@ -83,6 +83,22 @@ app.use(helmet({
   }
 }));
 
+// Print templates are loaded into a hidden same-origin iframe by the
+// save-and-print flows (invoices, quotations, receipts, POs, dispatch
+// notes). helmet's global frame-ancestors 'none' blocks that iframe, so
+// the print dialog never opens. Relax ONLY /print/ pages to allow
+// same-origin framing; every other response keeps frame-ancestors 'none'
+// (anti-clickjacking intact, foreign origins still blocked).
+app.use((req, res, next) => {
+  if (req.path.startsWith('/print/')) {
+    const csp = res.getHeader('Content-Security-Policy');
+    if (typeof csp === 'string') {
+      res.setHeader('Content-Security-Policy', csp.replace(/frame-ancestors\s+'none'/, "frame-ancestors 'self'"));
+    }
+  }
+  next();
+});
+
 const loginLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 10,

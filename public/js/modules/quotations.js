@@ -113,7 +113,7 @@ async function qSaveAndPrint(){
     const iframe = document.createElement('iframe');
     iframe.className = 'optech-print-frame';
     iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
-    iframe.src = 'print/QUOTATION.html?id=' + rec.id + '&print=true';
+    iframe.src = 'print/Quotation.html?id=' + rec.id + '&print=true';
     document.body.appendChild(iframe);
     iframe.onload = function() {
         setTimeout(() => {
