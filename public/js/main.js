@@ -1427,4 +1427,17 @@ function _printViaFrame(templatePath, recordId, docTitle){
     };
 }
 
+// Open the print template for a saved record in a NEW TAB with printing
+// DISABLED (print=false), so the user can review it and hit Ctrl/Cmd+P
+// manually. This is the manual fallback for environments where the hidden
+// iframe's print() is blocked by the browser (autoplay/print policies).
+// The template reads the record from the same localStorage key the
+// hidden-iframe flow uses; nothing here ever calls window.print().
+function _openPrintPreview(templatePath, recordId){
+    _lss('optech_print_preview_target', templatePath);
+    const url = templatePath + '?id=' + encodeURIComponent(recordId) + '&print=false';
+    const w = window.open(url, '_blank');
+    if (!w) toast(__('Pop-up blocked — allow pop-ups for this site to preview'), 'warn');
+}
+
 // ... (rest of the code remains the same)

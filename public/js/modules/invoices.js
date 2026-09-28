@@ -13,6 +13,7 @@ function openInvoiceModal(existing){
         <button onclick="invAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button>
         <button onclick="invRemoveRow()" class="inv-wiz-step2only" style="${B('#f44336')}">${__('− Remove')}</button>
         <button onclick="invSaveAndPrint()" class="inv-wiz-saveonly" style="${B('#1A4325')}">${__('Print & Save')}</button>
+        <button onclick="invPrintPreview()" class="inv-wiz-saveonly" style="${B('#1565C0')}">${__('Print Preview')}</button>
         <button onclick="invSaveOnly(this)" class="inv-wiz-saveonly" style="${B('#e65100')}">${__('Save Only')}</button>
         <button onclick="showAIAssistant('invoice')" style="${B('#9c27b0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg> ${__('AI')}</button>
         <button onclick="openCostCalculator()" style="${B('#1565C0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/><line x1="17" y1="17" x2="22" y2="17"/></svg> ${__('Cost Calc')}</button>
@@ -228,6 +229,13 @@ async function invSaveAndPrint(){
     const date=(rec.date||'').replace(/-/g,'').replace(/\//g,'');
     _printViaFrame('print/INVOICE.html', rec.id, client+'_INV-'+num+'_'+date);
 }
+// Manual print fallback: open the filled template in a new tab (print=false),
+// for browsers where the hidden iframe's print() is blocked.
+function invPrintPreview(){
+    const rec = invCollect();
+    _lss('printInvoiceData', JSON.stringify(rec));
+    _openPrintPreview('print/INVOICE.html', rec.id || 'PREVIEW');
+}
 
 function duplicateInvoice(id){const orig=db.invoices.find(x=>x.id===id);if(!orig)return;invNum++;_lss('lastInvoiceNum',invNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openInvoiceModal(copy);}
 
@@ -244,6 +252,9 @@ function printInvoiceDirect(invoiceId) {
     const num=(invoice.id||'000').replace(/\//g,'-');
     const date=(invoice.date||'').replace(/-/g,'').replace(/\//g,'');
     _printViaFrame('print/INVOICE.html', invoiceId, client+'_INV-'+num+'_'+date);
+}
+function invPrintPreviewSaved(invoiceId) {
+    _openPrintPreview('print/INVOICE.html', invoiceId);
 }
 
 // ═══════════════════════════════════════════

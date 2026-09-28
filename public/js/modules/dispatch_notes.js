@@ -98,6 +98,7 @@ function openDispatchModal(existingId) {
       '<button onclick="dispAddRow()" class="disp-wiz-step2only" style="' + B('#2E7D32') + '">' + __('+ إضافة صنف') + '</button>' +
       '<button onclick="showInventoryPicker()" class="disp-wiz-step2only" style="' + B('#1565C0') + '">' + __('📦 من المخزن') + '</button>' +
       '<button onclick="dispatchSaveAndPrint()" class="disp-wiz-saveonly" style="' + B('#1A4325') + '">' + __('🖨️ Print & Save') + '</button>' +
+      '<button onclick="dispPrintPreview()" class="disp-wiz-saveonly" style="' + B('#1565C0') + '">' + __('Print Preview') + '</button>' +
       '<button onclick="dispatchSaveOnly(this)" class="disp-wiz-saveonly" style="' + B('#e65100') + '">' + __('💾 حفظ') + '</button>' +
     '</div>' +
     '<div class="inv-wiz-progress no-print-in-modal" style="display:none;">' +
@@ -450,6 +451,14 @@ async function dispatchSaveAndPrint() {
   _lss('printDispatchData', JSON.stringify(rec));
   _printViaFrame('print/Dispatch-Note.html', rec.id);
   }finally{ dispatchSaveAndPrint._busy=false; }
+}
+
+// Manual print fallback: open the filled template in a new tab (print=false),
+// for browsers where the hidden iframe's print() is blocked.
+function dispPrintPreview(){
+  var rec = dispatchCollect();
+  _lss('printDispatchData', JSON.stringify(rec));
+  _openPrintPreview('print/Dispatch-Note.html', rec.id || 'PREVIEW');
 }
 
 async function deleteDispatch(id) {

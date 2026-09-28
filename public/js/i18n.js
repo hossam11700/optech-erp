@@ -906,6 +906,7 @@
     "Destination is required": "جهة الصرف مطلوبة",
     "Send via WhatsApp": "إرسال واتساب",
     "Download PDF": "تحميل PDF",
+    "Print Preview": "معاينة الطباعة",
     "No phone number saved for this client": "لا يوجد رقم هاتف لهذا العميل",
     "Inventory": "المخزون"
   };

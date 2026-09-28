@@ -74,6 +74,7 @@ function openPOModal(existing) {
         <button onclick="poAddRow()" class="po-wiz-step2only" style="${B('#4CAF50')}">${__('+ Add Item')}</button>
         <button onclick="poRemoveRow()" class="po-wiz-step2only" style="${B('#f44336')}">${__('− Remove')}</button>
         <button onclick="poSaveAndPrint()" class="po-wiz-saveonly" style="${B('#1A4325')}">${__('Print & Save')}</button>
+        <button onclick="poPrintPreview()" class="po-wiz-saveonly" style="${B('#1565C0')}">${__('Print Preview')}</button>
         <button onclick="poSaveOnly(this)" class="po-wiz-saveonly" style="${B('#e65100')}">${__('Save Only')}</button>
       </div>
       <div class="inv-wiz-progress no-print-in-modal" style="display:none;">
@@ -494,6 +495,14 @@ async function poSaveAndPrint() {
     setTimeout(async () => await _pushPO(rec), 50);
     }finally{ poSaveAndPrint._busy=false; }
 }
+// Manual print fallback: open the filled template in a new tab (print=false),
+// for browsers where the hidden iframe's print() is blocked.
+function poPrintPreview(){
+    const rec = poCollect();
+    if (rec._items.length === 0) { toast(__('Add at least one item')); return; }
+    _lss('printPOData', JSON.stringify(rec));
+    _openPrintPreview('print/PURCHASE_ORDER.html', rec.id || 'PREVIEW');
+}
 
 function printPO(id) {
     const rec = db.purchase_orders.find(x => x.id === id);
@@ -503,6 +512,9 @@ function printPO(id) {
     const num = (rec.id || '000').replace(/\//g, '-');
     const date = (rec.date || '').replace(/-/g, '').replace(/\//g, '');
     _printViaFrame('print/PURCHASE_ORDER.html', id, supplier + '_PO-' + num + '_' + date);
+}
+function poPrintPreviewSaved(id) {
+    _openPrintPreview('print/PURCHASE_ORDER.html', id);
 }
 
 function duplicatePO(id) {

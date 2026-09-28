@@ -9,6 +9,7 @@ function openReceiptModal(existing){
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:white;border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
       <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;">
         <button onclick="recSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button>
+        <button onclick="recPrintPreview()" style="${B('#1565C0')}">${__('Print Preview')}</button>
         <button onclick="recSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button>
         <button onclick="showAIAssistant('receipt')" style="${B('#9c27b0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg> ${__('AI')}</button>
       </div>
@@ -139,6 +140,13 @@ async function recSaveAndPrint(){
     if(window.matchMedia('(max-width:768px)').matches){ toast(__('Receipt saved')); closeModalShell(); }
     _lss('printReceiptData', JSON.stringify(rec));
     _printViaFrame('print/Cash-Receipt.html', rec.id);
+}
+// Manual print fallback: open the filled template in a new tab (print=false),
+// for browsers where the hidden iframe's print() is blocked.
+function recPrintPreview(){
+    const rec = recCollect();
+    _lss('printReceiptData', JSON.stringify(rec));
+    _openPrintPreview('print/Cash-Receipt.html', rec.id || 'PREVIEW');
 }
 
 function duplicateReceipt(id){const orig=db.receipts.find(x=>x.id===id);if(!orig)return;recNum++;_lss('lastReceiptNum',recNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openReceiptModal(copy);}

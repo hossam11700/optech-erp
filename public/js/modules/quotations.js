@@ -10,7 +10,7 @@ function openQuotationModal(existing){
     const items=rec._items||[{desc:'',spec:'',imgBase64:'',qty:1,price:0}];
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
-      <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;"><button onclick="openInventoryPicker('quotation')" style="${B('#6a1b9a')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> ${__('From Inventory')}</button><button onclick="qAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button><button onclick="qRemoveRow()" style="${B('#f44336')}">${__('− Remove Item')}</button><button onclick="qSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button><button onclick="qSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button><button onclick="showAIAssistant('quotation')" style="${B('#9c27b0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg> ${__('AI')}</button></div>
+      <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;"><button onclick="openInventoryPicker('quotation')" style="${B('#6a1b9a')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> ${__('From Inventory')}</button><button onclick="qAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button><button onclick="qRemoveRow()" style="${B('#f44336')}">${__('− Remove Item')}</button><button onclick="qSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button><button onclick="qPrintPreview()" style="${B('#1565C0')}">${__('Print Preview')}</button><button onclick="qSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button><button onclick="showAIAssistant('quotation')" style="${B('#9c27b0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg> ${__('AI')}</button></div>
       <div class="inv-wiz-progress no-print-in-modal" style="display:none;">
         <div class="inv-wiz-steps">
           <div class="inv-wiz-dot active" data-s="1" onclick="qShowStep(1)"><span>1</span><label>${__('Client')}</label></div>
@@ -109,6 +109,13 @@ async function qSaveAndPrint(){
     const date=(rec.date||'').replace(/-/g,'').replace(/\//g,'');
     _printViaFrame('print/Quotation.html', rec.id, client+'_QUO-'+num+'_'+date);
     }finally{ qSaveAndPrint._busy=false; }
+}
+// Manual print fallback: open the filled template in a new tab (print=false),
+// for browsers where the hidden iframe's print() is blocked.
+function qPrintPreview(){
+    const rec = qCollect();
+    _lss('printQuotationData', JSON.stringify(rec));
+    _openPrintPreview('print/Quotation.html', rec.id || 'PREVIEW');
 }
 
 function duplicateQuotation(id){const orig=db.quotations.find(x=>x.id===id);if(!orig)return;qNum++;_lss('lastQuotationNum',qNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openQuotationModal(copy);}
