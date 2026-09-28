@@ -895,6 +895,7 @@
     "Client name is required": "اسم العميل مطلوب",
     "Add at least one item with quantity": "أضف صنف واحد على الأقل مع الكمية",
     "Enter amount and received-from to continue": "أدخل المبلغ واسم المستلم للمتابعة",
+    "Registered customers": "العملاء المسجلون",
     "Review before saving": "راجع قبل الحفظ",
     "Add at least one item with quantity": "أضف صنف واحد على الأقل مع الكمية",
     "AI Fill": "تعبئة بالذكاء الاصطناعي",

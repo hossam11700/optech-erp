@@ -35,7 +35,7 @@ function openInvoiceModal(existing){
         </div>
         <div class="inv-step inv-step-1" style="padding:15px 40px;display:flex;justify-content:space-between;background:var(--bg-gray,#fcfcfc);">
           <div><div style="color:#1A4325;font-size:14px;font-weight:700;margin-bottom:8px;border-bottom:2px solid #2E7D32;display:inline-block;padding-bottom:2px;">${__('Bill To')}</div>
-            <input id="inv-client" type="text" value="${esc(rec.client||'')}" placeholder="${__('Client Name')}" style="${FLD('280px')}font-weight:700;">
+            <input id="inv-client" type="text" value="${esc(rec.client||'')}" placeholder="${__('Client Name')}" oninput="pickCustomerSuggest(this,{phone:'inv-phone'})" onblur="setTimeout(pickCustomerHide,150)" style="${FLD('280px')}font-weight:700;">
             <input id="inv-phone"  type="text" value="${rec.phone||''}"  placeholder="${__('Phone')}" style="${FLD('280px')}margin-top:4px;"></div>
           <div style="text-align:right;">${metaRow('inv-no',rec.id||String(invNum).padStart(9,'0'),__('Invoice No'))}${metaRow('inv-date',rec.date||_isoDate(t),__('Invoice Date'))}${metaRow('inv-due',rec.due||'',__('Due Date'))}</div>
         </div>
@@ -163,6 +163,50 @@ function invNextStep(){
     invShowStep(n+1);
 }
 function invPrevStep(){ invShowStep(invCurStep()-1); }
+// ═══ CUSTOMER AUTOCOMPLETE (shared by the invoice/quotation/receipt wizards) ═══
+// Typing in a client field suggests registered customers (db.customers);
+// picking one fills the paired phone/email fields. Free typing still wins —
+// the list never blocks manual entry (autoRegisterCustomer handles new names).
+function pickCustomerSuggest(input, fields){
+    fields=fields||{};
+    document.getElementById('cust-suggest-list')?.remove();
+    const q=(input.value||'').trim().toLowerCase();
+    if(!q)return;
+    const list=(db.customers||[]).filter(c=>{
+        const hay=((c.name||'')+' '+(c.phone||'')+' '+(c.company||'')).toLowerCase();
+        return hay.includes(q);
+    }).slice(0,6);
+    if(!list.length)return;
+    const rect=input.getBoundingClientRect();
+    const box=document.createElement('div');
+    box.id='cust-suggest-list';
+    box.style.cssText='position:fixed;z-index:13000;background:var(--card-bg,#fff);border:1px solid var(--border-color,#ddd);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);max-height:240px;overflow-y:auto;';
+    box.style.left=rect.left+'px';
+    box.style.width=Math.max(rect.width,220)+'px';
+    box.style.top=(rect.bottom+4)+'px';
+    box.innerHTML=`<div style="padding:5px 12px;font-size:10px;font-weight:700;color:var(--text-muted,#999);border-bottom:1px solid var(--border-color,#eee);">${__('Registered customers')}</div>`+
+      list.map((c,i)=>`
+      <div data-ci="${i}" style="padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--border-color,#eee);display:flex;justify-content:space-between;align-items:center;gap:8px;" onmouseover="this.style.background='#f0faf4'" onmouseout="this.style.background='var(--card-bg,#fff)'"><div><div style="font-size:13px;font-weight:700;color:var(--text-color,#333);">${esc(c.name||'')}</div>${c.company?`<div style="font-size:11px;color:var(--text-muted,#999);">${esc(c.company)}</div>`:''}</div><div style="font-size:12px;color:#2E7D32;direction:ltr;white-space:nowrap;">${esc(c.phone||'')}</div></div>`).join('');
+    // mousedown (not click) so selection happens before the input's blur.
+    box.addEventListener('mousedown',e=>{
+        const row=e.target.closest('[data-ci]');if(!row)return;
+        e.preventDefault();
+        const c=list[+row.dataset.ci];
+        input.value=c.name||'';
+        if(fields.phone){const p=document.getElementById(fields.phone);if(p)p.value=c.phone||'';}
+        if(fields.email){const em=document.getElementById(fields.email);if(em)em.value=c.email||'';}
+        box.remove();
+    });
+    document.body.appendChild(box);
+}
+function pickCustomerHide(){ document.getElementById('cust-suggest-list')?.remove(); }
+// One global disposer: any scroll outside the list, resize or Escape closes it.
+if(!window._custSuggestInit){
+    window._custSuggestInit=true;
+    document.addEventListener('scroll',e=>{ if(e.target&&e.target.id!=='cust-suggest-list') pickCustomerHide(); },true);
+    window.addEventListener('resize',pickCustomerHide);
+    document.addEventListener('keydown',e=>{ if(e.key==='Escape') pickCustomerHide(); });
+}
 function invRowHTML(desc,qty,price){ const inS=`width:100%;border:none;padding:5px;font-size:13px;background:var(--card-bg,#f9f9f9);border-radius:3px;font-family:inherit;`; return `<tr class="inv-item-row"><td style="${TD()}text-align:center;padding:7px 2px;width:28px;">${DRAG_HANDLE()}</td><td style="${TD()}"><input type="text" class="inv-desc" value="${(desc||'').replace(/"/g,'&quot;')}" placeholder="${__('Product description...')}" style="${inS}text-align:right;"></td><td style="${TD()}"><input type="number" class="inv-qty" value="${qty||1}" oninput="invCalc()" style="${inS}text-align:center;"></td><td style="${TD()}"><input type="number" class="inv-price" value="${price||0}" oninput="invCalc()" style="${inS}text-align:center;"></td><td class="inv-total-cell" style="${TD()}font-weight:700;text-align:center;font-size:14px;">0.00</td></tr>`; }
 function invTermLine(text){ return `<div class="term-item" style="display:flex;align-items:center;gap:4px;margin-bottom:2px;"><span class="drag-handle no-print-in-modal" draggable="true" style="cursor:grab;font-size:13px;color:#999;user-select:none;padding:0 4px;touch-action:none;">⠿</span><button class="no-print-in-modal" onclick="this.parentElement.remove()" style="background:none;border:none;color:#f44336;cursor:pointer;font-size:13px;padding:0 2px;">×</button><span style="color:var(--text-muted,#999);">•</span><input type="text" value="${(text||'').replace(/"/g,'&quot;')}" style="border:none;background:transparent;width:100%;font-size:11px;color:var(--text-muted,#555);padding:2px;font-family:inherit;outline:none;"></div>`; }
 function invAddRow(){document.querySelector('#inv-items tbody').insertAdjacentHTML('beforeend',invRowHTML('',1,0));}
