@@ -30,6 +30,55 @@
 | `AI_API_KEY` / `AI_ENDPOINT` / `AI_MODEL` | if AI used | LLM configuration (also settable in Admin → AI) |
 | `DB_FILE` / `PORT` / `LOG_LEVEL` / `SESSION_TTL_HOURS` | optional | See `.env.example` and the runbook |
 
+## Content-Security-Policy (CSP)
+
+The server sends one CSP header for every response, configured in
+`server/index.js` (helmet). Current directives and why they are what they are:
+
+| Directive | Value | Why |
+|---|---|---|
+| `default-src` | `'self'` | The SPA is served same-origin; blocks unexpected sources. |
+| `script-src` | `'self' 'unsafe-inline'` + `cdn.jsdelivr.net`, `cdnjs.cloudflare.com` | Inline `onclick` handlers and small inline scripts are used throughout; the CDN entries are legacy allowlisting (the app vendors its chart/QR libs locally under `public/js/vendor/`), kept only as defense for stray references. |
+| `script-src-attr` | `'unsafe-inline'` | Helmet 8 otherwise blocks the inline `onclick=` attributes the whole UI relies on. |
+| `style-src` / `font-src` | `'self' 'unsafe-inline'` / `'self' data:` | Inline styles + embedded font data URLs. |
+| `img-src` | `'self' data: blob: *` | Product images can point at arbitrary hosts (supplier sites, WooCommerce media). |
+| `connect-src` | `'self'` + the configured AI endpoint origin | API is same-origin; only the AI provider is called cross-origin. Never a wildcard. |
+| `object-src`, `base-uri` | `'none'` / `'self'` | Blocks plugin embedding and `<base>` hijack. |
+| `upgrade-insecure-requests` | **not sent** (explicitly disabled) | Helmet's default silently rewrites every `http://` subresource to `https://` — fatal on plain-HTTP LAN deployments (`http://mac:3000/css/x.css` → browser tries HTTPS → connection fails → unstyled, scriptless page). Re-enable ONLY when TLS actually terminates in front of the app. |
+| `frame-ancestors` | `'none'` — **except `/print/*` pages: `'self'`** | See below. |
+
+### Why `/print/*` pages are framed with `frame-ancestors 'self'`
+
+Every document module (invoices, quotations, cash receipts, purchase orders,
+dispatch notes) prints through a **hidden same-origin iframe**: the save-and-print
+flow stores the record in a `print*Data` localStorage key, then injects an iframe
+whose `src` is `print/<Template>.html?id=…&print=true`; when it loads, the parent
+calls `iframe.contentWindow.print()` and that is what opens the print dialog.
+
+With helmet's blanket `frame-ancestors 'none'`, the browser **refused to frame
+those template pages at all** — the iframe never loaded, the print dialog never
+opened, and the button appeared dead ("Print & Save لا يعمل"). The fix relaxes
+the directive *only* for `/print/*` responses (`server/index.js`, middleware right
+after the helmet block):
+
+- `/print/*` → `frame-ancestors 'self'`: the app's own origin may frame its own
+  print templates. Foreign origins still cannot (it is `'self'`, not `*`).
+- every other response → `frame-ancestors 'none'`: anti-clickjacking protection
+  for the app shell and API is unchanged.
+
+**Do not revert this to `'none'` globally** — printing breaks silently again
+(the failure is just a console CSP error, no user-visible message).
+
+Regression tests pin both sides: `tests/security-headers.test.js` asserts the app
+shell still sends `frame-ancestors 'none'`, and `tests/print-iframe-csp.test.js`
+asserts `/print/*` pages send `frame-ancestors 'self'` (and keep `object-src
+'none'`). `npm test` fails if either drifts.
+
+**If you front the app with nginx/caddy:** do not add a second CSP header at the
+proxy. Browsers intersect multiple CSP headers (most restrictive wins), so a
+proxy-level `frame-ancestors 'none'` would re-break printing even with the
+server's exception in place. Set CSP in exactly one place.
+
 ## Option A: VPS (recommended for ERP workloads)
 
 Render's free tier sleeps, restarts unpredictably, and has an ephemeral
