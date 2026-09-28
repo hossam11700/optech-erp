@@ -1321,6 +1321,32 @@ button:disabled {
     }
     /* Inventory picker & AI assistant must stay above the wizard */
     #inv-picker-overlay, #ai-assistant-overlay { z-index: 13000 !important; }
+    /* Cost calculator floats above the wizard as its own overlay */
+    #cost-overlay {
+        z-index: 13500 !important;
+        align-items: flex-start !important; /* wide table: top-anchored + inner scroll */
+        padding: 0 !important;
+    }
+    #cost-overlay > div {
+        height: 100%;
+        max-width: none !important;
+        border: none !important;
+        border-radius: 0 !important;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 16px 14px 24px !important;
+        padding-top: 52px !important; /* room for the fixed × button */
+    }
+    #cost-overlay table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    #cost-overlay th, #cost-overlay td { white-space: nowrap; }
+    #cost-overlay input[type=number] { min-height: 40px; }
+    /* Close button: fixed inside the calculator sheet, not the viewport corner */
+    #cost-overlay > div > button[onclick*="closeCostCalculator"] {
+        position: absolute !important;
+        top: 10px !important;
+        right: 10px !important;
+        z-index: 30;
+    }
     /* App chrome stays out of the wizard's way on phones */
     body:has(.inv-wiz-card) #bottom-nav { display: none !important; }
     body:has(.inv-wiz-card) .sidebar-toggle { display: none !important; }
@@ -1495,6 +1521,7 @@ button:disabled {
     /* The global 480px 13px !important input rule loses here on purpose:
        16px prevents iOS focus zoom inside the wizard */
     .inv-wiz-card input:not([type="checkbox"]):not([type="radio"]) { font-size: 16px !important; }
+    #cost-overlay input:not([type="checkbox"]):not([type="radio"]) { font-size: 16px !important; }
 }
 /* Desktop: never show wizard chrome even if JS state leaked */
 @media (min-width: 769px) {

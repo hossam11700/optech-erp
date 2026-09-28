@@ -15,7 +15,7 @@ function openInvoiceModal(existing){
         <button onclick="invSaveAndPrint()" class="inv-wiz-saveonly" style="${B('#1A4325')}">${__('Print & Save')}</button>
         <button onclick="invSaveOnly(this)" class="inv-wiz-saveonly" style="${B('#e65100')}">${__('Save Only')}</button>
         <button onclick="showAIAssistant('invoice')" style="${B('#9c27b0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg> ${__('AI')}</button>
-        <button onclick="openCostCalculator()" class="inv-wiz-deskonly" style="${B('#1565C0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/><line x1="17" y1="17" x2="22" y2="17"/></svg> ${__('Cost Calc')}</button>
+        <button onclick="openCostCalculator()" style="${B('#1565C0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/><line x1="17" y1="17" x2="22" y2="17"/></svg> ${__('Cost Calc')}</button>
       </div>
       <div class="inv-wiz-progress no-print-in-modal" style="display:none;">
         <div class="inv-wiz-steps">
@@ -58,8 +58,8 @@ function openInvoiceModal(existing){
 function invInitWizard(){
     const card=document.getElementById('invoice-modal-card');
     if(!card)return;
-    // Mobile helper bar: same actions, grouped by step. Cost Calc swaps the
-    // modal shell (overwrites the invoice), so it stays desktop-only.
+    // Mobile helper bar: same actions, grouped by step. Cost Calc opens as
+    // its own overlay above the wizard, so it is available on every step.
     const bar=document.createElement('div');
     bar.className='inv-wiz-actions no-print-in-modal';
     bar.style.display='none';
@@ -71,6 +71,7 @@ function invInitWizard(){
         <button onclick="openInventoryPicker('invoice')">📦 ${__('Inventory')}</button>
         <button onclick="invAddRow()">＋ ${__('Add Item')}</button>
         <button onclick="invRemoveRow()">− ${__('Remove')}</button>
+        <button onclick="openCostCalculator()">🧮 ${__('Cost Calc')}</button>
       </div>
       <div class="inv-wiz-actions-s3">
         <button onclick="showAIAssistant('invoice')">✨ ${__('AI Fill')}</button>
@@ -281,6 +282,10 @@ function printInvoiceDirect(invoiceId) {
 // ██  COST CALCULATOR
 // ═══════════════════════════════════════════
 function openCostCalculator() {
+    // Snapshot the items up front: the calculator opens as its own overlay on
+    // top of the invoice modal, so #inv-items stays alive underneath — but the
+    // table is rendered from this copy, and editing the invoice afterwards
+    // simply requires reopening the calculator.
     const items = [];
     document.querySelectorAll('#inv-items tbody tr').forEach(r => {
         const desc = r.querySelector('.inv-desc')?.value || '';
@@ -294,8 +299,16 @@ function openCostCalculator() {
     const lastCustoms = _ls('optech_cost_customs') || '0';
     const lastShipping = _ls('optech_cost_shipping') || '0';
 
-    openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
-      <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
+    // Standalone overlay (z-index 13500 — above the invoice modal 12000 and
+    // the pickers 13000) so the invoice stays open underneath. Closing it
+    // must never touch app-modal-overlay, which is why the buttons call
+    // closeCostCalculator and the shell patch ignores this overlay.
+    document.getElementById('cost-overlay')?.remove();
+    const ov=document.createElement('div');
+    ov.id='cost-overlay';
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:13500;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
+    ov.innerHTML=`<div style="position:relative;background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;padding:24px;max-width:960px;width:100%;">
+      <button onclick="closeCostCalculator()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
       <div style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;padding:24px;">
         <h2 style="color:var(--primary-green,#1A4325);margin:0 0 16px;font-size:22px;">${icon('calculator')} ${__('Cost Calculator')}</h2>
         <p style="color:var(--text-muted,#666);font-size:13px;margin-bottom:16px;">${__('Analyze landed cost of imported products — allocate shipping, apply customs, convert USD → EGP.')}</p>
@@ -359,13 +372,18 @@ function openCostCalculator() {
           </table>
         </div>
 
-        <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end;">
-          <button onclick="closeModalShell()" style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);padding:8px 20px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--text-color,#333);">${__('Close')}</button>
+        <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end;">          <button onclick="closeCostCalculator()" style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);padding:8px 20px;border-radius:7px;cursor:pointer;font-size:13px;color:var(--text-color,#333);">${__('Close')}</button>
           <button onclick="calcCost()" style="${B('#1565C0')}">${icon('refresh')} ${__('Recalculate')}</button>
         </div>
-      </div>
-    </div>`);
+      </div>`;
+    ov.addEventListener('mousedown',e=>{ if(e.target===ov) closeCostCalculator(); });
+    document.body.appendChild(ov);
     calcCost();
+}
+
+function closeCostCalculator(){
+    document.getElementById('cost-overlay')?.remove();
+    document.body.style.overflow='hidden'; // the invoice modal underneath still owns the scroll lock
 }
 
 function calcCost() {
