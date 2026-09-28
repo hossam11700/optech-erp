@@ -64,8 +64,9 @@ test('desktop print flow is untouched (no sheet, same iframe path)', () => {
   const i = src.indexOf('async function qSaveAndPrint()');
   const after = src.slice(i, src.indexOf('function duplicateQuotation('));
   assert.ok(after.includes("_lss('printQuotationData'"), 'desktop still stores print data');
-  assert.ok(after.includes("print/Quotation.html"), 'desktop still drives the print iframe');
-  assert.ok(after.includes('iframe.contentWindow.print()'), 'desktop still calls print (guarded)');
+  assert.ok(after.includes("_printViaFrame('print/Quotation.html'"), 'desktop still drives the print iframe');
+  const main = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'main.js'), 'utf8');
+  assert.ok(main.includes("iframe.contentWindow.print()"), 'desktop still calls print (guarded, shared pipeline)');
   const fn = src.slice(i, src.indexOf("_lss('printQuotationData'"));
   assert.ok(!fn.includes('qOpenDoneSheet') || fn.includes('if(window.matchMedia'), 'sheet is behind the mobile guard only');
 });

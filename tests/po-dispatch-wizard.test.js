@@ -61,10 +61,11 @@ test('mobile saving ends the flow for both documents (no print dialog)', () => {
 });
 
 test('desktop print flows are untouched', () => {
-  assert.ok(po.includes("print/PURCHASE_ORDER.html?id="), 'PO still drives the print iframe');
-  assert.ok(po.includes('iframe.contentWindow.print()'), 'PO still calls print (guarded)');
-  assert.ok(dn.includes("print/Dispatch-Note.html?id="), 'dispatch still drives the print iframe');
-  assert.ok(dn.includes('iframe.contentWindow.print()'), 'dispatch still calls print (guarded)');
+  assert.ok(po.includes("_printViaFrame('print/PURCHASE_ORDER.html'"), 'PO still drives the shared print iframe');
+  assert.ok(po.includes('setTimeout(async () => await _pushPO(rec), 50)'), 'PO still defers its push behind the print kickoff');
+  assert.ok(dn.includes("_printViaFrame('print/Dispatch-Note.html'"), 'dispatch still drives the shared print iframe');
+  assert.ok(po.includes("_lss('printPOData'"), 'PO still stores print data for the template');
+  assert.ok(dn.includes("_lss('printDispatchData'"), 'dispatch still stores print data for the template');
 });
 
 test('save functions are reentrancy-guarded like the other wizards', () => {

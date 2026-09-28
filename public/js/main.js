@@ -1397,4 +1397,34 @@ function renderReceipts(container){container.innerHTML=`<div style="display:flex
 function filterReceipts(q){const tbl=document.querySelector('#rec-table tbody');if(!tbl)return;const rows=tbl.querySelectorAll('tr'),lq=q.toLowerCase();rows.forEach(r=>{r.style.display=!lq||r.textContent.toLowerCase().includes(lq)?'':'none';});}
 function exportReceiptsCSV(){const rows=[[__('#'),__('Received From'),__('Phone'),__('Email'),__('Amount'),__('Method'),__('Description'),__('Date')],...db.receipts.map(rec=>[rec.id,rec.from,rec.phone||'',rec.email||'',rec.amount,rec.method||'',rec.desc||'',rec.date])];const csv=rows.map(r=>r.map(v=>csvSafe(v)).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_receipts_${_isoToday()}.csv`;a.click();}
 
+// ═══════════════════════════════════════════
+// SHARED PRINT PIPELINE
+// ═══════════════════════════════════════════
+// Single implementation of the hidden-iframe print flow shared by every
+// document module (invoices, quotations, receipts, purchase orders,
+// dispatch notes). The caller stores the record under its template's
+// localStorage key (printInvoiceData / printQuotationData / ...), then
+// calls this with the template path, the record id and an optional
+// document.title (the print dialog / PDF filename). Desktop only —
+// mobile wizards return before reaching this.
+function _printViaFrame(templatePath, recordId, docTitle){
+    const origTitle = document.title;
+    if (docTitle) document.title = docTitle;
+    document.querySelectorAll('iframe.optech-print-frame').forEach(f => { try { f.remove(); } catch(_){} });
+    const iframe = document.createElement('iframe');
+    iframe.className = 'optech-print-frame';
+    iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
+    iframe.src = templatePath + '?id=' + encodeURIComponent(recordId) + '&print=true';
+    document.body.appendChild(iframe);
+    iframe.onload = function() {
+        setTimeout(() => {
+            try { iframe.contentWindow.print(); }
+            catch (e) { console.warn('print failed:', e && e.message); }
+            finally {
+                setTimeout(() => { try { iframe.remove(); } catch(_){} document.title = origTitle; }, 100);
+            }
+        }, 0);
+    };
+}
+
 // ... (rest of the code remains the same)

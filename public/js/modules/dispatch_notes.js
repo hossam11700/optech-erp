@@ -448,21 +448,7 @@ async function dispatchSaveAndPrint() {
   }
   await _pushDispatch(rec);
   _lss('printDispatchData', JSON.stringify(rec));
-  document.querySelectorAll('iframe.optech-print-frame').forEach(function(f){ try { f.remove(); } catch(_){} });
-  var iframe = document.createElement('iframe');
-  iframe.className = 'optech-print-frame';
-  iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
-  iframe.src = 'print/Dispatch-Note.html?id=' + rec.id + '&print=true';
-  document.body.appendChild(iframe);
-  iframe.onload = function() {
-    setTimeout(function() {
-      try { iframe.contentWindow.print(); }
-      catch (e) { console.warn('print failed:', e && e.message); }
-      finally {
-        setTimeout(function() { try { iframe.remove(); } catch(_){} }, 100);
-      }
-    }, 0);
-  };
+  _printViaFrame('print/Dispatch-Note.html', rec.id);
   }finally{ dispatchSaveAndPrint._busy=false; }
 }
 

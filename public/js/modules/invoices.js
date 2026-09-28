@@ -226,23 +226,7 @@ async function invSaveAndPrint(){
     const client=(rec.client||__('Client')).trim().replace(/\s+/g,'_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g,'');
     const num=(rec.id||'000').replace(/\//g,'-');
     const date=(rec.date||'').replace(/-/g,'').replace(/\//g,'');
-    const origTitle=document.title;
-    document.title=client+'_INV-'+num+'_'+date;
-    document.querySelectorAll('iframe.optech-print-frame').forEach(f => { try { f.remove(); } catch(_){} });
-    const iframe = document.createElement('iframe');
-    iframe.className = 'optech-print-frame';
-    iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
-    iframe.src = 'print/INVOICE.html?id=' + rec.id + '&print=true';
-    document.body.appendChild(iframe);
-    iframe.onload = function() {
-        setTimeout(() => {
-            try { iframe.contentWindow.print(); }
-            catch (e) { console.warn('print failed:', e && e.message); }
-            finally {
-                setTimeout(() => { try { iframe.remove(); } catch(_){} document.title = origTitle; }, 100);
-            }
-        }, 0);
-    };
+    _printViaFrame('print/INVOICE.html', rec.id, client+'_INV-'+num+'_'+date);
 }
 
 function duplicateInvoice(id){const orig=db.invoices.find(x=>x.id===id);if(!orig)return;invNum++;_lss('lastInvoiceNum',invNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openInvoiceModal(copy);}
@@ -259,23 +243,7 @@ function printInvoiceDirect(invoiceId) {
     const client=(invoice.client||__('Client')).trim().replace(/\s+/g,'_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g,'');
     const num=(invoice.id||'000').replace(/\//g,'-');
     const date=(invoice.date||'').replace(/-/g,'').replace(/\//g,'');
-    const origTitle=document.title;
-    document.title=client+'_INV-'+num+'_'+date;
-    document.querySelectorAll('iframe.optech-print-frame').forEach(f => { try { f.remove(); } catch(_){} });
-    const iframe = document.createElement('iframe');
-    iframe.className = 'optech-print-frame';
-    iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
-    iframe.src = 'print/INVOICE.html?id=' + invoiceId + '&print=true';
-    document.body.appendChild(iframe);
-    iframe.onload = function() {
-        setTimeout(() => {
-            try { iframe.contentWindow.print(); }
-            catch (e) { console.warn('print failed:', e && e.message); }
-            finally {
-                setTimeout(() => { try { iframe.remove(); } catch(_){} document.title = origTitle; }, 100);
-            }
-        }, 0);
-    };
+    _printViaFrame('print/INVOICE.html', invoiceId, client+'_INV-'+num+'_'+date);
 }
 
 // ═══════════════════════════════════════════

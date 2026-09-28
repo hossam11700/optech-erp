@@ -138,21 +138,7 @@ async function recSaveAndPrint(){
     // Mobile wizard: saving ends the flow — close the sheet and confirm.
     if(window.matchMedia('(max-width:768px)').matches){ toast(__('Receipt saved')); closeModalShell(); }
     _lss('printReceiptData', JSON.stringify(rec));
-    document.querySelectorAll('iframe.optech-print-frame').forEach(f => { try { f.remove(); } catch(_){} });
-    const iframe = document.createElement('iframe');
-    iframe.className = 'optech-print-frame';
-    iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
-    iframe.src = 'print/Cash-Receipt.html?id=' + rec.id + '&print=true';
-    document.body.appendChild(iframe);
-    iframe.onload = function() {
-        setTimeout(() => {
-            try { iframe.contentWindow.print(); }
-            catch (e) { console.warn('print failed:', e && e.message); }
-            finally {
-                setTimeout(() => { try { iframe.remove(); } catch(_){} }, 100);
-            }
-        }, 0);
-    };
+    _printViaFrame('print/Cash-Receipt.html', rec.id);
 }
 
 function duplicateReceipt(id){const orig=db.receipts.find(x=>x.id===id);if(!orig)return;recNum++;_lss('lastReceiptNum',recNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openReceiptModal(copy);}
