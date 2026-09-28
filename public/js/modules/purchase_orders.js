@@ -366,14 +366,19 @@ async function poSaveAndPrint() {
     const date = (rec.date || '').replace(/-/g, '').replace(/\//g, '');
     const origTitle = document.title;
     document.title = supplier + '_PO-' + num + '_' + date;
+    document.querySelectorAll('iframe.optech-print-frame').forEach(f => { try { f.remove(); } catch(_){} });
     const iframe = document.createElement('iframe');
+    iframe.className = 'optech-print-frame';
     iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
     iframe.src = 'print/PURCHASE_ORDER.html?id=' + encodeURIComponent(rec.id) + '&print=true';
     document.body.appendChild(iframe);
     iframe.onload = function () {
         setTimeout(() => {
-            iframe.contentWindow.print();
-            setTimeout(() => { document.body.removeChild(iframe); document.title = origTitle; }, 100);
+            try { iframe.contentWindow.print(); }
+            catch (e) { console.warn('print failed:', e && e.message); }
+            finally {
+                setTimeout(() => { try { iframe.remove(); } catch(_){} document.title = origTitle; }, 100);
+            }
         }, 0);
     };
     setTimeout(async () => await _pushPO(rec), 50);
@@ -388,14 +393,19 @@ function printPO(id) {
     const date = (rec.date || '').replace(/-/g, '').replace(/\//g, '');
     const origTitle = document.title;
     document.title = supplier + '_PO-' + num + '_' + date;
+    document.querySelectorAll('iframe.optech-print-frame').forEach(f => { try { f.remove(); } catch(_){} });
     const iframe = document.createElement('iframe');
+    iframe.className = 'optech-print-frame';
     iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
     iframe.src = 'print/PURCHASE_ORDER.html?id=' + encodeURIComponent(id) + '&print=true';
     document.body.appendChild(iframe);
     iframe.onload = function () {
         setTimeout(() => {
-            iframe.contentWindow.print();
-            setTimeout(() => { document.body.removeChild(iframe); document.title = origTitle; }, 100);
+            try { iframe.contentWindow.print(); }
+            catch (e) { console.warn('print failed:', e && e.message); }
+            finally {
+                setTimeout(() => { try { iframe.remove(); } catch(_){} document.title = origTitle; }, 100);
+            }
         }, 0);
     };
 }

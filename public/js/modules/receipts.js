@@ -33,14 +33,19 @@ async function recSaveAndPrint(){
     const rec=recCollect();
     await _pushReceipt(rec);
     _lss('printReceiptData', JSON.stringify(rec));
+    document.querySelectorAll('iframe.optech-print-frame').forEach(f => { try { f.remove(); } catch(_){} });
     const iframe = document.createElement('iframe');
+    iframe.className = 'optech-print-frame';
     iframe.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:0;height:0;border:none;';
     iframe.src = 'print/Cash-Receipt.html?id=' + rec.id + '&print=true';
     document.body.appendChild(iframe);
     iframe.onload = function() {
         setTimeout(() => {
-            iframe.contentWindow.print();
-            setTimeout(() => { document.body.removeChild(iframe); }, 100);
+            try { iframe.contentWindow.print(); }
+            catch (e) { console.warn('print failed:', e && e.message); }
+            finally {
+                setTimeout(() => { try { iframe.remove(); } catch(_){} }, 100);
+            }
         }, 0);
     };
 }
