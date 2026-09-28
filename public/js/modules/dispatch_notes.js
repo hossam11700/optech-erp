@@ -44,6 +44,7 @@ function renderDispatchNotes(container) {
     html += '<td style="'+TD()+'text-align:center;white-space:nowrap;">';
     html += '<button onclick="event.stopPropagation();openDispatchModal(\''+escapeHtml(n.id)+'\')" style="background:#1565C0;color:white;border:none;padding:3px 10px;border-radius:4px;cursor:pointer;font-size:11px;">✏️</button> ';
     html += '<button onclick="event.stopPropagation();duplicateDispatch(\''+escapeHtml(n.id)+'\')" style="background:#ff9800;color:white;border:none;padding:3px 10px;border-radius:4px;cursor:pointer;font-size:11px;">' + __('Dup') + '</button> ';
+    html += '<button onclick="event.stopPropagation();downloadDispatchPDF(\''+escapeHtml(n.id)+'\')" style="background:#25D366;color:white;border:none;padding:3px 10px;border-radius:4px;cursor:pointer;font-size:11px;">' + __('PDF') + '</button> ';
     html += '<button onclick="event.stopPropagation();deleteDispatch(\''+escapeHtml(n.id)+'\')" style="background:#c62828;color:white;border:none;padding:3px 10px;border-radius:4px;cursor:pointer;font-size:11px;">🗑️</button>';
     html += '</td></tr>';
   }
@@ -460,6 +461,7 @@ function dispPrintPreview(){
   _lss('printDispatchData', JSON.stringify(rec));
   _openPrintPreview('print/Dispatch-Note.html', rec.id || 'PREVIEW');
 }
+async function downloadDispatchPDF(id){ await _downloadDocPDF('dispatch-note', id, 'dispatch_note.pdf'); }
 
 async function deleteDispatch(id) {
   if (!confirm(__('هل أنت متأكد من حذف إذن الصرف ') + id + __('؟'))) return;

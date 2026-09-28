@@ -43,6 +43,7 @@ function renderPurchaseOrders(container) {
           <td style="display:flex;gap:6px;">
             <button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openPOModal(db.purchase_orders.find(x=>x.id==='${p.id}'))">${__('Edit')}</button>
             <button style="background:#4CAF50;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="printPO('${p.id}')">${__('Print')}</button>
+            <button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadPOPDF('${p.id}')">${__('PDF')}</button>
             <button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicatePO('${p.id}')">${__('Dup')}</button>
             <button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deletePO('${p.id}')">×</button>
           </td>
@@ -516,6 +517,7 @@ function printPO(id) {
 function poPrintPreviewSaved(id) {
     _openPrintPreview('print/PURCHASE_ORDER.html', id);
 }
+async function downloadPOPDF(id){ await _downloadDocPDF('purchase-order', id, 'purchase_order.pdf'); }
 
 function duplicatePO(id) {
     const orig = db.purchase_orders.find(x => x.id === id);

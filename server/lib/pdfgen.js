@@ -48,7 +48,7 @@ function getArabicFont() {
 }
 
 function esc(t) {
-  return String(t).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)');
+  return String(t).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)').replace(/[^\x20-\x7E\xA0-\xFF]/g,'?');
 }
 
 function isArabic(str) {
@@ -253,16 +253,16 @@ function genPDF(data) {
   objects.push({ id: catalogId, body: '<< /Type /Catalog /Pages ' + pagesId + ' 0 R >>' });
 
   let pdf = '%PDF-1.4\n';
-  const offsets = [];
+  const offsets = {};
   for (const obj of objects) {
-    offsets.push(Buffer.byteLength(pdf, 'utf8'));
+    offsets[obj.id] = Buffer.byteLength(pdf, 'utf8');
     pdf += obj.id + ' 0 obj\n' + obj.body + '\nendobj\n';
   }
 
   const xrefOffset = Buffer.byteLength(pdf, 'utf8');
   pdf += 'xref\n0 ' + (objects.length + 1) + '\n0000000000 65535 f \n';
-  for (const off of offsets) {
-    pdf += String(off).padStart(10, '0') + ' 00000 n \n';
+  for (let i = 1; i <= objects.length; i++) {
+    pdf += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
   }
   pdf += 'trailer\n<< /Size ' + (objects.length + 1) + ' /Root ' + catalogId + ' 0 R >>\nstartxref\n' + xrefOffset + '\n%%EOF';
 
@@ -378,4 +378,86 @@ function buildQuotationPDF(quotation) {
   });
 }
 
-module.exports = { buildInvoicePDF, buildQuotationPDF };
+function buildPurchaseOrderPDF(po) {
+  const today = new Date();
+  const fmt = d => String(d.getDate()).padStart(2,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+d.getFullYear();
+  const todayStr = fmt(today);
+
+  const items = (po._items || []).map(it => [
+    it.desc || '',
+    String(it.qty || 0),
+    (it.priceEGP || 0).toLocaleString(),
+    ((it.qty || 0) * (it.priceEGP || 0)).toLocaleString()
+  ]);
+  const sub = (po._items || []).reduce((s, it) => s + (it.qty || 0) * (it.priceEGP || 0), 0);
+  const ship = po.shippingEGP || 0;
+  const customs = po.customsEGP || 0;
+  const taxRate = po.taxRate || 0;
+  const tax = sub * (taxRate / 100);
+  const total = po.totalCostEGP || (sub + ship + customs + tax);
+
+  return genPDF({
+    title: 'PURCHASE ORDER',
+    meta: {
+      'PO No': po.id || '',
+      'Order Date': po.date || todayStr,
+      'Delivery Date': po.deliveryDate || '—',
+      'Supplier': po.supplier || '',
+      'Phone': po.supplierPhone || '',
+      'Ship To': po.shipTo || ''
+    },
+    cols: ['Description', 'Qty', 'Unit Price (EGP)', 'Amount (EGP)'],
+    colWidths: [CONTENT_W * 0.46, CONTENT_W * 0.12, CONTENT_W * 0.21, CONTENT_W * 0.21],
+    items,
+    totals: [
+      ['Subtotal', sub.toLocaleString()],
+      ['Tax (' + taxRate + '%)', tax.toLocaleString()],
+      ['Shipping', ship.toLocaleString()],
+      ['Customs', customs.toLocaleString()],
+      ['Grand Total (EGP)', total.toLocaleString()]
+    ],
+    terms: po._terms && po._terms.length ? po._terms : [
+      'Payment per agreed supplier terms.',
+      'Delivery as per confirmed schedule.'
+    ]
+  });
+}
+
+function buildDispatchNotePDF(note) {
+  const today = new Date();
+  const fmt = d => String(d.getDate()).padStart(2,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+d.getFullYear();
+  const todayStr = fmt(today);
+
+  const items = (note._items || []).filter(it => it.name).map(it => [
+    it.code || '',
+    it.name || '',
+    it.unit || '',
+    String(it.qty || ''),
+    it.costCenter || '',
+    it.notes || ''
+  ]);
+
+  const meta = {
+    'رقم الإذن': note.id || '',
+    'التاريخ': note.date || todayStr,
+    'الحالة': note.status === 'delivered' ? 'تم التسليم' : 'قيد التنفيذ'
+  };
+  if (note.section) meta['القسم'] = note.section;
+  if (note.manager) meta['المدير المسؤول'] = note.manager;
+  if (note.warehouse) meta['المستودع'] = note.warehouse;
+  if (note.destination) meta['جهة الصرف'] = note.destination;
+
+  return genPDF({
+    title: 'إذن صرف',
+    meta,
+    cols: ['كود', 'اسم الصنف', 'الوحدة', 'الكمية', 'مركز التكلفة', 'ملاحظات'],
+    colWidths: [CONTENT_W * 0.12, CONTENT_W * 0.3, CONTENT_W * 0.12, CONTENT_W * 0.1, CONTENT_W * 0.18, CONTENT_W * 0.18],
+    items,
+    totals: [],
+    terms: (note.receivedBy || note.warehouseOfficer)
+      ? ['استلم: ' + (note.receivedBy || '—') + (note.receivedDate ? ' — بتاريخ ' + note.receivedDate : ''), 'مسؤول المخزن: ' + (note.warehouseOfficer || '—')]
+      : []
+  });
+}
+
+module.exports = { buildInvoicePDF, buildQuotationPDF, buildPurchaseOrderPDF, buildDispatchNotePDF };

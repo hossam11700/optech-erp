@@ -1427,6 +1427,26 @@ function _printViaFrame(templatePath, recordId, docTitle){
     };
 }
 
+// Shared document-PDF download (server-generated via /api/pdf/<kind>/<id>).
+// Same flow for every document type: fetch with the auth token, derive the
+// filename from Content-Disposition, trigger a download. One place to fix
+// download quirks for all document PDFs.
+async function _downloadDocPDF(kind, id, fallbackName){
+    const t = DbClient.getToken();
+    const r = await fetch('/api/pdf/' + kind + '/' + encodeURIComponent(id), { headers: { 'x-auth-token': t } });
+    if (!r.ok) { alert(__('Failed to download PDF')); return; }
+    const b = await r.blob();
+    const cd = r.headers.get('Content-Disposition');
+    const m = cd && cd.match(/filename="?(.+?)"?$/);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = m ? m[1] : (fallbackName || (kind + '_' + id + '.pdf'));
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
 // Open the print template for a saved record in a NEW TAB with printing
 // DISABLED (print=false), so the user can review it and hit Ctrl/Cmd+P
 // manually. This is the manual fallback for environments where the hidden

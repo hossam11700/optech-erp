@@ -120,7 +120,7 @@ function qPrintPreview(){
 
 function duplicateQuotation(id){const orig=db.quotations.find(x=>x.id===id);if(!orig)return;qNum++;_lss('lastQuotationNum',qNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openQuotationModal(copy);}
 
-async function downloadQuotationPDF(id){const t=DbClient.getToken();const r=await fetch('/api/pdf/quotation/'+id,{headers:{'x-auth-token':t}});if(!r.ok){alert(__('Failed to download PDF'));return;}const b=await r.blob();const cd=r.headers.get('Content-Disposition');const m=cd&&cd.match(/filename="?(.+?)"?$/);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=m?m[1]:'quotation.pdf';document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(()=>URL.revokeObjectURL(a.href),2000);}
+async function downloadQuotationPDF(id){await _downloadDocPDF('quotation', id, 'quotation.pdf');}
 
 // ═══ MOBILE STEPPER WIZARD (≤768px only — same pattern as the invoice one; desktop keeps the full sheet) ═══
 // Reuses the exact same DOM as desktop: CSS shows one .inv-step at a time,
