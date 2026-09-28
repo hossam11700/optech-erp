@@ -96,6 +96,9 @@ test('scoped mobile CSS covers both cards (style.css)', () => {
   }
   assert.ok(css.includes('button[onclick*="poSaveAndPrint"]'), 'PO toolbar hidden on mobile');
   assert.ok(css.includes('button[onclick*="dispatchSaveAndPrint"]'), 'dispatch toolbar hidden on mobile');
+  // The un-scoped :has() variant kills the flash before the wizard inits.
+  assert.ok(/#app-modal-overlay div\.no-print-in-modal:has\(button\[onclick\*=\"poSaveAndPrint\"\]\)/.test(css), 'un-scoped toolbar kill rule (no pre-wizard flash) for PO');
+  assert.ok(/#app-modal-overlay div\.no-print-in-modal:has\(button\[onclick\*=\"dispatchSaveAndPrint\"\]\)/.test(css), 'un-scoped toolbar kill rule for dispatch');
 });
 
 test('real poShowStep drives a fake DOM: steps toggle, buttons flip, bar follows', () => {

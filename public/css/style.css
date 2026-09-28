@@ -1388,6 +1388,13 @@ button:disabled {
     #app-modal-overlay > div > .no-print-in-modal:first-of-type:has(button[onclick*="poSaveAndPrint"]),
     #app-modal-overlay > div > .no-print-in-modal:first-of-type:has(button[onclick*="dispatchSaveAndPrint"]) { display: none !important; }
 
+    /* Kill the pre-wizard flash: these selectors match the moment the HTML is
+       inserted — before poInitWizard/dispInitWizard run — so the desktop
+       toolbar never paints on phones. (poSaveAndPrint/dispatchSaveAndPrint
+       exist only inside these two modals, so nothing else can match.) */
+    #app-modal-overlay div.no-print-in-modal:has(button[onclick*="poSaveAndPrint"]),
+    #app-modal-overlay div.no-print-in-modal:has(button[onclick*="dispatchSaveAndPrint"]) { display: none !important; }
+
     /* Progress header */
     .inv-wiz-progress {
         flex-shrink: 0;
