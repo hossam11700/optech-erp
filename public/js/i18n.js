@@ -899,6 +899,9 @@
     "Review before saving": "راجع قبل الحفظ",
     "Add at least one item with quantity": "أضف صنف واحد على الأقل مع الكمية",
     "AI Fill": "تعبئة بالذكاء الاصطناعي",
+    "Send via WhatsApp": "إرسال واتساب",
+    "Download PDF": "تحميل PDF",
+    "No phone number saved for this client": "لا يوجد رقم هاتف لهذا العميل",
     "Inventory": "المخزون"
   };
 

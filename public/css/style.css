@@ -1522,6 +1522,41 @@ button:disabled {
        16px prevents iOS focus zoom inside the wizard */
     .inv-wiz-card input:not([type="checkbox"]):not([type="radio"]) { font-size: 16px !important; }
     #cost-overlay input:not([type="checkbox"]):not([type="radio"]) { font-size: 16px !important; }
+
+    /* Post-save action sheet (quotations): Done saves → WhatsApp / PDF
+       instead of the print dialog. Own overlay (z 13500) like the cost
+       calculator; closing it must never touch the modal shell. */
+    #q-done-overlay {
+        position: fixed; inset: 0;
+        background: rgba(0,0,0,.55);
+        z-index: 13500 !important;
+        display: flex; align-items: flex-end; justify-content: center;
+        padding: 0;
+    }
+    #q-done-sheet {
+        width: 100%; max-width: 480px;
+        background: var(--card-bg, #fff); color: var(--text-color, #333);
+        border-radius: 16px 16px 0 0;
+        padding: 8px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+        box-shadow: 0 -6px 24px rgba(0,0,0,.25);
+        animation: q-done-up .22s ease-out;
+        font-family: inherit;
+    }
+    @keyframes q-done-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    #q-done-grip { width: 40px; height: 4px; border-radius: 2px; background: var(--border-color, #ccc); margin: 4px auto 12px; }
+    #q-done-title { font-size: 17px; font-weight: 700; color: #2E7D32; margin-bottom: 2px; }
+    #q-done-sub { font-size: 12.5px; color: var(--text-muted, #666); margin-bottom: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; }
+    #q-done-sheet button {
+        display: flex; align-items: center; justify-content: center; gap: 8px;
+        width: 100%; min-height: 48px;
+        border: none; border-radius: 12px;
+        font-size: 15px; font-weight: 700;
+        cursor: pointer; margin-top: 10px;
+        font-family: inherit;
+    }
+    #q-done-wa { background: #25D366; color: #fff; }
+    #q-done-pdf { background: #1565C0; color: #fff; }
+    #q-done-later { background: transparent !important; color: var(--text-muted, #666) !important; min-height: 40px; }
 }
 /* Desktop: never show wizard chrome even if JS state leaked */
 @media (min-width: 769px) {

@@ -1,6 +1,7 @@
 const STATUS_LABELS={pending:__('Pending'),approved:__('Approved'),rejected:__('Rejected'),converted:__('Converted')};
 const STATUS_COLORS={pending:'#888',approved:'#2E7D32',rejected:'#c62828',converted:'#1565C0'};
 let qNum=parseInt(_ls('lastQuotationNum'))||260001;
+let qDoneId=''; // last quotation saved from the mobile wizard (drives the post-save sheet)
 function openQuotationModal(existing){
     if(!existing){qNum++;_lss('lastQuotationNum',qNum);}
     const rec=existing||{},t=new Date();
@@ -49,12 +50,59 @@ async function _pushQuotation(rec){
     if(rec._items&&rec._items.length){let added=0;for(const it of rec._items){if(!it.desc)continue;const exists=db.inventory.find(inv=>inv.name.toLowerCase()===it.desc.toLowerCase());if(!exists){db.inventory.push({id:Date.now().toString()+'_'+Math.random().toString(36).slice(2,6),name:it.desc,sku:'',category:'',unit:'pcs',costPrice:0,salePrice:it.price||0,currentStock:it.qty||0,minStock:0,location:'',supplier:'',description:it.spec||'',imgBase64:it.imgBase64||'',created:_isoToday()});added++;}}if(added){await saveDB('inventory');logActivity('add',`${added} item(s) auto-added to inventory from quotation ${rec.id}`);}}
     addNotification(i>=0?'update':'add',(i>=0?__('Quotation Updated'):__('Quotation Created')),`#${rec.id} — ${rec.client}, EGP ${(rec.total||0).toLocaleString()}`);autoRegisterCustomer(rec.client, rec.phone, rec.email||'');_refreshView();
 }
-async function qSaveOnly(btn){showBtnSpinner(btn,__('Saving...'));const rec=qCollect();await _pushQuotation(rec);toast(__('Quotation saved'));downloadQuotationPDF(rec.id);if(btn){btn.textContent=__('Saved!');btn.style.background='#2E7D32';btn.disabled=false;setTimeout(()=>{btn.textContent=__('Save Only');btn.style.background='#e65100';},2000);}}
+async function qSaveOnly(btn){if(qSaveOnly._busy)return;qSaveOnly._busy=true;try{showBtnSpinner(btn,__('Saving...'));const rec=qCollect();await _pushQuotation(rec);toast(__('Quotation saved'));downloadQuotationPDF(rec.id);if(btn){btn.textContent=__('Saved!');btn.style.background='#2E7D32';btn.disabled=false;setTimeout(()=>{btn.textContent=__('Save Only');btn.style.background='#e65100';},2000);}}finally{qSaveOnly._busy=false;}}
+// MOBILE (≤768px): after Done saves, offer the two actions people actually
+// need on a phone — send the quotation to the client on WhatsApp or grab the
+// PDF — instead of the desktop print dialog. Own overlay (z 13500, above the
+// wizard 12000) so closing it never touches app-modal-shell state.
+function qOpenDoneSheet(rec){
+    document.getElementById('q-done-overlay')?.remove();
+    const ov=document.createElement('div');
+    ov.id='q-done-overlay';
+    const num=esc(rec.id||'');
+    const client=esc(rec.client||'');
+    const phoneHint=rec.phone?esc(rec.phone):__('No phone number saved for this client');
+    ov.innerHTML=`<div id="q-done-sheet">
+      <div id="q-done-grip"></div>
+      <div id="q-done-title">✓ ${__('Quotation saved')}</div>
+      <div id="q-done-sub">${__('Quotation')} #${num} — ${client} · ${phoneHint}</div>
+      <button id="q-done-wa" onclick="qDoneWhatsApp()">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg>
+        <span>${__('Send via WhatsApp')}</span>
+      </button>
+      <button id="q-done-pdf" onclick="qDonePDF()">⬇ <span>${__('Download PDF')}</span></button>
+      <button id="q-done-later" onclick="qCloseDoneSheet()">${__('Close')}</button>
+    </div>`;
+    ov.addEventListener('mousedown',e=>{ if(e.target===ov) qCloseDoneSheet(); });
+    document.body.appendChild(ov);
+}
+function qCloseDoneSheet(){
+    document.getElementById('q-done-overlay')?.remove();
+    document.body.style.overflow=''; // the modal shell is already closed here
+}
+function qDoneWhatsApp(){
+    const rec=db.quotations.find(x=>x.id===qDoneId)||{phone:''};
+    qCloseDoneSheet();
+    sendWhatsApp(rec.phone,'Quotation',qDoneId);
+}
+function qDonePDF(){
+    qCloseDoneSheet();
+    downloadQuotationPDF(qDoneId);
+}
 async function qSaveAndPrint(){
+    if(qSaveAndPrint._busy) return; // reentrancy guard — a re-fired invocation once duplicated records and overwrote real ones
+    qSaveAndPrint._busy=true;
+    try{
     const rec=qCollect();
     await _pushQuotation(rec);
-    // Mobile wizard: saving ends the flow — close the sheet and confirm.
-    if(window.matchMedia('(max-width:768px)').matches){ toast(__('Quotation saved')); closeModalShell(); }
+    // Mobile wizard: saving ends the flow — close the sheet, then offer
+    // WhatsApp / PDF instead of the desktop print dialog.
+    if(window.matchMedia('(max-width:768px)').matches){
+        toast(__('Quotation saved')); closeModalShell();
+        qDoneId=rec.id;
+        setTimeout(()=>qOpenDoneSheet(rec),60); // let the shell teardown paint first
+        return;
+    }
     _lss('printQuotationData', JSON.stringify(rec));
     const client=(rec.client||__('Client')).trim().replace(/\s+/g,'_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g,'');
     const num=(rec.id||'000').replace(/\//g,'-');
@@ -76,6 +124,7 @@ async function qSaveAndPrint(){
             }
         }, 0);
     };
+    }finally{ qSaveAndPrint._busy=false; }
 }
 
 function duplicateQuotation(id){const orig=db.quotations.find(x=>x.id===id);if(!orig)return;qNum++;_lss('lastQuotationNum',qNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openQuotationModal(copy);}
