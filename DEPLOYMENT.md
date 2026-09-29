@@ -40,7 +40,7 @@ The server sends one CSP header for every response, configured in
 | `default-src` | `'self'` | The SPA is served same-origin; blocks unexpected sources. |
 | `script-src` | `'self' 'unsafe-inline'` + `cdn.jsdelivr.net`, `cdnjs.cloudflare.com` | Inline `onclick` handlers and small inline scripts are used throughout; the CDN entries are legacy allowlisting (the app vendors its chart/QR libs locally under `public/js/vendor/`), kept only as defense for stray references. |
 | `script-src-attr` | `'unsafe-inline'` | Helmet 8 otherwise blocks the inline `onclick=` attributes the whole UI relies on. |
-| `style-src` / `font-src` | `'self' 'unsafe-inline'` / `'self' data:` | Inline styles + embedded font data URLs. |
+| `style-src` / `font-src` | `'self' 'unsafe-inline'` + `fonts.googleapis.com` / `'self'` + `fonts.gstatic.com` + `data:` | Inline styles + Google Fonts stylesheet + embedded font data URLs. |
 | `img-src` | `'self' data: blob: *` | Product images can point at arbitrary hosts (supplier sites, WooCommerce media). |
 | `connect-src` | `'self'` + the configured AI endpoint origin | API is same-origin; only the AI provider is called cross-origin. Never a wildcard. |
 | `object-src`, `base-uri` | `'none'` / `'self'` | Blocks plugin embedding and `<base>` hijack. |

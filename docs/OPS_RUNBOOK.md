@@ -25,7 +25,7 @@ Environment variables (see `server/config.js` and `.env.example`):
 | `SESSION_MAX_PER_USER` | `5` | Max live sessions per user (oldest evicted) |
 | `SESSION_MAX_TOTAL` | `2000` | Global live-session cap (LRU, oldest first) |
 | `AUDIT_LOG_FILE` | `logs/audit.log` | Tamper-evident audit trail (append-only) |
-| `AUDIT_MAX_BYTES` | `25165824` | Audit log size cap before rotation (25 MiB) |
+| `AUDIT_MAX_BYTES` | *(reserved)* | Documented override for the audit-log rotation cap — **not wired yet**: rotation is fixed at 25 MiB in `server/lib/audit.js` |
 | `AI_ENDPOINT` / `AI_API_KEY` / `AI_MODEL` | OpenRouter defaults | LLM config (also settable in Admin → AI) |
 | `DATA_LIMIT` | `50mb` | JSON body size cap |
 | `TRUST_PROXY` | `loopback` | Express trust-proxy value (see Production section) |
@@ -108,7 +108,7 @@ mirrors the facts both documents must agree on:
 | `default-src` | `'self'` | Same-origin SPA. |
 | `script-src` | `'self' 'unsafe-inline'` + legacy CDN allowlist | Inline handlers + vendored libs. |
 | `script-src-attr` | `'unsafe-inline'` | Inline `onclick=` attributes (until the inline-handler migration). |
-| `style-src` / `font-src` | `'self' 'unsafe-inline'` / `'self' data:` | Inline styles + embedded font data URLs. |
+| `style-src` / `font-src` | `'self' 'unsafe-inline'` + `fonts.googleapis.com` / `'self'` + `fonts.gstatic.com` + `data:` | Inline styles + Google Fonts stylesheet + embedded font data URLs. |
 | `img-src` | `'self' data: blob: *` | Product images from arbitrary supplier hosts. |
 | `connect-src` | `'self'` + the configured AI endpoint origin | Never a wildcard. |
 | `object-src` / `base-uri` | `'none'` / `'self'` | Plugin embedding and `<base>` hijack blocked. |
@@ -199,13 +199,14 @@ CR/LF by prefixing `'`, and quote-escape embedded `"`.
 
 ## Dependencies
 
-- Committed deps (`express`, `bcryptjs`, `express-rate-limit`, `helmet`,
-  `nodemon`) have no known advisories. `helmet@8.3.0` is an available in-range
-  update.
-- The `whatsapp-web.js`/`puppeteer` chain currently carries the audit findings
-  (8 high, 1 moderate) — it is part of the uncommitted WhatsApp feature work.
-  Re-check with `npm audit` before deploying that feature; the puppeteer fix is
-  a breaking upgrade and must be validated in the feature branch.
+- `npm audit --omit=dev` currently reports **9 vulnerabilities (8 high,
+  1 moderate)**, all inside the `whatsapp-web.js`/`puppeteer` chain of the
+  committed WhatsApp Linked-Device feature. The remaining committed production
+  deps (`express`, `bcryptjs`, `express-rate-limit`, `helmet`, `qrcode`) are
+  clean. Re-check with `npm audit` before exposing the WhatsApp feature; the
+  puppeteer fix is a breaking upgrade and must be validated on a branch first.
+- `helmet` is installed at `8.2.0`; `8.3.0` is an available in-range update.
+  `nodemon` is dev-only.
 
 ## Testing
 
@@ -219,10 +220,11 @@ render-escaping, CSV
 formula-injection safety, trust-proxy parsing + Host allowlist (+ media HMAC
 sign/verify), DB file-mode hardening (`0600`/`0700`), production media-guard
 enforcement, and the tamper-evident audit chain (record/read/tamper-detect +
-integration). Each integration test boots the real server on an ephemeral port
-with a throwaway `DB_FILE`; no test writes to the live database. `npm test`
-also runs `docs/scripts/check_manifest.py` so the committed inventory stays in
-sync (sessions + audit-log are backend-only and add no new public assets).
+integration). Newer suites cover the print pipeline (hidden-iframe guard, the
+CSP print exception, print-preview fallback), the PDF document builders
+(invoice/quotation/PO/dispatch), the mobile document wizards and the save
+reentrancy guards. Each integration test boots the real server on an ephemeral
+port with a throwaway `DB_FILE`; no test writes to the live database.
 
 ## Logs
 
