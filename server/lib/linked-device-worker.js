@@ -788,7 +788,12 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ ok: false, error: 'Not connected' }));
     }
     try {
+      // Enumerate more chats than we resolve: the UI sorts by recency, so
+      // the freshest slice can carry a resolved phone even for chats whose
+      // getChatModel threw and therefore have no lastMessage timestamp.
       const chats = await getChatsResilient(500);
+      const LID_RESOLVE_BUDGET = 60; // bounded per request (fetchContactInfo caches hits for 5 min)
+      let lidResolveBudget = LID_RESOLVE_BUDGET;
       const results = [];
       for (const chat of chats.slice(0, 500)) {
         try {
@@ -802,13 +807,17 @@ const server = http.createServer(async (req, res) => {
             try {
               // fetchContactInfo is cached (5 min TTL) — repeated UI polls of
               // /chats must not fire hundreds of fresh getContactById
-              // evaluates against the page.
-              const info = await fetchContactInfo(id);
-              if (info && info.number) {
-                const realNum = stripWAPhone(info.number);
-                if (realNum && realNum.length >= 5) {
-                  phone = realNum;
-                  chatWidMap.set(realNum, id);
+              // evaluates against the page. Budget the misses per request so
+              // a cold cache resolves the newest ~60 LID chats, not 900+.
+              if (lidResolveBudget > 0) {
+                lidResolveBudget--;
+                const info = await fetchContactInfo(id);
+                if (info && info.number) {
+                  const realNum = stripWAPhone(info.number);
+                  if (realNum && realNum.length >= 5) {
+                    phone = realNum;
+                    chatWidMap.set(realNum, id);
+                  }
                 }
               }
             } catch (_) {}
