@@ -33,6 +33,7 @@ const chatWidMap = new Map();
 let loggingOut = false;   // user-initiated logout must not trigger a restart
 let restarting = false;   // idempotence guard for restartClient
 let healthTimer = null;
+let probeFailures = 0;    // consecutive probe failures before we recycle
 
 async function restartClient(reason) {
   if (restarting) return;
@@ -41,6 +42,7 @@ async function restartClient(reason) {
   state = { connected: false, phone: null, qr: null, state: 'starting', typing: {} };
   clearInterval(healthTimer);
   initRetries = 0;
+  probeFailures = 0;
   try { if (client) await Promise.race([client.destroy(), new Promise(r => setTimeout(r, 5000))]); } catch (_) {}
   client = null;
   contactCache.clear();
@@ -56,18 +58,34 @@ function armHealthProbe() {
   // restart on navigation — when the page target actually dies, inject() on
   // the library's side throws inside an async handler (silently swallowed)
   // and every later evaluate() fails forever: that broken state is exactly
-  // what this probe catches within one minute.
+  // what this probe catches.
+  //
+  // IMPORTANT: the probe must only check what whatsapp-web.js actually
+  // injects. window.Store does NOT exist in whatsapp-web.js 1.x (it exposes
+  // window.require + window.WWebJS instead) — probing for window.Store made
+  // every probe fail, which recycled the client every 60s and each recycle
+  // dropped incoming messages: the phone and the ERP drifted apart. The probe
+  // now checks window.require (present as soon as the WA Web app bootstraps,
+  // during QR pairing too) and requires TWO consecutive failures before
+  // recycling, so a transient blip never drops the session.
   clearInterval(healthTimer);
   healthTimer = setInterval(async () => {
     if (!client || !client.pupPage) return;
     try {
       const healthy = await Promise.race([
-        client.pupPage.evaluate(() => !!(window.require && window.Store)),
+        client.pupPage.evaluate(() => typeof window.require === 'function' || !!(window.Debug && window.Debug.VERSION)),
         new Promise((_, rej) => setTimeout(() => rej(new Error('probe timeout')), 10000))
       ]);
-      if (!healthy) throw new Error('page store unavailable (detached/stale page)');
+      if (!healthy) throw new Error('page instrumentation unavailable (detached/stale page)');
+      probeFailures = 0;
     } catch (e) {
-      process.stderr.write(`[worker] page health probe failed (${e.message}) — recycling client\n`);
+      probeFailures++;
+      if (probeFailures < 2) {
+        process.stderr.write(`[worker] page health probe failed (attempt ${probeFailures}): ${e.message} — waiting for next probe\n`);
+        return;
+      }
+      probeFailures = 0;
+      process.stderr.write(`[worker] page health probe failed twice (${e.message}) — recycling client\n`);
       restartClient('health-probe-failure');
     }
   }, 60000);
@@ -145,10 +163,46 @@ async function fetchContactInfo(waId) {
   }
 }
 
+// WhatsApp Web build 2.3000.1048792267+ ships LID chats whose
+// WWebJS.getChatModel throws (IndexedDB "No key or key range specified"), so
+// the library's getChats() — a Promise.all over every chat — fails wholesale
+// with a minified "r", hiding the whole chat list behind one poisoned chat.
+// Enumerate chats directly and model each one individually: a poisoned chat
+// degrades to a light entry (id + name) instead of killing the rest.
+async function getChatsResilient(limit = 500) {
+  if (!client || !client.pupPage) return [];
+  try {
+    return await client.pupPage.evaluate(async (max) => {
+      const chats = window.require('WAWebCollections').Chat.getModelsArray();
+      const out = [];
+      for (const chat of chats.slice(0, max)) {
+        try {
+          out.push(await window.WWebJS.getChatModel(chat));
+        } catch (_) {
+          try {
+            out.push({
+              id: { _serialized: chat.id && chat.id._serialized },
+              name: chat.name || chat.formattedTitle || null,
+              isGroup: !!chat.isGroup,
+              unreadCount: chat.unreadCount || 0,
+              lastMessage: null,
+              degraded: true
+            });
+          } catch (_) {}
+        }
+      }
+      return out;
+    }, limit);
+  } catch (e) {
+    process.stderr.write(`[worker] resilient chat scan failed: ${e.message}\n`);
+    return [];
+  }
+}
+
 async function rebuildChatWidMap() {
   if (!client) return;
   try {
-    const chats = await client.getChats();
+    const chats = await getChatsResilient(2000);
     chatWidMap.clear();
     for (const chat of chats) {
       const wid = chat.id?._serialized;
@@ -545,7 +599,7 @@ async function resolveChatId(phone) {
   }
 
   try {
-    const chats = await client.getChats();
+    const chats = await getChatsResilient();
     for (const chat of chats) {
       const wid = chat.id?._serialized;
       if (!wid) continue;
@@ -734,7 +788,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ ok: false, error: 'Not connected' }));
     }
     try {
-      const chats = await client.getChats();
+      const chats = await getChatsResilient(500);
       const results = [];
       for (const chat of chats.slice(0, 500)) {
         try {
@@ -746,9 +800,12 @@ const server = http.createServer(async (req, res) => {
           if (!phone || phone === '@lid') continue;
           if (isLid) {
             try {
-              const contact = await client.getContactById(id);
-              if (contact && contact.number) {
-                const realNum = stripWAPhone(contact.number);
+              // fetchContactInfo is cached (5 min TTL) — repeated UI polls of
+              // /chats must not fire hundreds of fresh getContactById
+              // evaluates against the page.
+              const info = await fetchContactInfo(id);
+              if (info && info.number) {
+                const realNum = stripWAPhone(info.number);
                 if (realNum && realNum.length >= 5) {
                   phone = realNum;
                   chatWidMap.set(realNum, id);

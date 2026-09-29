@@ -70,6 +70,47 @@ test('worker self-heals a dead page and never restarts during user logout', () =
   assert.match(disconnected, /if \(!loggingOut\) restartClient/, 'disconnected recycles the client unless logging out');
 });
 
+test('health probe checks what the library actually injects (no phantom window.Store)', () => {
+  // whatsapp-web.js 1.x never exposes window.Store (it exposes window.require
+  // + window.WWebJS). Probing for window.Store made every probe fail, so the
+  // worker recycled the client every 60 seconds and each recycle dropped
+  // incoming messages — the phone and the ERP drifted apart. The probe must
+  // check window.require/Debug.VERSION and require TWO consecutive failures
+  // before recycling so a transient blip never drops the session.
+  assert.doesNotMatch(
+    worker,
+    /evaluate\(\(\) => !!\(window\.require && window\.Store\)\)/,
+    'the broken window.Store probe expression must be gone'
+  );
+  assert.match(
+    worker,
+    /typeof window\.require === 'function'/,
+    'probe must check window.require (actually injected by the library)'
+  );
+  const probe = worker.slice(worker.indexOf('function armHealthProbe'), worker.indexOf('// Single-instance guard'));
+  assert.ok(probe.length > 0, 'armHealthProbe not found');
+  assert.match(probe, /probeFailures\+\+/, 'consecutive-failure counter must increment on failure');
+  assert.match(probe, /probeFailures\s*<\s*2/, 'a single failure must not recycle the client');
+  assert.match(probe, /health-probe-failure/, 'two consecutive failures recycle the client');
+});
+
+test('chat enumeration is per-chat resilient, not all-or-nothing', () => {
+  // WhatsApp Web build 2.3000.1048792267+ ships LID chats whose getChatModel
+  // throws (IndexedDB DataError), so the library getChats() Promise.all fails
+  // wholesale with a minified "r" — hiding the entire chat list behind one
+  // poisoned chat. The worker must enumerate chats itself and model each one
+  // individually, degrading poisoned chats instead of losing everything.
+  assert.match(worker, /async function getChatsResilient/, 'resilient enumerator present');
+  assert.doesNotMatch(
+    worker,
+    /await client\.getChats\(\)/,
+    'no bare library getChats() may remain (all-or-nothing)'
+  );
+  const resilient = worker.slice(worker.indexOf('async function getChatsResilient'), worker.indexOf('async function rebuildChatWidMap'));
+  assert.match(resilient, /WWebJS\.getChatModel/, 'models each chat individually');
+  assert.match(resilient, /degraded: true/, 'poisoned chats degrade to a light entry');
+});
+
 test('static file streaming degrades to 503 instead of crashing (EMFILE guard)', () => {
   // An unhandled stream 'error' event (fd exhaustion) once crashed the parent
   // server mid-print (EMFILE while opening INVOICE.html). The static
