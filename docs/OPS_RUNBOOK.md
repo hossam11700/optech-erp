@@ -74,7 +74,9 @@ LOG_LEVEL=info
   SPA needs nothing (same-origin).
 - **CSP:** `unsafe-eval` removed; `connect-src` limited to `'self'` + the
   configured AI endpoint origin. `script-src-attr 'unsafe-inline'` remains
-  until the inline-handler migration completes (documented follow-up).
+  until the inline-handler migration completes. `frame-ancestors` is `'none'`
+  everywhere except the `/print/*` print templates (`'self'`) — see the
+  Content-Security-Policy section below.
 - **Last-admin guard:** the last active admin account cannot be demoted,
   disabled, or deleted via the API (400).
 - **Default-password banner:** `GET /api/auth/security-status` reports
@@ -93,6 +95,47 @@ LOG_LEVEL=info
   $proxy_add_x_forwarded_for;`). Trust only proxies you control — a permissive
   `TRUST_PROXY` lets remote clients spoof `X-Forwarded-For` and bypass
   rate-limiters.
+
+## Content-Security-Policy (CSP)
+
+One CSP header is sent for every response (helmet, configured in
+`server/index.js`). The annotated reference lives in
+[`DEPLOYMENT.md`](../DEPLOYMENT.md#content-security-policy-csp); this section
+mirrors the facts both documents must agree on:
+
+| Directive | Value | Why |
+|---|---|---|
+| `default-src` | `'self'` | Same-origin SPA. |
+| `script-src` | `'self' 'unsafe-inline'` + legacy CDN allowlist | Inline handlers + vendored libs. |
+| `script-src-attr` | `'unsafe-inline'` | Inline `onclick=` attributes (until the inline-handler migration). |
+| `style-src` / `font-src` | `'self' 'unsafe-inline'` / `'self' data:` | Inline styles + embedded font data URLs. |
+| `img-src` | `'self' data: blob: *` | Product images from arbitrary supplier hosts. |
+| `connect-src` | `'self'` + the configured AI endpoint origin | Never a wildcard. |
+| `object-src` / `base-uri` | `'none'` / `'self'` | Plugin embedding and `<base>` hijack blocked. |
+| `upgrade-insecure-requests` | **not sent** (explicitly disabled) | Helmet's default rewrites every `http://` subresource to `https://` — fatal on plain-HTTP LAN deployments. Re-enable only once TLS terminates in front of the app. |
+| `frame-ancestors` | `'none'` — **except `/print/*`: `'self'`** | See below. |
+
+**The `/print/*` exception is what keeps Print & Save alive.** Every document
+module (invoices, quotations, cash receipts, purchase orders, dispatch notes)
+prints through a hidden same-origin iframe pointing at
+`print/<Template>.html?id=…&print=true`; on load the parent calls
+`iframe.contentWindow.print()`. Under a blanket `frame-ancestors 'none'` the
+browser refused to frame the template pages, the iframe never loaded, and the
+print dialog never opened (the button just looked dead). The middleware right
+after the helmet block rewrites the directive to `'self'` for `/print/*`
+responses only — foreign origins still cannot frame them.
+
+- **Never revert to a global `'none'`:** printing breaks silently again (the
+  only symptom is a console CSP error, no user-visible message).
+- **Never add a second CSP header at a reverse proxy** (nginx/caddy): browsers
+  intersect multiple CSP policies and the most restrictive wins, so a
+  proxy-level `frame-ancestors 'none'` re-breaks printing even with the
+  server's exception in place. Configure CSP in exactly one place.
+- **Pinned by the test suite:** `tests/security-headers.test.js` (app shell
+  keeps `'none'`) and `tests/print-iframe-csp.test.js` (`/print/*` sends
+  `'self'` and keeps `object-src 'none'`); `npm test` fails on drift.
+- **Verify a live deployment:** `scripts/post-deploy-check.sh` re-checks
+  health, both CSP sides and the PDF endpoints against a running server.
 
 ## Backups and restore (safety guarantees)
 
@@ -166,11 +209,13 @@ CR/LF by prefixing `'`, and quote-escape embedded `"`.
 
 ## Testing
 
-`npm test` runs 101 tests: auth + login rate limit, admin-gating + session
+`npm test` runs 158 tests: auth + login rate limit, admin-gating + session
 revocation + session-per-user/global caps, secret-collection blocking,
 collection write/read/delete + type validation, backup/restore validation +
 pre-restore snapshots, corrupt-DB preservation, health endpoint, SSRF guard,
-prototype-pollution body guard, security headers, XSS render-escaping, CSV
+prototype-pollution body guard, security headers (app shell
+`frame-ancestors 'none'` plus the `/print/*` `'self'` print exception), XSS
+render-escaping, CSV
 formula-injection safety, trust-proxy parsing + Host allowlist (+ media HMAC
 sign/verify), DB file-mode hardening (`0600`/`0700`), production media-guard
 enforcement, and the tamper-evident audit chain (record/read/tamper-detect +
