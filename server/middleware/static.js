@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const logger = require('../lib/logger');
 const mimes = { '.js':'application/javascript','.css':'text/css','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.svg':'image/svg+xml','.ico':'image/x-icon','.html':'text/html','.json':'application/json','.woff2':'font/woff2','.woff':'font/woff' };
 
 module.exports = function serveStatic(root) {
@@ -16,7 +17,22 @@ module.exports = function serveStatic(root) {
     if (stat.isDirectory()) return next();
 
     const ext = path.extname(fullPath).toLowerCase();
-    res.type(mimes[ext] || 'application/octet-stream');
-    res.sendFile(fullPath);
+    res.set({
+      'Content-Type': mimes[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-cache, no-store, must-revalidate',
+      'Pragma': 'no-cache',
+      'Expires': '0',
+      'Content-Length': stat.size
+    });
+    // EMFILE guard: an unhandled 'error' on the stream crashes the whole
+    // process (seen as an EMFILE crash of the parent under fd exhaustion).
+    // Degrade to 503 instead and let the client retry.
+    const stream = fs.createReadStream(fullPath);
+    stream.on('error', err => {
+      logger.warn('static.stream.error', { path: req.path, code: err.code, error: err.message });
+      if (res.headersSent) { try { res.destroy(); } catch (_) {} return; }
+      res.status(503).json({ ok: false, error: 'Resource temporarily unavailable, retry' });
+    });
+    stream.pipe(res);
   };
 };

@@ -23,6 +23,71 @@ let client = null;
 const contactCache = new Map();
 const chatWidMap = new Map();
 
+// ── Self-healing ──
+// whatsapp-web.js holds ONE pupPage for the process and has no recovery when
+// that page breaks: if WhatsApp Web navigates (build swap / network blip),
+// the frame detaches and EVERY evaluate() fails forever (seen as a silent
+// flood of "media download error: r" while status still said "connected"),
+// and if Chrome dies the worker just sits in state 'disconnected'. We now
+// detect both and recycle the client ourselves.
+let loggingOut = false;   // user-initiated logout must not trigger a restart
+let restarting = false;   // idempotence guard for restartClient
+let healthTimer = null;
+
+async function restartClient(reason) {
+  if (restarting) return;
+  restarting = true;
+  process.stderr.write(`[worker] restarting client (${reason})\n`);
+  state = { connected: false, phone: null, qr: null, state: 'starting', typing: {} };
+  clearInterval(healthTimer);
+  initRetries = 0;
+  try { if (client) await Promise.race([client.destroy(), new Promise(r => setTimeout(r, 5000))]); } catch (_) {}
+  client = null;
+  contactCache.clear();
+  setTimeout(() => {
+    try { startClient(); } catch (e) { process.stderr.write(`[worker] restart start failed: ${e.message}\n`); }
+    finally { restarting = false; }
+  }, 2000);
+}
+
+function armHealthProbe() {
+  // The ONLY page-health detector. whatsapp-web.js already handles same-page
+  // navigation itself (its framenavigated handler re-injects), so we must NOT
+  // restart on navigation — when the page target actually dies, inject() on
+  // the library's side throws inside an async handler (silently swallowed)
+  // and every later evaluate() fails forever: that broken state is exactly
+  // what this probe catches within one minute.
+  clearInterval(healthTimer);
+  healthTimer = setInterval(async () => {
+    if (!client || !client.pupPage) return;
+    try {
+      const healthy = await Promise.race([
+        client.pupPage.evaluate(() => !!(window.require && window.Store)),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('probe timeout')), 10000))
+      ]);
+      if (!healthy) throw new Error('page store unavailable (detached/stale page)');
+    } catch (e) {
+      process.stderr.write(`[worker] page health probe failed (${e.message}) — recycling client\n`);
+      restartClient('health-probe-failure');
+    }
+  }, 60000);
+}
+
+// Single-instance guard: after a parent restart the old worker would survive
+// as an orphan and a second worker would fight over the same LocalAuth
+// profile. Kill any stale worker (never ourselves) at boot.
+function killStaleWorkers() {
+  if (process.platform === 'win32') return; // pgrep unavailable; manager restart logic covers it
+  try {
+    const out = require('child_process').execSync('pgrep -f "linked-device-worker.js" || true').toString().trim();
+    for (const pid of out.split('\n').filter(Boolean)) {
+      const p = parseInt(pid, 10);
+      if (p && p !== process.pid) { try { process.kill(p, 'SIGKILL'); } catch (_) {} }
+    }
+  } catch (_) {}
+}
+killStaleWorkers();
+
 function stripWAPhone(p) {
   if (!p) return '';
   return String(p).replace(/@c\.us$|@lid$/i, '').replace(/[^0-9]/g, '').replace(/^0+/, '');
@@ -162,6 +227,7 @@ function startClient() {
     state.qr = qr;
     state.connected = false;
     initRetries = 0;
+    armHealthProbe();
   });
 
   client.on('ready', async () => {
@@ -171,6 +237,7 @@ function startClient() {
     const info = client.info || {};
     state.phone = info.wid?.user || info.me?.user || null;
     await rebuildChatWidMap();
+    armHealthProbe();
   });
 
   client.on('authenticated', () => {
@@ -186,6 +253,9 @@ function startClient() {
     state.state = 'disconnected';
     state.connected = false;
     state.phone = null;
+    // Chrome died or WhatsApp logged us out — recycle into a fresh client
+    // (the persisted LocalAuth session re-authenticates without a new scan).
+    if (!loggingOut) restartClient('disconnected:' + (reason || 'unknown'));
   });
 
   client.on('message', async msg => {
@@ -416,10 +486,7 @@ function startClient() {
       initRetries++;
       process.stderr.write(`[worker] client init error (attempt ${initRetries}/${MAX_INIT_RETRIES}): ${message}\n`);
       clearWwebCache();
-      if (client) { try { client.destroy(); } catch (_) {} }
-      client = null;
-      state = { connected: false, phone: null, qr: null, state: 'starting', typing: {} };
-      setTimeout(() => startClient(), 2000);
+      restartClient('init-error-stale-cache');
       return;
     }
     state.state = 'error';
@@ -602,7 +669,8 @@ async function sendMedia(to, filePath, mimetype, filename, opts = {}) {
 async function logout() {
   if (!client) return { ok: false, error: 'Not connected' };
   try {
-    await client.destroy();
+    loggingOut = true; // destroy() fires 'disconnected' — must not self-restart
+    await Promise.race([client.destroy(), new Promise(r => setTimeout(r, 5000))]);
     client = null;
     state = { connected: false, phone: null, qr: null, state: 'disconnected', typing: {} };
     try {
@@ -613,6 +681,8 @@ async function logout() {
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.message };
+  } finally {
+    loggingOut = false;
   }
 }
 
@@ -635,10 +705,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && url.pathname === '/restart') {
-    if (client) try { await client.destroy(); } catch {}
-    client = null;
-    state = { connected: false, phone: null, qr: null, state: 'starting', typing: {} };
-    startClient();
+    restartClient('manual-restart');
     return res.end(JSON.stringify({ ok: true, message: 'Restarting' }));
   }
 
