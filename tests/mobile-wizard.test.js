@@ -76,6 +76,22 @@ test('receipt modal carries the 3-step wizard (Details → Amount → Review)', 
   assert.ok(saveAndPrint.includes('closeModalShell()'), 'mobile Done closes the modal after save');
 });
 
+test('save functions are reentrancy-guarded (same pattern as qSaveAndPrint)', () => {
+  // A re-fired save once duplicated records and overwrote real ones — the
+  // guard makes any second concurrent invocation a no-op (same pattern as
+  // qSaveAndPrint/qSaveOnly in quotations.js).
+  const inv = read('invoices.js');
+  const rec = read('receipts.js');
+  assert.ok(inv.includes('if(invSaveAndPrint._busy) return;'), 'invSaveAndPrint early-returns while busy');
+  assert.ok(/invSaveAndPrint\._busy=true;[\s\S]*finally\{ invSaveAndPrint\._busy=false; \}/.test(inv), 'invSaveAndPrint guard released in finally');
+  assert.ok(inv.includes('if(invSaveOnly._busy)return;'), 'invSaveOnly early-returns while busy');
+  assert.ok(/finally\{invSaveOnly\._busy=false;\}/.test(inv), 'invSaveOnly guard released in finally');
+  assert.ok(rec.includes('if(recSaveAndPrint._busy) return;'), 'recSaveAndPrint early-returns while busy');
+  assert.ok(/recSaveAndPrint\._busy=true;[\s\S]*finally\{ recSaveAndPrint\._busy=false; \}/.test(rec), 'recSaveAndPrint guard released in finally');
+  assert.ok(rec.includes('if(recSaveOnly._busy)return;'), 'recSaveOnly early-returns while busy');
+  assert.ok(/finally\{recSaveOnly\._busy=false;\}/.test(rec), 'recSaveOnly guard released in finally');
+});
+
 test('new wizard strings are translated (ar dictionary in i18n.js)', () => {
   const i18n = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'i18n.js'), 'utf8');
   for (const key of ['"Details"', '"Enter amount and received-from to continue"', '"Review before saving"', '"AI Fill"', '"Client name is required"']) {

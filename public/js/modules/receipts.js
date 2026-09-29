@@ -132,14 +132,18 @@ function recPrevStep(){ recShowStep(recCurStep()-1); }
 function recFld(label,id,val,dir,flex){ return `<div style="display:flex;align-items:center;gap:15px;${flex?'flex:1;':''}"><span style="font-family:'Times New Roman',serif;font-size:17px;font-weight:700;color:#1A4325;white-space:nowrap;">${label}</span><input id="${id}" type="text" value="${(val||'').replace(/"/g,'&quot;')}" dir="${dir||''}" style="flex:1;background:transparent;border:none;border-bottom:1.5px solid #ccc;height:34px;padding:0 8px;font-size:17px;outline:none;font-family:inherit;${dir==='rtl'?'text-align:right;':''}"${id==='rec-from'?' oninput="pickCustomerSuggest(this,{phone:\'rec-phone\'})" onblur="setTimeout(pickCustomerHide,150)"':''}></div>`; }
 function recCollect(){ const g=id=>document.getElementById(id); return{id:document.getElementById('receipt-modal-card')?.querySelector('strong')?.textContent||String(recNum).padStart(6,'0'),from:g('rec-from')?.value||__('Unknown'),phone:g('rec-phone')?.value||'',email:g('rec-email')?.value||'',amount:g('rec-amount')?.value||'0',method:g('rec-method')?.value||'',desc:g('rec-desc')?.value||'',date:`${g('rec-d')?.value||''}/${g('rec-m')?.value||''}/${g('rec-y')?.value||''}`}; }
 async function _pushReceipt(rec){const i=db.receipts.findIndex(x=>x.id===rec.id);if(i>=0)db.receipts[i]=rec;else db.receipts.push(rec);await saveDB('receipts');addNotification(i>=0?'update':'add',(i>=0?__('Receipt Updated'):__('Receipt Created')),`#${rec.id} — from ${rec.from}, ${rec.amount}`);_refreshView();}
-async function recSaveOnly(btn){showBtnSpinner(btn,__('Saving...'));await _pushReceipt(recCollect());toast(__('Receipt saved'));if(btn){btn.textContent=__('Saved!');btn.style.background='#2E7D32';btn.disabled=false;setTimeout(()=>{btn.textContent=__('Save Only');btn.style.background='#e65100';},2000);}}
+async function recSaveOnly(btn){if(recSaveOnly._busy)return;recSaveOnly._busy=true;try{showBtnSpinner(btn,__('Saving...'));await _pushReceipt(recCollect());toast(__('Receipt saved'));if(btn){btn.textContent=__('Saved!');btn.style.background='#2E7D32';btn.disabled=false;setTimeout(()=>{btn.textContent=__('Save Only');btn.style.background='#e65100';},2000);}}finally{recSaveOnly._busy=false;}}
 async function recSaveAndPrint(){
+    if(recSaveAndPrint._busy) return; // reentrancy guard — a re-fired invocation once duplicated records and overwrote real ones
+    recSaveAndPrint._busy=true;
+    try{
     const rec=recCollect();
     await _pushReceipt(rec);
     // Mobile wizard: saving ends the flow — close the sheet and confirm.
     if(window.matchMedia('(max-width:768px)').matches){ toast(__('Receipt saved')); closeModalShell(); }
     _lss('printReceiptData', JSON.stringify(rec));
     _printViaFrame('print/Cash-Receipt.html', rec.id);
+    }finally{ recSaveAndPrint._busy=false; }
 }
 // Manual print fallback: open the filled template in a new tab (print=false),
 // for browsers where the hidden iframe's print() is blocked.
