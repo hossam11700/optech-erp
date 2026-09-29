@@ -138,7 +138,7 @@ function startClient() {
     authStrategy: new LocalAuth({ dataPath: SESSION_PATH }),
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
     puppeteer: {
-      headless: 'new',
+      headless: true, // new headless mode (puppeteer >=22; 'new' is deprecated)
       executablePath: CHROMIUM_PATH || undefined,
       args: [
         '--no-sandbox',

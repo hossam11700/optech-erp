@@ -49,7 +49,7 @@ class LinkedDeviceManager {
     return this._spawn();
   }
 
-  _spawn() {
+  async _spawn() {
     let chromiumPath = findChromium();
     const env = {
       ...process.env,
@@ -59,8 +59,11 @@ class LinkedDeviceManager {
     };
     try {
       const puppeteer = require('puppeteer');
-      const defaultPath = puppeteer.executablePath();
-      if (fs.existsSync(defaultPath)) chromiumPath = defaultPath;
+      // puppeteer >=25 returns a Promise from executablePath(); older versions
+      // returned a string. Handle both so either major works.
+      let defaultPath = puppeteer.executablePath();
+      if (defaultPath && typeof defaultPath.then === 'function') defaultPath = await defaultPath;
+      if (defaultPath && fs.existsSync(defaultPath)) chromiumPath = defaultPath;
     } catch (_) {}
     if (chromiumPath) env.CHROMIUM_PATH = chromiumPath;
 
@@ -89,7 +92,7 @@ class LinkedDeviceManager {
       this.child = null;
       if (this.restartCount < this.maxRestarts) {
         this.restartCount++;
-        setTimeout(() => this._spawn(), 2000);
+        setTimeout(() => { this._spawn().catch(() => {}); }, 2000);
       }
     });
 
