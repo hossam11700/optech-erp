@@ -8,6 +8,7 @@ const { requireAuth } = require('../middleware/requireAuth');
 const { loadWebhookSecret } = require('../lib/webhook-secret');
 const logger = require('../lib/logger');
 const mediaAuth = require('../lib/media-auth');
+const lidMap = require('../lib/lid-map');
 
 const MEDIA_DIR = path.join(__dirname, '..', '..', 'data', 'wa_media');
 if (!fs.existsSync(MEDIA_DIR)) fs.mkdirSync(MEDIA_DIR, { recursive: true });
@@ -15,6 +16,34 @@ if (!fs.existsSync(MEDIA_DIR)) fs.mkdirSync(MEDIA_DIR, { recursive: true });
 function normalizePhone(p) {
   if (!p) return '';
   return String(p).replace(/@c\.us$|@lid$/i, '').replace(/[^0-9]/g, '').replace(/^0+/, '');
+}
+
+// WhatsApp LID chats: worker forwards messages keyed by the internal 14-16
+// digit LID serial. getContactById(lid).number returns the LID itself on the
+// current build, so we re-key through the durable lid-map (worker-learned +
+// evidence from the message store). Anything still unmapped keeps its raw
+// digits rather than being dropped.
+function resolveRealPhone(p) {
+  const digits = normalizePhone(p);
+  if (!digits || !lidMap.isLidDigits(digits)) return digits;
+  const real = lidMap.get(digits);
+  return real || digits;
+}
+
+// Learn LID -> phone mappings from webhook payloads. Best evidence: quoted
+// messages and reply chains carry the contact's real @c.us id (e.g.
+// quotedFrom "2010xxxxxxx@c.us") even when the chat itself is LID-keyed.
+function mineLidEvidence(p) {
+  try {
+    const candidates = [p.quotedFrom, p.to, p.from];
+    const lidSide = candidates.map(normalizePhone).find(d => lidMap.isLidDigits(d));
+    if (!lidSide) return;
+    if (lidMap.get(lidSide)) return;
+    const realSide = [p.quotedFrom, p.to, p.from]
+      .map(normalizePhone)
+      .find(d => d && d !== lidSide && lidMap.isPhoneDigits(d));
+    if (realSide) lidMap.set(lidSide, realSide);
+  } catch (_) {}
 }
 
 function findCustomerByPhone(phone) {
@@ -80,13 +109,21 @@ module.exports = function (manager) {
   router.post('/webhook-linked', webhookAuth, (req, res) => {
     try {
       const p = req.body;
-      const msgId = p.id || ('wa_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
-      console.log('[WA-WEBHOOK] Received message:', { id: msgId, from: p.from, to: p.to, direction: p.direction, body: (p.body || '').substring(0, 50) });
+      // Re-key LID-originated messages under the real customer phone when a
+      // mapping exists (learned from the worker or mined from past traffic).
+      if (p.from) p.from = resolveRealPhone(p.from);
+      if (p.to) p.to = resolveRealPhone(p.to);
+      if (p.quotedFrom) p.quotedFrom = resolveRealPhone(p.quotedFrom);
+      // Mine the message text for evidence: quoted replies keep the real
+      // @c.us id even when the outer chat is LID-keyed.
+      const msgId0 = p.id || ('wa_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+      mineLidEvidence(p);
+      console.log('[WA-WEBHOOK] Received message:', { id: msgId0, from: p.from, to: p.to, direction: p.direction, body: (p.body || '').substring(0, 50) });
       const messages = db.collection('whatsapp_messages');
-      const exists = messages.find(m => m.id === msgId);
+      const exists = messages.find(m => m.id === msgId0);
       if (exists) return res.json({ ok: true, duplicate: true });
       const msg = {
-        id: msgId,
+        id: msgId0,
         from: normalizePhone(p.from) || p.from,
         to: normalizePhone(p.to) || p.to || 'linked_device',
         direction: p.direction || 'incoming',
@@ -103,7 +140,10 @@ module.exports = function (manager) {
         quotedMsgId: p.quotedMsgId || null,
         quotedBody: p.quotedBody || null,
         quotedFrom: p.quotedFrom || null,
-        content: p.content || null
+        content: p.content || null,
+        // Server-clock receive stamp: the delta poll (/sync) filters on this,
+        // never on WhatsApp device stamps which skew with the sender's clock.
+        recvTs: Date.now()
       };
       messages.push(msg);
       if (p.contactName || p.contactProfilePic) {
@@ -121,6 +161,21 @@ module.exports = function (manager) {
       }
       db.write();
       res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ ok: false, error: e.message });
+    }
+  });
+
+  // Worker pushes a learned LID -> real phone mapping the moment it recovers
+  // one (e.g. a future build exposing contact.number). Persisted in
+  // data/wa_lid_map.json; also re-keys already-stored conversations.
+  router.post('/lid-map', webhookAuth, (req, res) => {
+    try {
+      const { lid, phone } = req.body || {};
+      if (!lidMap.set(String(lid || ''), String(phone || ''))) {
+        return res.status(400).json({ ok: false, error: 'invalid lid/phone' });
+      }
+      res.json({ ok: true, mappings: lidMap.size() });
     } catch (e) {
       res.status(500).json({ ok: false, error: e.message });
     }
@@ -442,7 +497,7 @@ module.exports = function (manager) {
       const convMap = new Map();
       for (const m of messages) {
         const rawPhone = (m.direction === 'incoming' || m.direction === 'in') ? m.from : m.to;
-        const phone = normalizePhone(rawPhone);
+        const phone = resolveRealPhone(normalizePhone(rawPhone));
         if (!phone) continue;
         if (!convMap.has(phone) || m.timestamp > convMap.get(phone).timestamp) {
           convMap.set(phone, m);
@@ -462,7 +517,7 @@ module.exports = function (manager) {
             contactProfilePic,
             lastMessage: getLastMessageText(lastMsg),
             lastMessageAt: lastMsg.timestamp,
-            unread: messages.filter(m => (m.direction === 'incoming' || m.direction === 'in') && normalizePhone(m.from) === phone && !m.read).length,
+            unread: messages.filter(m => (m.direction === 'incoming' || m.direction === 'in') && resolveRealPhone(normalizePhone(m.from)) === phone && !m.read).length,
             source: lastMsg.source || 'linked_device',
             status: meta.status,
             tags: meta.tags,
@@ -492,16 +547,16 @@ module.exports = function (manager) {
 
   router.get('/conversation/:phone', async (req, res) => {
     try {
-      const phone = normalizePhone(req.params.phone);
+      const phone = resolveRealPhone(normalizePhone(req.params.phone));
       const messages = db.collection('whatsapp_messages');
       const seen = new Set();
       const isIncoming = m => m.direction === 'incoming' || m.direction === 'in';
       const isOutgoing = m => m.direction === 'outgoing' || m.direction === 'out';
       const conv = messages.filter(m => {
         if (isIncoming(m)) {
-          if (normalizePhone(m.from) !== phone) return false;
+          if (resolveRealPhone(normalizePhone(m.from)) !== phone) return false;
         } else if (isOutgoing(m)) {
-          if (normalizePhone(m.to) !== phone) return false;
+          if (resolveRealPhone(normalizePhone(m.to)) !== phone) return false;
         } else {
           return false;
         }
@@ -684,7 +739,7 @@ module.exports = function (manager) {
       const meta = Array.from(metaMap.values());
       const convMap = new Map();
       for (const m of messages) {
-        const phone = normalizePhone((m.direction === 'incoming' || m.direction === 'in') ? m.from : m.to);
+        const phone = resolveRealPhone(normalizePhone((m.direction === 'incoming' || m.direction === 'in') ? m.from : m.to));
         if (!phone) continue;
         if (!convMap.has(phone)) convMap.set(phone, []);
         convMap.get(phone).push(m);
@@ -716,13 +771,20 @@ module.exports = function (manager) {
       const lastTs = parseInt(req.query.lastTs) || 0;
       const totalCount = messages.length;
       console.log('[WA-SYNC] /sync called, lastTs:', lastTs, 'totalMessages:', totalCount);
+      // The watermark must be a SERVER timestamp (Date.now() at previous poll),
+      // never the max stored message timestamp: WhatsApp timestamps come from
+      // the device clock of the sender, and a late/backdated message with a
+      // stamp >= watermark was invisible to the delta poll forever (the
+      // "رسايل مش بتوصل لحد ما أعمل refresh" bug).
       const newMsgs = lastTs ? messages.filter(m => {
-        const ts = typeof m.timestamp === 'string' ? new Date(m.timestamp).getTime() : (typeof m.timestamp === 'number' && m.timestamp < 1e12 ? m.timestamp * 1000 : m.timestamp);
+        // Prefer the server receive stamp; legacy rows (pre-recvTs) fall back
+        // to their normalized WhatsApp timestamp.
+        const ts = m.recvTs || (typeof m.timestamp === 'string' ? new Date(m.timestamp).getTime() : (typeof m.timestamp === 'number' && m.timestamp < 1e12 ? m.timestamp * 1000 : m.timestamp));
         return ts > lastTs;
       }) : [];
       const convMap = new Map();
       for (const m of messages) {
-        const phone = normalizePhone((m.direction === 'incoming' || m.direction === 'in') ? m.from : m.to);
+        const phone = resolveRealPhone(normalizePhone((m.direction === 'incoming' || m.direction === 'in') ? m.from : m.to));
         if (!phone) continue;
         if (!convMap.has(phone)) convMap.set(phone, m);
         else {
@@ -737,13 +799,13 @@ module.exports = function (manager) {
         convSummaries[phone] = {
           lastMessageAt: lastMsg.timestamp,
           lastMessage: getLastMessageText(lastMsg),
-          unread: messages.filter(m => (m.direction === 'incoming' || m.direction === 'in') && normalizePhone(m.from) === phone && !m.read).length,
+          unread: messages.filter(m => (m.direction === 'incoming' || m.direction === 'in') && resolveRealPhone(normalizePhone(m.from)) === phone && !m.read).length,
           name: (cust ? cust.name : (convMeta?.contactName || null)) || null,
           contactProfilePic: convMeta?.contactProfilePic || null
         };
       }
       console.log('[WA-SYNC] Response:', { totalCount, newCount: newMsgs.length, convSummariesCount: Object.keys(convSummaries).length });
-      res.json({ ok: true, totalCount, newCount: newMsgs.length, newMsgs: newMsgs.slice(-20), convSummaries });
+      res.json({ ok: true, totalCount, newCount: newMsgs.length, newMsgs: newMsgs.slice(-20), convSummaries, serverNow: Date.now() });
     } catch (e) {
       console.error('[WA-SYNC] Error:', e.message);
       res.status(500).json({ ok: false, error: e.message });

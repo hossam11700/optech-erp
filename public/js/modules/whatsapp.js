@@ -6,6 +6,11 @@ let waQrPollTimer = null;
 let waRecorder = null;
 let waRecordingChunks = [];
 let waContactsFetched = false;
+// Delta-poll watermark = server clock at the previous poll (echoed by /sync as
+// serverNow). Must NOT be derived from stored message timestamps: WhatsApp
+// stamps come from each sender's device clock, so a backdated/late message
+// with a stamp >= watermark was silently invisible to the poll until a full
+// refresh (the "رسايل مش بتوصل" drift bug).
 let waLastSyncTs = 0;
 let waLastSyncTotal = 0;
 
@@ -367,7 +372,7 @@ async function _waFastSync() {
   try {
     const res = await DbClient.fetch(`/api/whatsapp/sync?lastTs=${waLastSyncTs}`);
     if (!res.ok) return;
-    const { totalCount, newCount, newMsgs, convSummaries } = res;
+    const { totalCount, newCount, newMsgs, convSummaries, serverNow } = res;
     let hasUpdates = false;
     if (waLastSyncTotal > 0 && totalCount > waLastSyncTotal && newCount > 0) {
       if (waState.selectedPhone && newMsgs && newMsgs.length) {
@@ -415,21 +420,16 @@ async function _waFastSync() {
       _waRenderConvList();
       if (waState.selectedPhone) _waRenderChatHeader();
     }
-    waLastSyncTs = Date.now();
+    waLastSyncTs = (typeof serverNow === 'number' && serverNow > 0) ? serverNow : Date.now();
     waLastSyncTotal = totalCount;
   } catch (e) { console.warn('[WA] sync error', e); }
 }
 
-async function _waPoll() {
-  await _waFastSync();
-  await _waFetchTyping();
-}
-
-async function _waFullPoll() {
+async function _waFullPoll(silent) {
   const prevTotal = waState.conversations.reduce((s, c) => s + (c.unread || 0), 0);
   await _waFetchConversations();
   const newTotal = waState.conversations.reduce((s, c) => s + (c.unread || 0), 0);
-  if (newTotal > prevTotal) _waNotifySound();
+  if (newTotal > prevTotal && !silent) _waNotifySound();
   if (waState.selectedPhone) {
     await _waFetchMessages(waState.selectedPhone);
   }
@@ -440,6 +440,19 @@ async function _waFullPoll() {
   if (waState.selectedPhone) _waRenderChatHeader();
   waLastSyncTs = Date.now();
   waLastSyncTotal = waState.conversations.length;
+}
+
+// Belt-and-braces for the delta poll: every ~30s pull the full conversation
+// list from the authoritative endpoint and reconcile. If the fast path ever
+// misses a message (clock skew, worker restart, missed webhook), the full
+// poll heals the UI within half a minute without a manual refresh.
+let _waHealCount = 0;
+async function _waPoll() {
+  await _waFastSync();
+  if ((++_waHealCount % 6) === 0) {
+    try { await _waFullPoll(true); } catch (_) {}
+  }
+  await _waFetchTyping();
 }
 
 function _waRenderConvList() {

@@ -22,6 +22,14 @@ let state = { connected: false, phone: null, qr: null, state: 'starting', typing
 let client = null;
 const contactCache = new Map();
 const chatWidMap = new Map();
+// LID chats: on WhatsApp Web build 2.3000.1048792267 getContactById(lid).number
+// returns the LID digits themselves (verified live 2026-09-30), so LID->phone
+// mapping cannot come from the contact record. We keep a learned map, feed it
+// from every lookup that yields a real number, and push new mappings to the
+// parent server (persisted in wa_lid_map) so the ERP re-keys conversations
+// under the real customer phone.
+const lidPhoneMap = new Map(); // lidDigits -> real phone digits
+const lidPushed = new Set();   // dedupe for parent pushes
 
 // ── Self-healing ──
 // whatsapp-web.js holds ONE pupPage for the process and has no recovery when
@@ -155,12 +163,89 @@ async function fetchContactInfo(waId) {
         }
       }
     } catch (_) {}
+    if (waId && String(waId).includes('@lid')) {
+      const lidDigits = stripWAPhone(waId);
+      const n = stripWAPhone(info.number);
+      // A real phone is 8-13 digits; LID serials are 14-16.
+      if (lidDigits && n && n.length >= 8 && n.length <= 13 && n !== lidDigits) {
+        lidPhoneMap.set(lidDigits, n);
+        pushLidMapping(lidDigits, n);
+      }
+    }
     contactCache.set(cacheKey, info);
     setTimeout(() => contactCache.delete(cacheKey), 300000);
     return info;
   } catch (_) {
     return null;
   }
+}
+
+// Fire-and-forget: teach the parent server a learned LID->phone mapping so
+// incoming webhooks are keyed under the real customer phone from now on.
+function pushLidMapping(lidDigits, phoneDigits) {
+  if (!lidDigits || !phoneDigits || lidDigits === phoneDigits) return;
+  const key = lidDigits + '>' + phoneDigits;
+  if (lidPushed.has(key)) return;
+  lidPushed.add(key);
+  fetch(`${PARENT_URL}/api/whatsapp/lid-map`, {
+    method: 'POST',
+    headers: webhookHeaders(),
+    body: JSON.stringify({ lid: lidDigits, phone: phoneDigits })
+  }).catch(() => {});
+}
+
+// Resolve an @lid contact id to the real customer phone. Consults the learned
+// map first, then tries the contact record (cheap, cached) in case a future
+// WhatsApp build exposes the real number there.
+async function resolveLidPhone(lidWid) {
+  const lidDigits = stripWAPhone(lidWid);
+  if (!lidDigits || lidDigits.length < 14) return null;
+  const known = lidPhoneMap.get(lidDigits);
+  if (known) return known;
+  if (!client) return null;
+  try {
+    const contact = await client.getContactById(lidWid);
+    const n = stripWAPhone(contact && contact.number);
+    if (n && n.length >= 8 && n.length <= 13 && n !== lidDigits) {
+      lidPhoneMap.set(lidDigits, n);
+      pushLidMapping(lidDigits, n);
+      return n;
+    }
+  } catch (_) {}
+  return null;
+}
+
+// On ready, walk the chat list once and try to learn LID->phone mappings from
+// per-chat contact lookups. Bounded and best-effort: on the current build this
+// usually yields nothing (getChatModel throws for poisoned LID chats and
+// contact.number mirrors the LID), but any build that exposes the mapping
+// starts healing old conversations automatically.
+async function learnLidMappingsFromChats() {
+  if (!client) return 0;
+  let learned = 0;
+  try {
+    const chats = await getChatsResilient(300);
+    for (const chat of chats) {
+      try {
+        const id = chat.id?._serialized || '';
+        if (!id.includes('@lid')) continue;
+        const lidDigits = stripWAPhone(id);
+        if (lidPhoneMap.has(lidDigits)) continue;
+        let real = null;
+        try {
+          const contact = await chat.getContact();
+          real = stripWAPhone(contact && contact.number);
+        } catch (_) {}
+        if (real && real.length >= 8 && real.length <= 13 && real !== lidDigits) {
+          lidPhoneMap.set(lidDigits, real);
+          pushLidMapping(lidDigits, real);
+          learned++;
+        }
+      } catch (_) {}
+    }
+  } catch (_) {}
+  if (learned) process.stderr.write(`[worker] learned ${learned} LID->phone mappings\n`);
+  return learned;
 }
 
 // WhatsApp Web build 2.3000.1048792267+ ships LID chats whose
@@ -291,6 +376,7 @@ function startClient() {
     const info = client.info || {};
     state.phone = info.wid?.user || info.me?.user || null;
     await rebuildChatWidMap();
+    learnLidMappingsFromChats().catch(() => {});
     armHealthProbe();
   });
 
@@ -313,6 +399,9 @@ function startClient() {
   });
 
   client.on('message', async msg => {
+    // Status/stories posts are not customer conversations — storing them
+    // polluted the inbox with status@broadcast rows (422 and counting).
+    if (msg.from === 'status@broadcast' || msg.to === 'status@broadcast') return;
     const isFromMe = msg.fromMe;
     const rawFrom = isFromMe ? (msg.to || '') : msg.from;
     const rawTo = isFromMe ? msg.from : (msg.to || '');
@@ -322,9 +411,13 @@ function startClient() {
     // the actual customer phone (not internal LID digits).
     let resolvedFrom = stripWAPhone(rawFrom) || rawFrom;
     let resolvedTo = stripWAPhone(rawTo) || rawTo;
-    if (contactId && contactId.includes('@lid') && contactInfo && contactInfo.number) {
-      const realNum = stripWAPhone(contactInfo.number);
-      if (realNum && realNum.length >= 5) {
+    if (contactId && contactId.includes('@lid')) {
+      // contact.number mirrors the LID on this build; resolveLidPhone consults
+      // the learned map (and picks up the real number on any future build
+      // that exposes it). Old LID-keyed conversations are re-keyed server-side
+      // by the wa_lid_map migration.
+      const realNum = await resolveLidPhone(contactId);
+      if (realNum) {
         if (!isFromMe) resolvedFrom = realNum;
         else resolvedTo = realNum;
         chatWidMap.set(realNum, contactId);
@@ -474,15 +567,18 @@ function startClient() {
   });
 
   client.on('message_create', async msg => {
+    if (msg.from === 'status@broadcast' || msg.to === 'status@broadcast') return;
     if (!msg.id || !msg.id.fromMe) return;
     if (!msg.to || !msg.to._serialized) return;
     try {
       const contactId = msg.to._serialized;
       const contactInfo = await fetchContactInfo(contactId);
+      const toDigits = stripWAPhone(msg.to || '');
+      const toFinal = (msg.to && msg.to.includes('@lid')) ? (await resolveLidPhone(msg.to) || toDigits) : toDigits;
       const payload = {
         id: msg.id?._serialized || null,
         from: stripWAPhone(msg.from || '') || 'linked_device',
-        to: stripWAPhone(msg.to || ''),
+        to: toFinal,
         body: msg.body || '',
         type: msg.type || 'text',
         timestamp: msg.timestamp,
@@ -805,19 +901,14 @@ const server = http.createServer(async (req, res) => {
           if (!phone || phone === '@lid') continue;
           if (isLid) {
             try {
-              // fetchContactInfo is cached (5 min TTL) — repeated UI polls of
-              // /chats must not fire hundreds of fresh getContactById
-              // evaluates against the page. Budget the misses per request so
-              // a cold cache resolves the newest ~60 LID chats, not 900+.
+              // resolveLidPhone is map-cached and budgeted per request so a
+              // cold cache resolves the newest ~60 LID chats, not 900+.
               if (lidResolveBudget > 0) {
                 lidResolveBudget--;
-                const info = await fetchContactInfo(id);
-                if (info && info.number) {
-                  const realNum = stripWAPhone(info.number);
-                  if (realNum && realNum.length >= 5) {
-                    phone = realNum;
-                    chatWidMap.set(realNum, id);
-                  }
+                const realNum = await resolveLidPhone(id);
+                if (realNum) {
+                  phone = realNum;
+                  chatWidMap.set(realNum, id);
                 }
               }
             } catch (_) {}
