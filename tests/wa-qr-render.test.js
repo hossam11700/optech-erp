@@ -111,6 +111,42 @@ test('chat enumeration is per-chat resilient, not all-or-nothing', () => {
   assert.match(resilient, /degraded: true/, 'poisoned chats degrade to a light entry');
 });
 
+test('manager counts worker self-restarts with a one-hour window and exposes them in status()', () => {
+  // The worker recycles itself silently on health-probe failures; a runaway
+  // loop looks "connected" between recycles while dropping incoming messages.
+  // The parent relays worker stderr, so it is the right place to count
+  // "restarting client" events with timestamps, prune them to one hour, and
+  // expose restartsLastHour + workerUptimeSec through status() for ops checks.
+  const manager = fs.readFileSync(path.join(ROOT, 'server', 'lib', 'linked-device-manager.js'), 'utf8');
+  assert.match(manager, /restartEvents\s*=\s*\[\]/, 'restart event log initialised');
+  assert.match(
+    manager,
+    /restarting client\/[\s\S]{0,200}?restartEvents\.push/,
+    'stderr relay counts worker self-restarts'
+  );
+  assert.match(manager, /3600000/, 'restart events pruned to a one-hour window');
+  const status = manager.slice(manager.indexOf('async status()'), manager.indexOf('async restart()'));
+  assert.ok(status.length > 0, 'status() not found');
+  assert.match(status, /restartsLastHour/, 'status exposes restartsLastHour');
+  assert.match(status, /workerUptimeSec/, 'status exposes workerUptimeSec');
+});
+
+test('post-deploy-check warns (never fails) on WhatsApp health issues', () => {
+  // WhatsApp may be intentionally stopped — a deploy check must not go red
+  // because of it. The WhatsApp section must therefore use the advisory
+  // warn() path for unreachable/not-connected/restart-loop states, surface
+  // restartsLastHour, and print the warning count in the summary.
+  const script = fs.readFileSync(path.join(ROOT, 'scripts', 'post-deploy-check.sh'), 'utf8');
+  assert.match(script, /warn\(\)\s*\{\s*WARNED=/, 'warn() increments a dedicated counter, not FAILED');
+  const waSection = script.slice(script.indexOf('WhatsApp linked device health (advisory)'));
+  assert.ok(waSection.length > 0, 'WhatsApp advisory section missing');
+  assert.match(waSection, /linked-device\/status/, 'section queries the status endpoint');
+  assert.match(waSection, /restartsLastHour/, 'section reads the restart counter');
+  assert.match(waSection, /workerUptimeSec/, 'section reads worker uptime');
+  assert.doesNotMatch(waSection, /\bfail\s\"/, 'section must warn, never fail');
+  assert.match(script, /warnings: %d/, 'summary prints the warning count');
+});
+
 test('static file streaming degrades to 503 instead of crashing (EMFILE guard)', () => {
   // An unhandled stream 'error' event (fd exhaustion) once crashed the parent
   // server mid-print (EMFILE while opening INVOICE.html). The static

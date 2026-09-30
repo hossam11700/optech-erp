@@ -42,6 +42,14 @@ class LinkedDeviceManager {
     this.childPort = null;
     this.restartCount = 0;
     this.maxRestarts = 5;
+    // Timestamps (epoch ms) of worker self-restarts seen on stderr, pruned to
+    // the last hour. The worker recycles itself silently, so this counter is
+    // the only way to notice a self-heal loop (which drops incoming messages)
+    // — surfaced via status().restartsLastHour for ops checks. Window is per
+    // parent-process lifetime (a parent restart resets it, which is fine:
+    // everything restarts with it).
+    this.restartEvents = [];
+    this.childStartedAt = 0;
   }
 
   async start() {
@@ -76,6 +84,7 @@ class LinkedDeviceManager {
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: false
     });
+    this.childStartedAt = Date.now();
 
     this.child.stdout.on('data', data => {
       const text = data.toString();
@@ -84,12 +93,19 @@ class LinkedDeviceManager {
     });
 
     this.child.stderr.on('data', data => {
-      process.stderr.write(`[linked-device] ${data.toString()}`);
+      const text = data.toString();
+      process.stderr.write(`[linked-device] ${text}`);
+      if (/restarting client/.test(text)) {
+        const now = Date.now();
+        this.restartEvents.push(now);
+        this.restartEvents = this.restartEvents.filter(t => now - t < 3600000);
+      }
     });
 
     this.child.on('exit', (code, signal) => {
       this.childPort = null;
       this.child = null;
+      this.childStartedAt = 0;
       if (this.restartCount < this.maxRestarts) {
         this.restartCount++;
         setTimeout(() => { this._spawn().catch(() => {}); }, 2000);
@@ -125,7 +141,14 @@ class LinkedDeviceManager {
   }
 
   async status() {
-    return this._fetch('/status');
+    const s = await this._fetch('/status');
+    const now = Date.now();
+    this.restartEvents = this.restartEvents.filter(t => now - t < 3600000);
+    return {
+      ...s,
+      restartsLastHour: this.restartEvents.length,
+      workerUptimeSec: (this.child && this.childStartedAt) ? Math.floor((now - this.childStartedAt) / 1000) : 0
+    };
   }
 
   async restart() {

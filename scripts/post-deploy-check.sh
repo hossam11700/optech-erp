@@ -15,6 +15,11 @@
 #        without a token       -> 401
 #        with token, bogus id  -> 404
 #        with token, real id   -> 200 application/pdf starting with %PDF
+#   5. WhatsApp linked device health (WARNINGS, not failures):
+#        worker reachable via /api/whatsapp/linked-device/status and connected
+#        no client self-restarts in the last hour (a self-heal loop silently
+#        drops incoming messages — phone and ERP drift apart)
+#        restart frequency sane (uptime per restart >= ~3 min) when any occurred
 #
 # The PDF id checks are READ-only — nothing is ever created or modified.
 #
@@ -68,11 +73,13 @@ fi
 PASSED=0
 FAILED=0
 SKIPPED=0
+WARNED=0
 FAILED_LIST=''
 
 pass() { PASSED=$((PASSED+1)); printf '  %sPASS%s %s\n' "$C_G" "$C_0" "$1"; }
 fail() { FAILED=$((FAILED+1)); FAILED_LIST="${FAILED_LIST}  - $1\n"; printf '  %sFAIL%s %s\n' "$C_R" "$C_0" "$1"; }
 skip() { SKIPPED=$((SKIPPED+1)); printf '  %sSKIP%s %s\n' "$C_Y" "$C_0" "$1"; }
+warn() { WARNED=$((WARNED+1)); printf '  %sWARN%s %s\n' "$C_Y" "$C_0" "$1"; }
 section() { printf '\n%s%s%s\n' "$C_B" "$1" "$C_0"; }
 
 # probe URL -> sets PROBE_STATUS (000 on connection failure) and PROBE_HEADERS
@@ -149,7 +156,7 @@ echo "OPTECH ERP — post-deploy checks"
 echo "target: $BASE"
 
 # ── 1. Health ────────────────────────────────────────────────────────────────
-section "== [1/4] Health =="
+section "== [1/5] Health =="
 probe "$BASE/api/health"
 if [ "$PROBE_STATUS" = "200" ]; then
   pass "GET /api/health -> 200"
@@ -158,7 +165,7 @@ else
 fi
 
 # ── 2. App-shell security headers ────────────────────────────────────────────
-section "== [2/4] App shell CSP / security headers =="
+section "== [2/5] App shell CSP / security headers =="
 probe "$BASE/"
 if [ "$PROBE_STATUS" = "200" ]; then
   pass "GET / -> 200"
@@ -198,7 +205,7 @@ else
 fi
 
 # ── 3. Print templates: frame-ancestors 'self' ───────────────────────────────
-section "== [3/4] Print templates CSP (frame-ancestors 'self') =="
+section "== [3/5] Print templates CSP (frame-ancestors 'self') =="
 PRINT_PAGES="Quotation.html INVOICE.html Cash-Receipt.html PURCHASE_ORDER.html Dispatch-Note.html"
 for page in $PRINT_PAGES; do
   probe "$BASE/print/$page"
@@ -221,7 +228,7 @@ for page in $PRINT_PAGES; do
 done
 
 # ── 4. PDF endpoints: auth gate + real download ──────────────────────────────
-section "== [4/4] PDF endpoints (auth gate + real download) =="
+section "== [4/5] PDF endpoints (auth gate + real download) =="
 PDF_KINDS='invoice quotation purchase-order dispatch-note'
 
 for kind in $PDF_KINDS; do
@@ -268,10 +275,68 @@ else
   done
 fi
 
+# ── 5. WhatsApp linked device health (advisory warnings) ───────────────────
+# The WhatsApp worker self-heals by recycling its client silently; a runaway
+# self-heal loop looks "connected" between recycles while dropping incoming
+# messages, so the phone and the ERP drift apart. The manager now counts
+# worker self-restarts on stderr, so an ops check can WARN on:
+#   - worker not running or unreachable
+#   - worker running but WhatsApp not connected (needs QR scan or errored)
+#   - any self-restart in the last hour (looping)
+#   - too many restarts per worker lifetime (crash-looping)
+# These are WARNINGS, not failures: WhatsApp may be intentionally stopped and
+# a deploy check must not go red because of it.
+section "== [5/5] WhatsApp linked device health (advisory) =="
+WA_STATUS=$(curl -sS --max-time "$TIMEOUT" -H "x-auth-token: $TOKEN" \
+  "$BASE/api/whatsapp/linked-device/status" 2>/dev/null)
+WA_CONNECTED=$(printf '%s' "$WA_STATUS" | node -e "
+  let s='';
+  process.stdin.on('data', d => s += d).on('end', () => {
+    try { const j = JSON.parse(s); console.log(j.connected === true ? 'yes' : 'no'); } catch (e) { console.log('unreachable'); }
+  });")
+WA_RESTARTS=$(printf '%s' "$WA_STATUS" | node -e "
+  let s='';
+  process.stdin.on('data', d => s += d).on('end', () => {
+    try { const j = JSON.parse(s); console.log(String(typeof j.restartsLastHour === 'number' ? j.restartsLastHour : -1)); } catch (e) { console.log('-1'); }
+  });")
+WA_UPTIME=$(printf '%s' "$WA_STATUS" | node -e "
+  let s='';
+  process.stdin.on('data', d => s += d).on('end', () => {
+    try { const j = JSON.parse(s); console.log(String(typeof j.workerUptimeSec === 'number' ? j.workerUptimeSec : 0)); } catch (e) { console.log('0'); }
+  });")
+WA_PHONE=$(printf '%s' "$WA_STATUS" | node -e "
+  let s='';
+  process.stdin.on('data', d => s += d).on('end', () => {
+    try { const j = JSON.parse(s); console.log(String(j.phone || '')); } catch (e) { console.log(''); }
+  });")
+case "$WA_CONNECTED" in
+  unreachable)
+    warn "worker unreachable (never started or stopped — start it from the WhatsApp module if intended)"
+    ;;
+  yes)
+    pass "worker connected${WA_PHONE:+ ($WA_PHONE)}"
+    ;;
+  no)
+    warn "worker reachable but not connected (state may need QR re-scan)"
+    ;;
+esac
+if [ "$WA_CONNECTED" != "unreachable" ]; then
+  if [ "$WA_RESTARTS" -lt 0 ]; then
+    warn "restart counter unavailable (older worker? restart the linked device once to pick it up)"
+  elif [ "$WA_RESTARTS" -eq 0 ]; then
+    pass "no client self-restarts in the last hour"
+  else
+    warn "$WA_RESTARTS client self-restart(s) in the last hour — incoming messages may have been dropped during recycles"
+  fi
+  if [ "$WA_RESTARTS" -gt 0 ] && [ "$WA_UPTIME" -gt 0 ] && [ "$WA_UPTIME" -lt 180 ]; then
+    warn "worker uptime only ${WA_UPTIME}s — possible restart loop (health: connected=$WA_CONNECTED, restarts/h=$WA_RESTARTS)"
+  fi
+fi
+
 # ── Summary ──────────────────────────────────────────────────────────────────
 TOTAL=$((PASSED + FAILED + SKIPPED))
 printf '\n%s\n' "────────────────────────────────────────────"
-printf 'Checks: %d · passed: %d · failed: %d · skipped: %d\n' "$TOTAL" "$PASSED" "$FAILED" "$SKIPPED"
+printf 'Checks: %d · passed: %d · failed: %d · skipped: %d · warnings: %d\n' "$TOTAL" "$PASSED" "$FAILED" "$SKIPPED" "$WARNED"
 if [ "$FAILED" -gt 0 ]; then
   printf '\nFailed checks:\n%b' "$FAILED_LIST"
   printf '%sRESULT: DEPLOY CHECK FAILED%s\n' "$C_R" "$C_0"
