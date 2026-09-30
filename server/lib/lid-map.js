@@ -15,7 +15,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const MAP_FILE = path.join(__dirname, '..', '..', 'data', 'wa_lid_map.json');
+// Tests redirect the store into a temp dir via WA_LID_MAP_FILE so they never
+// touch the production mapping file.
+const MAP_FILE = process.env.WA_LID_MAP_FILE || path.join(__dirname, '..', '..', 'data', 'wa_lid_map.json');
 
 // WhatsApp LID serials observed in this deployment are 14-16 digits; customer
 // phones (Egypt) are 10-13 digits when stripped (e.g. 201121450646).

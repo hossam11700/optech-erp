@@ -30,19 +30,20 @@ function resolveRealPhone(p) {
   return real || digits;
 }
 
-// Learn LID -> phone mappings from webhook payloads. Best evidence: quoted
-// messages and reply chains carry the contact's real @c.us id (e.g.
-// quotedFrom "2010xxxxxxx@c.us") even when the chat itself is LID-keyed.
+// Learn LID -> phone mappings from webhook payloads. The ONLY in-payload
+// evidence is quotedFrom: quoting preserves the quoted message's author id,
+// which can carry the real @c.us number. The to/from cross-sides are NOT
+// evidence — the `to` of an incoming message is the shop's own number, and
+// mining it would map every unmapped LID to ourselves and merge unrelated
+// customers into one conversation (caught by the integration test).
 function mineLidEvidence(p) {
   try {
-    const candidates = [p.quotedFrom, p.to, p.from];
-    const lidSide = candidates.map(normalizePhone).find(d => lidMap.isLidDigits(d));
-    if (!lidSide) return;
+    const realSide = normalizePhone(p.quotedFrom);
+    if (!realSide || !lidMap.isPhoneDigits(realSide)) return;
+    const lidSide = [p.from, p.to].map(normalizePhone).find(d => lidMap.isLidDigits(d));
+    if (!lidSide || lidSide === realSide) return;
     if (lidMap.get(lidSide)) return;
-    const realSide = [p.quotedFrom, p.to, p.from]
-      .map(normalizePhone)
-      .find(d => d && d !== lidSide && lidMap.isPhoneDigits(d));
-    if (realSide) lidMap.set(lidSide, realSide);
+    lidMap.set(lidSide, realSide);
   } catch (_) {}
 }
 
