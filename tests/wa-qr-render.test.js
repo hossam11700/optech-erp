@@ -147,6 +147,25 @@ test('post-deploy-check warns (never fails) on WhatsApp health issues', () => {
   assert.match(script, /warnings: %d/, 'summary prints the warning count');
 });
 
+test('whatsapp module renders a live monitor strip fed by the existing status poll', () => {
+  // The sync bug was invisible: a self-heal loop looked "connected" in the UI
+  // while incoming messages were silently dropped. The inbox now renders a
+  // monitor strip (state, phone, uptime, restarts/hour) driven by the SAME 5s
+  // _waCheckStatus poll — no extra requests — with an alert chip when restarts
+  // occurred or the worker keeps dying young, and a warn state when the
+  // status endpoint itself is unreachable.
+  const wa = fs.readFileSync(path.join(ROOT, 'public', 'js', 'modules', 'whatsapp.js'), 'utf8');
+  assert.match(wa, /id="wa-monitor-strip"/, 'monitor strip container rendered in the inbox view');
+  assert.match(wa, /function _waRenderMonitorStrip/, 'monitor renderer exists');
+  assert.match(wa, /_waRenderMonitorStrip\(res\);/, 'called from the status poll');
+  assert.match(wa, /restartsLastHour/, 'reads the restart counter');
+  assert.match(wa, /workerUptimeSec/, 'reads worker uptime');
+  assert.match(wa, /restarts in the last hour/, 'warns on restarts');
+  assert.match(wa, /dying young/, 'warns on a short-lived worker');
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'whatsapp.css'), 'utf8');
+  assert.match(css, /\.wa-mon-warn/, 'monitor warn styling present');
+});
+
 test('static file streaming degrades to 503 instead of crashing (EMFILE guard)', () => {
   // An unhandled stream 'error' event (fd exhaustion) once crashed the parent
   // server mid-print (EMFILE while opening INVOICE.html). The static

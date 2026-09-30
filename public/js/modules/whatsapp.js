@@ -1074,6 +1074,8 @@ async function _waCheckStatus() {
       indicator.title = isConnected ? `Connected ${res.phone||''}` : s === 'waiting_scan' ? 'Scan QR' : 'Disconnected';
     }
 
+    _waRenderMonitorStrip(res);
+
     if (qrContainer) {
       if (res.qr && window.QRCode) {
         qrContainer.innerHTML = '';
@@ -1094,6 +1096,54 @@ async function _waCheckStatus() {
     }
     return s;
   } catch (e) { console.warn('[WA] status check error', e); return 'error'; }
+}
+
+// ── WhatsApp live monitor strip ────────────────────────────────
+// A compact health strip between the header and the chat list: connection
+// state, worker uptime, and self-restarts in the last hour. The parent only
+// started counting worker self-restarts (restartsLastHour) after the sync
+// bug, where a runaway self-heal loop looked "connected" while silently
+// dropping incoming messages — this makes that state visible in the UI.
+// Re-rendered from the same 5s _waCheckStatus poll; no extra requests.
+let _waMonitorFailStreak = 0;
+function _waRenderMonitorStrip(res) {
+  const el = document.getElementById('wa-monitor-strip');
+  if (!el) return; // monitor not on screen (QR view) — nothing to update
+  if (!res || res.ok === false) {
+    _waMonitorFailStreak++;
+    if (_waMonitorFailStreak < 2) return; // one transient failure: keep last good render
+    el.style.display = 'block';
+    el.innerHTML = `<div class="wa-mon wa-mon-warn"><span class="wa-mon-dot" style="background:#e6a700;"></span>
+      <span class="wa-mon-label">Monitor</span>
+      <span class="wa-mon-val" style="color:#e6a700;">status unavailable</span>
+      <span class="wa-mon-val">— worker may be down; check the server logs</span></div>`;
+    return;
+  }
+  _waMonitorFailStreak = 0;
+  const up = typeof res.workerUptimeSec === 'number' ? res.workerUptimeSec : 0;
+  const rst = typeof res.restartsLastHour === 'number' ? res.restartsLastHour : 0;
+  const state = res.state || 'disconnected';
+  const conn = state === 'connected';
+  const stateLabel = { connected: 'Connected', waiting_scan: 'Waiting for QR scan', authenticated: 'Authenticated', starting: 'Starting…', disconnected: 'Disconnected', error: 'Error', auth_failed: 'Auth failed' }[state] || state;
+  const stateColor = conn ? '#25d366' : (state === 'waiting_scan' || state === 'authenticated' || state === 'starting') ? '#e6a700' : '#d93025';
+  const fmtUp = up >= 3600 ? `${Math.floor(up/3600)}h ${Math.floor((up%3600)/60)}m` : up >= 60 ? `${Math.floor(up/60)}m ${up%60}s` : `${up}s`;
+  // Alerts: restart loop or a worker that keeps dying young (<3 min) —
+  // either means incoming messages are probably being dropped.
+  const alerts = [];
+  if (rst > 0) alerts.push(`${rst} restart${rst > 1 ? 's' : ''} in the last hour`);
+  if (conn && up > 0 && up < 180) alerts.push('worker keeps dying young (<3 min uptime)');
+  const alertHtml = alerts.length
+    ? `<span class="wa-mon-alert">⚠ ${esc(alerts.join(' · '))}</span>`
+    : (conn ? '<span class="wa-mon-ok">✓ sync healthy</span>' : '');
+  el.style.display = 'block';
+  el.innerHTML = `<div class="wa-mon${alerts.length ? ' wa-mon-warn' : ''}">
+    <span class="wa-mon-dot" style="background:${stateColor};${conn ? 'animation:none;' : ''}"></span>
+    <span class="wa-mon-label">Status</span><span class="wa-mon-val" style="color:${stateColor};font-weight:600;">${esc(stateLabel)}</span>
+    <span class="wa-mon-label">Phone</span><span class="wa-mon-val">${esc(res.phone || '—')}</span>
+    <span class="wa-mon-label">Uptime</span><span class="wa-mon-val">${esc(fmtUp)}</span>
+    <span class="wa-mon-label">Restarts/h</span><span class="wa-mon-val" style="${rst > 0 ? 'color:#d93025;font-weight:600;' : ''}">${rst}</span>
+    ${alertHtml}
+  </div>`;
 }
 
 async function _waDisconnect() {
@@ -1737,6 +1787,7 @@ function renderWhatsApp(container) {
         </div>
       </div>
       <div id="wa-dashboard" style="display:none;"></div>
+      <div id="wa-monitor-strip" style="display:none;"></div>
       <div class="wa-layout" style="flex:1;">
         <div class="wa-conv-list">
           <div class="wa-conv-header"><span>Chats</span></div>

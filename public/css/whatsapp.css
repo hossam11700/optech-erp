@@ -89,6 +89,45 @@ body.dark-mode {
 .wa-conv-header .wa-status-dot.connecting { background: #ffc107; }
 .wa-conv-header .wa-status-dot.offline { background: #999; }
 
+/* ── Live monitor strip: connection / phone / uptime / restarts-per-hour.
+   Sits between the inbox header and the chat layout, fed by the same 5s
+   status poll (no extra requests). Warn styling turns the border amber when
+   a self-restart loop or a dying-young worker is detected — that is the
+   state that used to silently drop incoming messages. */
+.wa-mon {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  background: var(--wa-bg-sidebar);
+  border: 1px solid var(--wa-border);
+  border-radius: 10px;
+  padding: 8px 14px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--wa-text-secondary);
+}
+.wa-mon-warn {
+  border-color: rgba(230, 167, 0, .55);
+  background: rgba(230, 167, 0, .08);
+}
+.wa-mon-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  animation: wa-mon-pulse 2s infinite;
+}
+@keyframes wa-mon-pulse {
+  0% { opacity: 1; }
+  50% { opacity: .35; }
+  100% { opacity: 1; }
+}
+.wa-mon-label { color: var(--wa-text-secondary); }
+.wa-mon-val { color: var(--wa-text); font-weight: 500; }
+.wa-mon-ok { color: #25d366; font-weight: 600; margin-left: auto; }
+.wa-mon-alert { color: #d93025; font-weight: 600; margin-left: auto; }
+
 .wa-search-bar {
   padding: 8px 12px;
   background: var(--wa-bg-header);
