@@ -1145,17 +1145,31 @@ function _waRenderMonitorStrip(res) {
   const alerts = [];
   if (rst > 0) alerts.push(`${rst} restart${rst > 1 ? 's' : ''} in the last hour`);
   if (conn && up > 0 && up < 180) alerts.push('worker keeps dying young (<3 min uptime)');
-  const alertHtml = alerts.length
+  // Inbound freshness: age of the newest stored incoming message. Red past 10
+  // minutes — WhatsApp conversations rarely go quiet that long while the
+  // account is connected, so this is the visible symptom of a stalled sync
+  // (missed webhooks, a wedged worker page, poisoned /chats, …).
+  let lastInHtml = '<span class="wa-mon-label">Last msg</span><span class="wa-mon-val">—</span>';
+  let staleInbound = false;
+  if (typeof res.lastInboundMsAgo === 'number') {
+    const mins = res.lastInboundMsAgo / 60000;
+    staleInbound = mins >= 10;
+    const fmtLast = mins >= 60 ? `${Math.floor(mins/60)}h ${Math.floor(mins%60)}m ago` : mins >= 1 ? `${Math.floor(mins)}m ago` : 'just now';
+    lastInHtml = `<span class="wa-mon-label">Last msg</span><span class="wa-mon-val" style="${staleInbound ? 'color:#d93025;font-weight:600;' : ''}">${esc(fmtLast)}</span>`;
+  }
+  if (staleInbound) alerts.push(`no inbound message for ${Math.floor(res.lastInboundMsAgo / 60000)} min — sync may be stalled`);
+  const alertHtml2 = alerts.length
     ? `<span class="wa-mon-alert">⚠ ${esc(alerts.join(' · '))}</span>`
     : (conn ? '<span class="wa-mon-ok">✓ sync healthy</span>' : '');
   el.style.display = 'block';
-  el.innerHTML = `<div class="wa-mon${alerts.length ? ' wa-mon-warn' : ''}">
+  el.innerHTML = `<div class="wa-mon${alerts.length || staleInbound ? ' wa-mon-warn' : ''}">
     <span class="wa-mon-dot" style="background:${stateColor};${conn ? 'animation:none;' : ''}"></span>
     <span class="wa-mon-label">Status</span><span class="wa-mon-val" style="color:${stateColor};font-weight:600;">${esc(stateLabel)}</span>
     <span class="wa-mon-label">Phone</span><span class="wa-mon-val">${esc(res.phone || '—')}</span>
     <span class="wa-mon-label">Uptime</span><span class="wa-mon-val">${esc(fmtUp)}</span>
     <span class="wa-mon-label">Restarts/h</span><span class="wa-mon-val" style="${rst > 0 ? 'color:#d93025;font-weight:600;' : ''}">${rst}</span>
-    ${alertHtml}
+    ${lastInHtml}
+    ${alertHtml2}
   </div>`;
 }
 

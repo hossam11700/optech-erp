@@ -250,6 +250,20 @@ module.exports = function (manager) {
   router.get('/linked-device/status', async (req, res) => {
     try {
       const status = await manager.status();
+      // Freshness of the inbound pipeline: age of the most recent incoming
+      // message actually stored by this server. recvTs is the server-clock
+      // receive stamp; pre-recvTs rows fall back to their normalized
+      // WhatsApp stamp. The UI turns the monitor strip red past 10 minutes.
+      try {
+        const msgs = db.collection('whatsapp_messages');
+        let last = 0;
+        for (const m of msgs) {
+          if (!(m.direction === 'incoming' || m.direction === 'in')) continue;
+          const ts = m.recvTs || (typeof m.timestamp === 'string' ? new Date(m.timestamp).getTime() : (typeof m.timestamp === 'number' && m.timestamp < 1e12 ? m.timestamp * 1000 : m.timestamp));
+          if (ts > last) last = ts;
+        }
+        if (last) status.lastInboundMsAgo = Math.max(0, Date.now() - last);
+      } catch (_) {}
       res.json(status);
     } catch (e) {
       res.status(500).json({ ok: false, error: e.message });
