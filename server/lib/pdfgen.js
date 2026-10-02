@@ -1,6 +1,7 @@
 const logger = require('./logger');
 const fs = require('fs');
 const path = require('path');
+const { shapeRTL } = require('./shape');
 
 let arabicFont = null;
 function getArabicFont() {
@@ -62,6 +63,9 @@ const PAGE_H = pts(297);
 const LM = pts(20);
 const RM = pts(20);
 const CONTENT_W = PAGE_W - LM - RM;
+// PDF y of the top content edge. Layout works in doc-space millimetres growing
+// DOWNWARD (y=0 at the top margin); text/line/rect convert to PDF points here.
+const TOPY = PAGE_H - pts(20);
 
 let objId = 0;
 function nextId() { return ++objId; }
@@ -73,120 +77,178 @@ function genPDF(data) {
 
   function streamOp(op) { streamOps.push(op); }
 
+  // x is in points; y is doc-space millimetres measured DOWN from the top edge.
   function text(x, y, size, str, bold) {
-    const cx = LM + x;
-    const cy = PAGE_H - pts(20) - y;
-    if (isArabic(str)) {
-      const f = getArabicFont();
-      const buf = Buffer.alloc(str.length * 2);
-      for (let i = 0; i < str.length; i++) {
-        const gid = f.u2g[str.charCodeAt(i)] || 0;
-        buf.writeUInt16BE(gid, i * 2);
+    const cy = TOPY - pts(y);
+    let cx = LM + x;
+    // Split the string into Arabic / non-Arabic segments. The embedded Arabic
+    // font has no Latin letters, so a model number inside an Arabic description
+    // (e.g. "... موديل 75K7A") must be drawn with the Helvetica font instead of
+    // turning into .notdef boxes. Latin segments keep their own font.
+    const segs = [];
+    for (const ch of String(str)) {
+      const ar = isArabic(ch);
+      if (!segs.length || segs[segs.length - 1].ar !== ar) segs.push({ ar, text: '' });
+      segs[segs.length - 1].text += ch;
+    }
+    // Base direction follows the FIRST strong character (Unicode bidi rule):
+    // "Client: شركة" stays label-left, while a line that starts in Arabic is
+    // laid out right-to-left.
+    let base = 'ltr';
+    for (const ch of String(str)) {
+      if (isArabic(ch)) { base = 'rtl'; break; }
+      if (/[A-Za-z\u00C0-\u024F]/.test(ch)) { base = 'ltr'; break; }
+    }
+    const order = base === 'rtl' ? segs.slice().reverse() : segs;
+    for (const seg of order) {
+      if (seg.ar) {
+        // Shape (joining) + bidi reorder, then draw the visual glyph sequence.
+        const glyphs = shapeRTL(seg.text);
+        const buf = Buffer.alloc(glyphs.length * 2);
+        for (let i = 0; i < glyphs.length; i++) buf.writeUInt16BE(glyphs[i], i * 2);
+        streamOp(`BT /F3 ${size} Tf 1 0 0 1 ${cx} ${cy} Tm <${buf.toString('hex')}> Tj ET`);
+      } else {
+        const font = bold ? '/F2' : '/F1';
+        streamOp(`BT ${font} ${size} Tf 1 0 0 1 ${cx} ${cy} Tm (${esc(seg.text)}) Tj ET`);
       }
-      streamOp(`BT /F3 ${size} Tf 1 0 0 1 ${cx} ${cy} Tm <${buf.toString('hex')}> Tj ET`);
-    } else {
-      const font = bold ? '/F2' : '/F1';
-      streamOp(`BT ${font} ${size} Tf 1 0 0 1 ${cx} ${cy} Tm (${esc(str)}) Tj ET`);
+      cx += measure(seg.text, size);
     }
   }
 
+  // y1/y2 are doc-space millimetres; x1/x2 are points.
   function line(x1, y1, x2, y2) {
-    const cx1 = LM + x1, cy1 = PAGE_H - pts(20) - y1;
-    const cx2 = LM + x2, cy2 = PAGE_H - pts(20) - y2;
+    const cx1 = LM + x1, cy1 = TOPY - pts(y1);
+    const cx2 = LM + x2, cy2 = TOPY - pts(y2);
     streamOp(`${cx1} ${cy1} m ${cx2} ${cy2} l S`);
   }
 
+  // Box whose TOP edge is at y, extending h millimetres downward.
   function rect(x, y, w, h) {
-    const cx = LM + x, cy = PAGE_H - pts(20) - y;
-    streamOp(`${cx} ${cy} ${w} ${h} re S`);
+    const cx = LM + x;
+    const top = TOPY - pts(y);
+    streamOp(`${cx} ${top - pts(h)} ${w} ${pts(h)} re S`);
   }
 
-  function headerBlock(title, meta) {
-    let y = 15;
-    text(0, y, 18, 'OPTECH IT SOLUTIONS', true);
-    y += 8;
-    text(0, y, 8, '21/2 Oriana Mall, El Mokattam, Cairo');
-    y += 5;
-    text(0, y, 8, '+20 1121450646  |  info@optech-eg.com');
+  // Approximate rendered width of a string in points at the given font size.
+  function measure(str, size) {
+    const s = String(str);
+    // Latin: ~0.5em average; Arabic: ~0.55em average. Good enough for wrapping.
+    const latin = (s.match(/[\x20-\x7E]/g) || []).length;
+    const other = [...s].length - latin;
+    return latin * size * 0.5 + other * size * 0.55;
+  }
 
-    text(CONTENT_W - 60, 15, 24, title, true);
-
-    y += 12;
-    line(0, y, CONTENT_W, y);
-    y += 8;
-
-    for (const [k, v] of Object.entries(meta)) {
-      text(CONTENT_W - 80, y, 9, k + ': ' + v);
-      y += 5;
+  // Split a string into lines that fit maxW at font size `size`.
+  function wrap(str, size, maxW) {
+    const words = String(str ?? '').split(/\s+/).filter(Boolean);
+    if (!words.length) return [''];
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      const cand = cur ? cur + ' ' + w : w;
+      if (measure(cand, size) <= maxW || !cur) cur = cand;
+      else { lines.push(cur); cur = w; }
     }
-    y += 4;
-    return y;
+    if (cur) lines.push(cur);
+    return lines;
   }
 
-  function section(y, items, cols, colWidths) {
+  // Items table in doc-space (y grows downward, millimetres).
+  function sectionAbs(yTop, items, cols, colWidths) {
     const headerH = 7;
     const rowH = 6;
-    const headerBg = 0.85;
+    let y = yTop;
 
     for (let c = 0; c < cols.length; c++) {
       let x = 0;
       for (let pc = 0; pc < c; pc++) x += colWidths[pc] || 0;
-      rect(x, y, colWidths[c] || 0, -headerH);
-      text(x + 2, y - 4, 8, cols[c], true);
+      rect(x, y, colWidths[c] || 0, headerH);
+      text(x + 2, y + 5, 8, cols[c], true);
     }
-    y -= headerH;
+    y += headerH;
 
     for (const row of items) {
+      // Compute wrapped lines per cell FIRST so every column in a row shares
+      // one row height. The old layout shrank the font to cram long item
+      // names into one line (microscopic 2-3pt type) — now 7pt wraps instead.
+      const cellLines = [];
+      let maxLines = 1;
+      for (let c = 0; c < row.length; c++) {
+        const maxW = (colWidths[c] || 0) - 4;
+        const lines = wrap(String(row[c] ?? ''), 7, Math.max(maxW, 12));
+        cellLines.push(lines);
+        if (lines.length > maxLines) maxLines = lines.length;
+      }
+      const rowHUsed = Math.max(rowH, maxLines * 4.4 + 1.6);
       for (let c = 0; c < row.length; c++) {
         let x = 0;
         for (let pc = 0; pc < c; pc++) x += colWidths[pc] || 0;
+        const lines = cellLines[c];
         const val = String(row[c] ?? '');
+        const isNum = /^[\d.,\s%]+$/.test(val);
         const maxW = (colWidths[c] || 0) - 4;
-        const fs = Math.min(7, maxW / Math.max(val.length * 0.4, 1));
-        text(x + 2, y - 4, Math.min(fs, 8), val);
+        for (let li = 0; li < lines.length; li++) {
+          const ly = y + 4 + li * 4.4;
+          if (isNum) {
+            const w = measure(lines[li], 7);
+            text(x + maxW + 2 - w + 1, ly, 7, lines[li]);
+          } else {
+            text(x + 2, ly, 7, lines[li]);
+          }
+        }
       }
-      y -= rowH;
-    }
-    line(0, y + rowH, CONTENT_W, y + rowH);
-    return y;
-  }
-
-  function summary(y, lines) {
-    y -= 4;
-    for (const [label, val] of lines) {
-      text(CONTENT_W - 100, y, 9, label, false);
-      text(CONTENT_W - 2, y, 9, val, label === 'TOTAL' || label === 'Grand Total');
-      y -= 6;
+      y += rowHUsed;
+      line(0, y, CONTENT_W, y);
     }
     return y;
   }
 
-  function termsBlock(y, terms) {
-    y -= 6;
-    text(0, y, 9, 'Terms & Conditions:', true);
-    y -= 5;
-    for (const t of terms) {
-      text(0, y, 7, '  -  ' + t);
-      y -= 4;
-    }
-    return y;
+  // ── Page layout ────────────────────────────────────────────────────────
+  // Doc-space millimetres, y growing DOWNWARD from the top margin. The old code
+  // fed millimetre steps into a converter that expected points, so the whole
+  // document was squeezed into the top ~15% of the page and the totals block
+  // walked UP into the table. Every step below moves down.
+  let yy = 15;
+  // -- header
+  text(0, yy, 18, 'OPTECH IT SOLUTIONS', true);
+  text(0, yy + 7, 8, '21/2 Oriana Mall, El Mokattam, Cairo');
+  text(0, yy + 11, 8, '+20 1121450646  |  info@optech-eg.com');
+  text(CONTENT_W - measure(data.title, 24), yy, 24, data.title, true);
+  yy += 16;
+  line(0, yy, CONTENT_W, yy);
+  yy += 4;
+  for (const [k, v] of Object.entries(data.meta || {})) {
+    const mv = k + ': ' + v;
+    text(CONTENT_W - measure(mv, 9), yy, 9, mv);
+    yy += 5;
   }
-
-  function sigBlock(y) {
-    y -= 12;
-    text(CONTENT_W / 2 - 25, y, 8, 'Authorized Signature', false);
-    y += 2;
+  yy += 3;
+  // -- items table (returns its own doc-space y)
+  yy = sectionAbs(yy, data.items, data.cols, data.colWidths);
+  // -- totals (below the table)
+  yy += 6;
+  for (const [label, val] of (data.totals || [])) {
+    text(CONTENT_W - 100, yy, 9, label, false);
+    text(CONTENT_W - 2 - measure(val, 9), yy, 9, val, /total/i.test(label));
+    yy += 6;
+  }
+  // -- terms
+  yy += 6;
+  text(0, yy, 9, 'Terms & Conditions:', true);
+  yy += 5;
+  for (const t of (data.terms || [])) {
+    for (const ln of wrap('  -  ' + t, 7, CONTENT_W - 8)) {
+      text(0, yy, 7, ln);
+      yy += 4;
+    }
+  }
+  // -- signature
+  yy += 14;
+  text(CONTENT_W / 2 - 25, yy, 8, 'Authorized Signature', false);
+  {
     const sx = CONTENT_W / 2 - 30;
-    line(sx, y, sx + 60, y);
-    y -= 10;
-    return y;
+    line(sx, yy + 2, sx + 60, yy + 2);
   }
-
-  const y1 = headerBlock(data.title, data.meta || {});
-  const y2 = section(y1, data.items, data.cols, data.colWidths);
-  const y3 = summary(y2, data.totals);
-  const y4 = termsBlock(y3, data.terms || []);
-  sigBlock(y4);
 
   const streamContent = streamOps.join('\n');
   const streamLen = Buffer.byteLength(streamContent, 'utf8');
@@ -215,18 +277,21 @@ function genPDF(data) {
     const cidFontId = nextId();
     const type0Id = nextId();
 
-    objects.push({ id: fontFileId, body: '<< /Length ' + hex.length + ' /Filter /ASCIIHexDecode /Length1 ' + f.data.length + ' >>\nstream\n' + hex + '\nendstream' });
+    // ASCIIHexDecode data MUST end with '>' — without the EOD marker some
+    // viewers (and the wrong /Length1 sum) treat the embedded font as corrupt,
+    // which is the "PDF opens but shows as damaged" report.
+    const hexEod = hex.endsWith('>') ? hex : hex + '>';
+    objects.push({ id: fontFileId, body: '<< /Length ' + hexEod.length + ' /Filter /ASCIIHexDecode /Length1 ' + f.data.length + ' >>\nstream\n' + hexEod + '\nendstream' });
     objects.push({ id: fontDescId, body: '<< /Type /FontDescriptor /FontName /NotoNaskhArabic /Flags 32 /FontBBox [' + f.bbox.join(' ') + '] /Ascent ' + f.ascent + ' /Descent ' + f.descent + ' /CapHeight ' + f.bbox[3] + ' /StemV 0 /FontFile2 ' + fontFileId + ' 0 R >>' });
     objects.push({ id: cidFontId, body: '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /NotoNaskhArabic /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ' + fontDescId + ' 0 R /DW 500 >>' });
 
-    // ToUnicode CMap — only include characters used in this document
+    // ToUnicode CMap — include EVERY glyph the font can map, not only the
+    // glyphs of the raw codepoints: shaping produces presentation-form glyphs
+    // (init/medi/fina/liga ligatures) that never appear in the input text but
+    // MUST still be extractable/copyable. A CMap missing them is exactly what
+    // made some PDF viewers treat our quotation files as damaged.
     const usedGids = new Set();
-    const collect = s => { for (let i = 0; i < s.length; i++) { const g = f.u2g[s.charCodeAt(i)]; if (g) usedGids.add(g); } };
-    collect(data.title);
-    Object.values(data.meta || {}).forEach(v => collect(v));
-    (data.items || []).forEach(r => r.forEach(c => collect(c)));
-    (data.totals || []).forEach(t => t.forEach(c => collect(c)));
-    (data.terms || []).forEach(t => collect(t));
+    for (const [gid, cp] of Object.entries(f.g2u)) usedGids.add(Number(gid));
     const cmapEntries = [...usedGids].filter(g => f.g2u[g]).sort((a,b) => a-b);
     let cmapStream = '/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n';
     if (cmapEntries.length > 0) {

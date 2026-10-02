@@ -1471,11 +1471,65 @@ button:disabled {
     .inv-wiz-card .inv-step-3 [style*="width:35%"] { width: 100% !important; }
 
     /* ── Quotation-specific tweaks (scoped to its card — sibling cards differ) ── */
+    /* Items: 8-column table was unreadable on phones (squeezed 40px cells,
+       clipped inputs, overlap). Each row becomes a stacked card: image +
+       description on top, spec under it, qty/price/total in a 3-col strip,
+       drag handle + remove in the corner. Same DOM, CSS-only, so qCalc /
+       drag-to-reorder / paste-to-image keep working untouched. */
     #quotation-modal-card #q-items { width: calc(100% - 20px) !important; margin: 8px 10px !important; }
-    #quotation-modal-card #q-items th { font-size: 11px; padding: 8px 4px; }
-    #quotation-modal-card #q-items td { padding: 6px 4px; }
+    #quotation-modal-card #q-items thead { display: none !important; }
+    #quotation-modal-card #q-items, #quotation-modal-card #q-items tbody {
+        display: block !important; width: 100% !important;
+    }
+    #quotation-modal-card #q-items tr.q-item-row {
+        display: block !important;
+        position: relative;
+        border: 1.5px solid var(--border-color, #e0e0e0);
+        border-radius: 12px;
+        padding: 34px 12px 10px;
+        margin: 0 0 12px;
+        background: var(--card-bg, #fff);
+    }
+    #quotation-modal-card #q-items tr.q-item-row > td { display: block !important; padding: 4px 0 !important; width: 100% !important; }
+    /* drag handle + remove × pinned to the card's top corners */
+    #quotation-modal-card #q-items tr.q-item-row > td:first-child {
+        position: absolute; top: 6px; left: 8px; width: auto !important; padding: 0 !important;
+    }
+    #quotation-modal-card #q-items tr.q-item-row > td:last-child {
+        position: absolute; top: 2px; right: 4px; width: auto !important; padding: 0 !important;
+    }
+    #quotation-modal-card #q-items tr.q-item-row > td:last-child button {
+        min-width: 44px !important; min-height: 44px !important; font-size: 22px !important;
+    }
+    /* image cell keeps its natural size, centered */
+    #quotation-modal-card #q-items .q-img-preview img { width: 140px !important; height: 100px !important; margin: 0 auto 4px; }
+    #quotation-modal-card #q-items .q-img-preview > div { margin: 0 auto; }
+    /* qty / price / total strip: the three trailing cells sit side by side.
+       td order: handle, image, desc, spec, qty, price, total, remove */
+    #quotation-modal-card #q-items tr.q-item-row > td:nth-child(5),
+    #quotation-modal-card #q-items tr.q-item-row > td:nth-child(6),
+    #quotation-modal-card #q-items tr.q-item-row > td:nth-child(7) {
+        display: inline-block !important; vertical-align: bottom; width: 33% !important; box-sizing: border-box; padding: 4px 4px 0 !important;
+    }
+    #quotation-modal-card #q-items tr.q-item-row > td:nth-child(7) { text-align: center; }
+    /* field labels (only rendered for screen readers on desktop) via ::before */
+    #quotation-modal-card #q-items tr.q-item-row > td:nth-child(3)::before {
+        content: '\0627\0644\0648\0635\0641  \200E'; /* الوصف */
+        display: block; font-size: 10px; color: var(--text-muted, #999); margin-bottom: 2px;
+    }
+    #quotation-modal-card #q-items tr.q-item-row > td:nth-child(5)::before {
+        content: '\0627\0644\0643\0645\064A\0629'; /* الكمية */
+        display: block; font-size: 10px; color: var(--text-muted, #999); margin-bottom: 2px;
+    }
+    #quotation-modal-card #q-items tr.q-item-row > td:nth-child(6)::before {
+        content: '\0627\0644\0633\0639\0631'; /* السعر */
+        display: block; font-size: 10px; color: var(--text-muted, #999); margin-bottom: 2px;
+    }
     #quotation-modal-card .q-desc, #quotation-modal-card .q-spec { font-size: 16px !important; min-height: 40px; }
     #quotation-modal-card .q-qty, #quotation-modal-card .q-price { font-size: 16px !important; min-height: 40px; width: 100%; }
+    #quotation-modal-card .q-total-cell { font-size: 15px !important; }
+    /* paste hint chip under the table */
+    #quotation-modal-card .q-paste-hint { display: block !important; }
     /* Quote-to fields stack full width; meta (no/date) hides on step 1 */
     #quotation-modal-card .inv-step-1 > div:last-child { display: none !important; }
     #quotation-modal-card #q-client, #quotation-modal-card #q-phone, #quotation-modal-card #q-email { width: 100% !important; }
@@ -1589,6 +1643,10 @@ button:disabled {
     #q-done-wa { background: #25D366; color: #fff; }
     #q-done-pdf { background: #1565C0; color: #fff; }
     #q-done-later { background: transparent !important; color: var(--text-muted, #666) !important; min-height: 40px; }
+}
+/* Desktop: the item rows stay a normal table — card mode is mobile-only */
+@media (min-width: 769px) {
+    .q-paste-hint { display: none !important; }
 }
 /* Desktop: never show wizard chrome even if JS state leaked */
 @media (min-width: 769px) {
