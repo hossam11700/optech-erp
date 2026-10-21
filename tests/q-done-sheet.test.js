@@ -82,8 +82,13 @@ test('bottom-sheet CSS is scoped, mobile-only and above the wizard z-order', () 
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'style.css'), 'utf8');
   const block = css.slice(css.indexOf('#q-done-overlay {'), css.indexOf('@keyframes q-done-up'));
   assert.ok(block.length > 0 && block.length < 2000, 'overlay rules live inside the wizard media query block');
-  assert.ok(css.includes('z-index: 13500'), 'z-index 13500 (above wizard 12000, pickers 13000)');
   assert.ok(css.includes('#q-done-sheet'), 'bottom-sheet content styled');
+  // P0-6 moved the raw number into the documented token layer; the ordering
+  // property this assertion guarded is unchanged (and now also checked).
+  const tok = v => { const m = new RegExp(`--z-${v}:\\s*(\\d+)`).exec(css); return m ? +m[1] : null; };
+  assert.ok(block.includes('z-index: var(--z-float)'), 'sheet uses the float layer token');
+  assert.equal(tok('float'), 13500, 'z-index 13500 (above wizard 12000, pickers 13000)');
+  assert.ok(tok('float') > tok('wizard') && tok('float') > tok('picker'), 'float layer sits above wizard and pickers');
   assert.ok(css.includes('safe-area-inset-bottom'), 'respects the iOS home-indicator inset');
   // Desktop opt-out: the sheet must never render above 768px.
   const idx = css.indexOf('@media (max-width: 768px) {', css.indexOf('MOBILE DOCUMENT WIZARD'));
