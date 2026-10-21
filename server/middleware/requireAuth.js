@@ -8,9 +8,9 @@ const sessions = new Map();
 setInterval(() => {
   const now = Date.now();
   for (const [token, s] of sessions) {
-    if (now > s.expiresAt) sessions.delete(token);
-  }
-}, 60000);
+      if (now > s.expiresAt) sessions.delete(token);
+    }
+}, 60000).unref();
 
 function getDefaultPermissions(role) {
   const all = { dashboard:true, invoices:true, receipts:true, quotations:true, purchase_orders:true, dispatch_notes:true, purchases:true, crm:true, inventory:true, suppliers:true, customers:true, images:true, woocommerce:true, odoo:true, reports:true, auth:true, whatsapp:true };
