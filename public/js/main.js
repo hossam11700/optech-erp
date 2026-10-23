@@ -299,17 +299,82 @@ function showSection(section){
 // ═══════════════════════════════════════════
 // MODAL SHELL
 // ═══════════════════════════════════════════
+// Focus follows the dialog: remember what opened it, move focus inside
+// (role=dialog), restore it on close. Re-renders (wizard steps) keep the
+// original opener so Escape always lands the user back where they started.
+let _modalOpener = null;
+
 function openModalShell(html){
     let o=document.getElementById('app-modal-overlay');
+    const wasOpen = !!(o && o.style.display !== 'none' && o.innerHTML);
     if(!o){
         o=document.createElement('div'); o.id='app-modal-overlay';
-        o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:9999;overflow-y:auto;padding:30px 20px;';
+        o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:var(--z-modal);overflow-y:auto;padding:30px 20px;';
         o.addEventListener('mousedown',e=>{if(e.target===o)closeModalShell();});
+        _trapTabInModal(o);
         document.body.appendChild(o);
     }
     o.innerHTML=html; o.style.display='flex'; document.body.style.overflow='hidden';
+    _presentModal(o, wasOpen);
 }
-function closeModalShell(){ const o=document.getElementById('app-modal-overlay'); if(o){o.style.display='none';o.innerHTML='';} document.body.style.overflow=''; }
+
+function _presentModal(o, wasOpen){
+    o.setAttribute('role','dialog');
+    o.setAttribute('aria-modal','true');
+    const heading = o.querySelector('h1,h2,h3,h4');
+    if(heading){
+        if(!heading.id) heading.id = 'app-modal-title';
+        o.setAttribute('aria-labelledby', heading.id);
+    } else {
+        o.removeAttribute('aria-labelledby');
+        o.setAttribute('aria-label', __('Dialog'));
+    }
+    // Only the first open records the opener — wizard step re-renders must not
+    // capture focus from inside the dialog itself.
+    if(!wasOpen){
+        const ae = document.activeElement;
+        _modalOpener = (ae && ae !== document.body && o !== ae && !o.contains(ae)) ? ae : null;
+    }
+    // First field on fine pointers; on touch a focused input would pop the
+    // keyboard the moment the sheet opens, so focus the dialog/heading there.
+    const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const target = (!coarse && o.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=radio]),textarea,select'))
+                || heading || o;
+    if(!target.hasAttribute('tabindex')) target.setAttribute('tabindex','-1');
+    try { target.focus({preventScroll:true}); } catch(_) { try { target.focus(); } catch(__) {} }
+}
+
+// Keyboard users must not tab out of the dialog into the page behind it.
+// Listener lives on the overlay, so keys pressed inside a body-level nested
+// overlay (picker / cost / AI) are never intercepted here.
+function _trapTabInModal(o){
+    o.addEventListener('keydown', e => {
+        if(e.key !== 'Tab' || !o.contains(document.activeElement)) return;
+        const f = Array.from(o.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+            .filter(el => el.getClientRects().length > 0);
+        if(!f.length) return;
+        const first = f[0], last = f[f.length-1];
+        const cur = document.activeElement;
+        if(!f.includes(cur)){
+            e.preventDefault();
+            (e.shiftKey ? last : first).focus();
+        } else if(e.shiftKey && cur === first){
+            e.preventDefault(); last.focus();
+        } else if(!e.shiftKey && cur === last){
+            e.preventDefault(); first.focus();
+        }
+    });
+}
+
+function closeModalShell(){
+    const o=document.getElementById('app-modal-overlay');
+    if(o){o.style.display='none';o.innerHTML='';}
+    document.body.style.overflow='';
+    const opener=_modalOpener; _modalOpener=null;
+    if(opener && document.body.contains(opener)){
+        try{ opener.focus({preventScroll:true}); }catch(_){ try{ opener.focus(); }catch(__){} }
+    }
+}
 
 // ═══════════════════════════════════════════
 // STYLE HELPERS
@@ -432,19 +497,55 @@ function hideBtnSpinner(btn, label, bg){
     if(bg) btn.style.background = bg;
 }
 
-async function deleteRecord(collection,id){
+// Two-step in-place confirm for destructive actions: the button arms itself
+// ("تأكيد؟" / "Confirm?") for a few seconds, and only a second press runs the
+// action. With no button element (programmatic callers) it runs immediately —
+// the undo toast from P0-4 is the safety net there.
+function armConfirm(btn, run, opts){
+    opts = opts || {};
+    if(!btn || !document.body.contains(btn)){ run(); return; }
+    if(btn.dataset.armed === '1'){
+        clearTimeout(btn._armTimer);
+        delete btn.dataset.armed;
+        if(btn._armLabel != null) btn.innerHTML = btn._armLabel;
+        if(btn._armBg != null) btn.style.background = btn._armBg;
+        run();
+        return;
+    }
+    btn._armLabel = btn.innerHTML;
+    btn._armBg = btn.style.background;
+    btn.dataset.armed = '1';
+    btn.textContent = opts.label || __('Confirm?');
+    btn.style.background = '#b71c1c';
+    btn._armTimer = setTimeout(() => {
+        delete btn.dataset.armed;
+        if(btn._armLabel != null) btn.innerHTML = btn._armLabel;
+        if(btn._armBg != null) btn.style.background = btn._armBg;
+    }, opts.timeout || 3000);
+}
+
+async function deleteRecord(collection,id,btn){
+    armConfirm(btn, async () => {
     try {
         const rec = db[collection].find(r=>r.id===id);
         db[collection]=db[collection].filter(r=>r.id!==id);
         await saveDB(collection);
-        if(rec) logActivity('delete', `Deleted ${collection} #${id}`, {action:'delete',collection,data:JSON.stringify(rec)});
-        else logActivity('delete', `Deleted record from ${collection}`);
+        let act = null;
+        if(rec) act = await logActivity('delete', `Deleted ${collection} #${id}`, {action:'delete',collection,data:JSON.stringify(rec)});
+        else await logActivity('delete', `Deleted record from ${collection}`);
         addNotification('delete', __('Record Deleted'), `${__('Deleted from ')}${collection}: ${id}`);
         _refreshView();
+        if(act && act.undo){
+            // P0-4: the undo is offered where the user is looking, not only in
+            // the activity log.
+            toast(`${__('Deleted from ')}${collection}: ${id}`,
+                {type:'info', actionLabel:__('Undo'), onAction:()=>undoActivity(act.id), timeout:8000});
+        }
     } catch (error) {
         console.error('Error deleting record:', error);
         alert(__('Error deleting record: ') + error.message);
     }
+    }, {label: __('Confirm?')});
 }
 
 async function autoRegisterCustomer(client, phone, email){
@@ -499,19 +600,60 @@ async function logActivity(type, description, snapshot){
 
     if(!db.activities) db.activities = [];
     db.activities.unshift(activity);
-
-    if(db.activities.length > 500) {
-        db.activities = db.activities.slice(0, 500);
-    }
+    if(snapshot) _rememberUndo(activity.id, snapshot);
+    _capActivities();
 
     await saveDB('activities');
+    return activity;
+}
+
+// The 500-entry cap must never eat an undo snapshot: evict the OLDEST plain
+// entries first and only fall back to snapshot-bearing ones when the log is
+// nothing but snapshots.
+function _capActivities(){
+    const MAX = 500;
+    if(!db.activities || db.activities.length <= MAX) return;
+    let excess = db.activities.length - MAX;
+    for(let i = db.activities.length - 1; i >= 0 && excess > 0; i--){
+        if(!db.activities[i].undo){ db.activities.splice(i, 1); excess--; }
+    }
+    // Still over budget (the log is nothing but snapshots): drop the oldest,
+    // keeping the newest undo windows intact.
+    for(let i = db.activities.length - 1; i >= 0 && excess > 0; i--){
+        const dead = db.activities.splice(i, 1)[0];
+        if(dead) _forgetUndo(dead.id);
+        excess--;
+    }
+}
+
+// Snapshots are mirrored in localStorage so an undo survives a reload, a
+// re-fetch, or an activities document that was capped elsewhere. Bounded to
+// the 50 most recent snapshots.
+const _UNDO_KEY = 'optech_undo', _UNDO_MAX = 50;
+function _readUndoMirror(){ try { return JSON.parse(localStorage.getItem(_UNDO_KEY) || '{}'); } catch(_) { return {}; } }
+function _rememberUndo(id, snapshot){
+    try {
+        const all = _readUndoMirror();
+        all[id] = snapshot;
+        const ids = Object.keys(all);
+        if(ids.length > _UNDO_MAX) ids.slice(0, ids.length - _UNDO_MAX).forEach(k => delete all[k]);
+        localStorage.setItem(_UNDO_KEY, JSON.stringify(all));
+    } catch(_) {}
+}
+function _forgetUndo(id){
+    try { const all = _readUndoMirror(); delete all[id]; localStorage.setItem(_UNDO_KEY, JSON.stringify(all)); } catch(_) {}
+}
+function _lookupUndo(act){
+    if(act.undo) return act.undo;
+    return _readUndoMirror()[act.id] || null;
 }
 
 async function undoActivity(id){
     const idx = db.activities.findIndex(a => a.id === id);
-    if(idx === -1 || !db.activities[idx].undo) return toast(__('Nothing to undo'),'warn');
+    if(idx === -1) return toast(__('Nothing to undo'),'warn');
     const act = db.activities[idx];
-    const snap = act.undo;
+    const snap = _lookupUndo(act);
+    if(!snap) return toast(__('Nothing to undo'),'warn');
     try{
         const data = JSON.parse(snap.data);
         const collection = snap.collection;
@@ -526,6 +668,7 @@ async function undoActivity(id){
         }
         await saveDB(collection);
         act.undo = null;
+        _forgetUndo(act.id);
         await saveDB('activities');
         toast(__('Undo successful: ') + act.description,'info');
         _refreshView();
@@ -535,18 +678,49 @@ async function undoActivity(id){
 // ═══════════════════════════════════════════
 // TOAST NOTIFICATIONS
 // ═══════════════════════════════════════════
-function toast(msg, type) {
+// P0-4: optional action slot + ARIA live region. Backwards compatible —
+// every existing call site passes a plain string type: toast(msg, 'error').
+function toast(msg, opts) {
+    const o = (opts && typeof opts === 'object') ? opts : { type: typeof opts === 'string' ? opts : undefined };
     const el = document.createElement('div');
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', o.type === 'error' ? 'assertive' : 'polite');
+    el.setAttribute('data-toast', '1');
     el.textContent = msg;
-    const bg = type === 'error' ? '#c62828' : type === 'warn' ? '#e65100' : '#1A4325';
+    const bg = o.type === 'error' ? '#c62828' : o.type === 'warn' ? '#e65100' : '#1A4325';
+    // Stack instead of overlapping so an undo action stays reachable.
+    const stacked = document.querySelectorAll('[data-toast]').length;
     Object.assign(el.style, {
-        position: 'fixed', bottom: '24px', right: '24px', zIndex: '99999',
+        position: 'fixed', bottom: (24 + stacked * 56) + 'px', right: '24px', zIndex: 'var(--z-toast)',
         background: bg, color: 'white', padding: '12px 24px', borderRadius: '8px',
         fontSize: '14px', fontWeight: '600', boxShadow: '0 4px 16px rgba(0,0,0,.25)',
-        maxWidth: '360px', transition: 'opacity .3s', opacity: '1'
+        maxWidth: '360px', transition: 'opacity .3s', opacity: '1',
+        display: 'flex', alignItems: 'center', gap: '12px'
     });
+    let dismissed = false;
+    const dismiss = () => {
+        if(dismissed) return;
+        dismissed = true;
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 400);
+    };
+    if(o.actionLabel && typeof o.onAction === 'function'){
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = o.actionLabel;
+        Object.assign(btn.style, {
+            background: 'transparent', color: 'white', border: '1.5px solid rgba(255,255,255,.7)',
+            borderRadius: '6px', padding: '4px 12px', cursor: 'pointer', font: 'inherit',
+            fontWeight: '700', fontSize: '13px', flexShrink: '0'
+        });
+        btn.addEventListener('click', () => {
+            try { o.onAction(); } catch(err) { console.error('[toast action]', err); }
+            dismiss();
+        });
+        el.appendChild(btn);
+    }
     document.body.appendChild(el);
-    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 400); }, 3000);
+    setTimeout(dismiss, o.timeout || 3000);
 }
 
 // ═══════════════════════════════════════════
@@ -1329,7 +1503,36 @@ let _notifCheckInterval = null;
     }, 320);
 };
 
+// Escape closes the TOPMOST visible overlay only. The old handler hunted
+// three legacy overlay class names that no element ever had, then blind-clicked
+// any close-looking button, so Escape did nothing (or closed the wrong thing).
+// Ordered high → low so a nested picker/sheet is closed before the modal shell
+// underneath it.
+const _ESC_LAYERS = [
+    ['#crm-overlay',           () => { if(typeof closeOverlay === 'function') closeOverlay(); }],
+    ['#q-done-overlay',        () => { if(typeof qCloseDoneSheet === 'function') qCloseDoneSheet(); }],
+    ['#cost-overlay',          () => { if(typeof closeCostCalculator === 'function') closeCostCalculator(); }],
+    ['#inv-picker-overlay',    () => { document.getElementById('inv-picker-overlay')?.remove(); }],
+    ['#ai-assistant-overlay',  () => { if(typeof closeAIAssistant === 'function') closeAIAssistant(); }]
+];
+function _closeTopOverlay(){
+    for(const [sel, close] of _ESC_LAYERS){
+        const el = document.querySelector(sel);
+        if(el && getComputedStyle(el).display !== 'none'){ close(); return true; }
+    }
+    const shell = document.getElementById('app-modal-overlay');
+    if(shell && shell.style.display !== 'none' && shell.innerHTML){ closeModalShell(); return true; }
+    const drawer = document.querySelector('.sidebar.nav-open');
+    if(drawer && typeof toggleMobileNav === 'function'){ toggleMobileNav(); return true; }
+    return false;
+}
+
 document.addEventListener('keydown', e => {
+    if(e.key === 'Escape'){
+        // Handled before the input guard: Escape must work while typing too.
+        if(_closeTopOverlay()) e.preventDefault();
+        return;
+    }
     if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA'||e.target.tagName==='SELECT') return;
     const mod = e.ctrlKey || e.metaKey;
     if(mod && e.key === 'n'){ e.preventDefault(); showSection('invoices'); }
@@ -1338,22 +1541,24 @@ document.addEventListener('keydown', e => {
     else if(mod && e.key === 'd'){ e.preventDefault(); showSection('dashboard'); }
     else if(mod && e.key === 'f'){ e.preventDefault(); const s=document.querySelector('[oninput*="filter"],[oninput*="search"]'); if(s) s.focus(); }
     else if(mod && e.key === 'b'){ e.preventDefault(); showSection('auth'); }
-    else if(e.key === 'Escape'){
-        const modal=document.querySelector('.modal-shell-overlay,.overlay-bg,.modal-overlay');
-        if(modal) { const btn=modal.querySelector('[onclick*="close"]'); if(btn) btn.click(); }
-    }
 });
 
 let _currentSection = 'dashboard';
 function _refreshView(){
-    const c=document.getElementById('view-container');if(!c)return;
-    try { switch(_currentSection){
+    const c=document.getElementById('view-container');if(!c)return;    try { switch(_currentSection){
         case 'dashboard':  renderDashboard(c);  break;
         case 'invoices':   renderInvoices(c);   break;
         case 'receipts':   renderReceipts(c);   break;
+        // Keep this map in sync with showSection() below — anything missing
+        // falls through to the dashboard, so e.g. a delete-undo or a language
+        // switch would yank the user out of the page they are on.
+        case 'customers':  renderCustomers(c);  break;
         case 'quotations': renderQuotations(c); break;
         case 'inventory':  renderInventory(c);  break;
-        case 'purchases':  renderPurchases(c);  break;
+        case 'suppliers':  renderSuppliers(c);  break;
+        case 'reports':    renderReports(c);    break;
+        case 'auth':       renderAuth(c);       break;
+        case 'purchases':  renderPurchases(c); break;
         case 'purchase-orders': renderPurchaseOrders(c); break;
         case 'dispatch-notes': renderDispatchNotes(c); break;
         case 'crm':
@@ -1380,20 +1585,20 @@ function _invStatusBadge(inv){
     if(p>0) return '<span style="background:#ffa000;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">' + __('Partial') + '</span> <a href="javascript:void(0)" onclick="toggleInvoicePaid(\''+inv.id+'\')" style="color:#2E7D32;font-size:10px;margin-left:4px;text-decoration:none;font-weight:600;">' + __('Pay') + '</a>';
     return '<span style="background:#c62828;color:white;padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">' + __('Unpaid') + '</span> <a href="javascript:void(0)" onclick="toggleInvoicePaid(\''+inv.id+'\')" style="color:#4CAF50;font-size:10px;margin-left:4px;text-decoration:none;font-weight:600;">' + __('Pay') + '</a>';
 }
-function renderInvoices(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">        <h1>${__('Invoice Management')}</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search invoices...')}" oninput="filterInvoices(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportInvoicesCSV()">${icon('download')} ${__('CSV')}</button><button class="btn-primary" onclick="openInvoiceModal()">${__('+ New Invoice')}</button></div></div><table class="data-table" id="inv-table"><thead><tr><th>${__('#')}</th><th>${__('Client')}</th><th>${__('Date')}</th><th>${__('Total')}</th><th>${__('Status')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.invoices.map(inv=>`<tr><td>${inv.id}</td><td>${esc(inv.client)}</td><td>${esc(inv.date)}</td><td>${parseFloat(inv.total).toLocaleString()} EGP</td><td style="text-align:right;white-space:nowrap;">${_invStatusBadge(inv)}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openInvoiceModal(db.invoices.find(x=>x.id===\'${inv.id}\'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateInvoice('${inv.id}')">${__('Dup')}</button><button style="background:#4CAF50;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="printInvoiceDirect('${inv.id}')">${__('Print')}</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadInvoicePDF('${inv.id}')">${__('PDF')}</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${esc(inv.phone||'')}','Invoice','${inv.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="setTimeout(() => deleteRecord('invoices',\'${inv.id}\'), 0)">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;padding:30px;color:#aaa;">' + __('Click "+ New Invoice" to get started') + '</td></tr>'}</tbody></table>`;}
+function renderInvoices(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">        <h1>${__('Invoice Management')}</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search invoices...')}" oninput="filterInvoices(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportInvoicesCSV()">${icon('download')} ${__('CSV')}</button><button class="btn-primary" onclick="openInvoiceModal()">${__('+ New Invoice')}</button></div></div><table class="data-table" id="inv-table"><thead><tr><th>${__('#')}</th><th>${__('Client')}</th><th>${__('Date')}</th><th>${__('Total')}</th><th>${__('Status')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.invoices.map(inv=>`<tr><td>${inv.id}</td><td>${esc(inv.client)}</td><td>${esc(inv.date)}</td><td>${parseFloat(inv.total).toLocaleString()} EGP</td><td style="text-align:right;white-space:nowrap;">${_invStatusBadge(inv)}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openInvoiceModal(db.invoices.find(x=>x.id===\'${inv.id}\'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateInvoice('${inv.id}')">${__('Dup')}</button><button style="background:#4CAF50;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="printInvoiceDirect('${inv.id}')">${__('Print')}</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadInvoicePDF('${inv.id}')">${__('PDF')}</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${esc(inv.phone||'')}','Invoice','${inv.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="setTimeout(() => deleteRecord('invoices',\'${inv.id}\', this), 0)">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center;padding:30px;color:#aaa;">' + __('Click "+ New Invoice" to get started') + '</td></tr>'}</tbody></table>`;}
 function filterInvoices(q){const tbl=document.querySelector('#inv-table tbody');if(!tbl)return;const rows=tbl.querySelectorAll('tr'),lq=q.toLowerCase();rows.forEach(r=>{r.style.display=!lq||r.textContent.toLowerCase().includes(lq)?'':'none';});}
 function exportInvoicesCSV(){const rows=[[__('#'),__('Client'),__('Phone'),__('Date'),__('Due'),__('Total'),__('Paid'),__('Balance')],...db.invoices.map(inv=>[inv.id,inv.client,inv.phone||'',inv.date,inv.due||'',inv.total,inv._paid||0,parseFloat(inv.total)-(inv._paid||0)])];const csv=rows.map(r=>r.map(v=>csvSafe(v)).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_invoices_${_isoToday()}.csv`;a.click();}
 
 async function toggleInvoicePaid(id){const inv=db.invoices.find(x=>x.id===id);if(!inv)return;if((parseFloat(inv._paid)||0)>=(parseFloat(inv.total)||0))inv._paid=0;else inv._paid=parseFloat(inv.total)||0;await saveDB('invoices');renderInvoices(document.getElementById('view-container'));}
 function _qValidityBadge(validUntil,date){if(!validUntil)return'';const today=_isoToday();if(validUntil<today)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#c62828;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">${__('Expired')}</span>`;const d1=new Date(today),d2=new Date(validUntil),diffDays=Math.ceil((d2-d1)/864e5);if(diffDays<=3)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#e65100;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">${diffDays}${__('d left')}</span>`;if(date){const d3=new Date(date),daysSinceCreated=Math.ceil((d1-d3)/864e5);if(daysSinceCreated<=7)return`<span style="display:inline-block;font-size:10px;font-weight:700;color:#fff;background:#2E7D32;padding:1px 7px;border-radius:8px;margin-left:5px;vertical-align:middle;">${__('New')}</span>`;}return'';}
-function renderQuotations(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>${__('Quotations / عروض الأسعار')}</h1><div style="display:flex;gap:8px;align-items:center;">    <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search quotations...')}" oninput="filterQuotations(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportQuotationsCSV()">${icon('download')} ${__('CSV')}</button><button class="btn-primary" onclick="openQuotationModal()">${__('+ New Quotation')}</button></div></div><table class="data-table" id="q-table"><thead><tr><th>${__('#')}</th><th>${__('Client')}</th><th>${__('Date')}</th><th>${__('Valid Until')}</th><th>${__('Total')}</th><th>${__('Status')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.quotations.map(q=>`<tr><td>${q.id}</td><td>${esc(q.client)}</td><td>${esc(q.date)}</td><td>${esc(q.validUntil||'—')}${_qValidityBadge(q.validUntil, q.date)}</td><td>${parseFloat(q.total||0).toLocaleString()} EGP</td><td><select onchange="updateQuotationStatus('${q.id}',this.value)" style="border:1px solid #ddd;padding:3px 8px;border-radius:4px;font-size:12px;font-weight:600;color:${STATUS_COLORS[q.status||'pending']};">${Object.keys(STATUS_LABELS).map(k=>`<option value="${k}" ${q.status===k?'selected':''}>${__(STATUS_LABELS[k])}</option>`).join('')}</select></td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openQuotationModal(db.quotations.find(x=>x.id==='${q.id}'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateQuotation('${q.id}')">${__('Dup')}</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadQuotationPDF('${q.id}')">${__('PDF')}</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${esc(q.phone||'')}','Quotation','${q.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('quotations','${q.id}')">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="7" style="text-align:center;padding:30px;color:#aaa;">' + __('No quotations yet') + '</td></tr>'}</tbody></table>`;}
+function renderQuotations(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>${__('Quotations / عروض الأسعار')}</h1><div style="display:flex;gap:8px;align-items:center;">    <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search quotations...')}" oninput="filterQuotations(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportQuotationsCSV()">${icon('download')} ${__('CSV')}</button><button class="btn-primary" onclick="openQuotationModal()">${__('+ New Quotation')}</button></div></div><table class="data-table" id="q-table"><thead><tr><th>${__('#')}</th><th>${__('Client')}</th><th>${__('Date')}</th><th>${__('Valid Until')}</th><th>${__('Total')}</th><th>${__('Status')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.quotations.map(q=>`<tr><td>${q.id}</td><td>${esc(q.client)}</td><td>${esc(q.date)}</td><td>${esc(q.validUntil||'—')}${_qValidityBadge(q.validUntil, q.date)}</td><td>${parseFloat(q.total||0).toLocaleString()} EGP</td><td><select onchange="updateQuotationStatus('${q.id}',this.value)" style="border:1px solid #ddd;padding:3px 8px;border-radius:4px;font-size:12px;font-weight:600;color:${STATUS_COLORS[q.status||'pending']};">${Object.keys(STATUS_LABELS).map(k=>`<option value="${k}" ${q.status===k?'selected':''}>${__(STATUS_LABELS[k])}</option>`).join('')}</select></td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openQuotationModal(db.quotations.find(x=>x.id==='${q.id}'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateQuotation('${q.id}')">${__('Dup')}</button><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadQuotationPDF('${q.id}')">${__('PDF')}</button><button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="sendWhatsApp('${esc(q.phone||'')}','Quotation','${q.id}')"><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg></button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('quotations','${q.id}', this)">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="7" style="text-align:center;padding:30px;color:#aaa;">' + __('No quotations yet') + '</td></tr>'}</tbody></table>`;}
 function filterQuotations(q){const tbl=document.querySelector('#q-table tbody');if(!tbl)return;const rows=tbl.querySelectorAll('tr'),lq=q.toLowerCase();rows.forEach(r=>{r.style.display=!lq||r.textContent.toLowerCase().includes(lq)?'':'none';});}
 function exportQuotationsCSV(){const rows=[[__('#'),__('Client'),__('Phone'),__('Email'),__('Date'),__('Valid Until'),__('Total'),__('Status')],...db.quotations.map(q=>[q.id,q.client,q.phone||'',q.email||'',q.date,q.validUntil||'',q.total||0,q.status||'pending'])];const csv=rows.map(r=>r.map(v=>csvSafe(v)).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_quotations_${_isoToday()}.csv`;a.click();}
 
 async function updateQuotationStatus(id,status){const q=db.quotations.find(x=>x.id===id);if(q){q.status=status;await saveDB('quotations');addNotification('update',__('Quotation Status Changed'),`#${id} — ${q.client}: ${status}`);}}
 async function sendWhatsApp(phone,type,id){let num=(phone||'').replace(/[^0-9]/g,'');if(num&&num.startsWith('01'))num='2'+num;if(!num&&type!=='Test'){toast(__('No phone number for ')+type+' #'+id,'warn');return;}try{const t=DbClient.getToken();const ep=type==='Quotation'?'quotation':'invoice';const r=await fetch('/api/pdf/'+ep+'/'+id,{headers:{'x-auth-token':t}});if(!r.ok){toast(__('Failed to generate PDF'),'error');return;}const b=await r.blob();const cd=r.headers.get('Content-Disposition');const m=cd&&cd.match(/filename="?(.+?)"?$/);const fn=m?m[1]:ep+'_'+id+'.pdf';const f=new File([b],fn,{type:'application/pdf'});if(navigator.share&&navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:fn});return;}catch(e){}}const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=fn;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(a.href);toast(__('PDF downloaded. Send it to the client via WhatsApp.'),'info');}catch(e){toast(__('Error: ')+e.message,'error');}}
 
-function renderReceipts(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>${__('Cash Receipts')}</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search receipts...')}" oninput="filterReceipts(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportReceiptsCSV()">${icon('download')} ${__('CSV')}</button><button class="btn-primary" onclick="openReceiptModal()">${__('+ New Receipt')}</button></div></div><table class="data-table" id="rec-table"><thead><tr><th>${__('Ref No.')}</th><th>${__('Received From')}</th><th>${__('Amount')}</th><th>${__('Date')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.receipts.map(rec=>`<tr><td>${rec.id}</td><td>${esc(rec.from)}</td><td>${esc(rec.amount)}</td><td>${esc(rec.date)}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openReceiptModal(db.receipts.find(x=>x.id==='${rec.id}'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateReceipt('${rec.id}')">${__('Dup')}</button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('receipts','${rec.id}')">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="5" style="text-align:center;padding:30px;color:#aaa;">' + __('No receipts yet') + '</td></tr>'}</tbody></table>`;}
+function renderReceipts(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>${__('Cash Receipts')}</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search receipts...')}" oninput="filterReceipts(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportReceiptsCSV()">${icon('download')} ${__('CSV')}</button><button class="btn-primary" onclick="openReceiptModal()">${__('+ New Receipt')}</button></div></div><table class="data-table" id="rec-table"><thead><tr><th>${__('Ref No.')}</th><th>${__('Received From')}</th><th>${__('Amount')}</th><th>${__('Date')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.receipts.map(rec=>`<tr><td>${rec.id}</td><td>${esc(rec.from)}</td><td>${esc(rec.amount)}</td><td>${esc(rec.date)}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openReceiptModal(db.receipts.find(x=>x.id==='${rec.id}'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateReceipt('${rec.id}')">${__('Dup')}</button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('receipts','${rec.id}', this)">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="5" style="text-align:center;padding:30px;color:#aaa;">' + __('No receipts yet') + '</td></tr>'}</tbody></table>`;}
 function filterReceipts(q){const tbl=document.querySelector('#rec-table tbody');if(!tbl)return;const rows=tbl.querySelectorAll('tr'),lq=q.toLowerCase();rows.forEach(r=>{r.style.display=!lq||r.textContent.toLowerCase().includes(lq)?'':'none';});}
 function exportReceiptsCSV(){const rows=[[__('#'),__('Received From'),__('Phone'),__('Email'),__('Amount'),__('Method'),__('Description'),__('Date')],...db.receipts.map(rec=>[rec.id,rec.from,rec.phone||'',rec.email||'',rec.amount,rec.method||'',rec.desc||'',rec.date])];const csv=rows.map(r=>r.map(v=>csvSafe(v)).join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'}));a.download=`optech_receipts_${_isoToday()}.csv`;a.click();}
 

@@ -80,7 +80,7 @@ async function renderWCSettings(el) {
             <div><label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Consumer Secret</label>
             <input id="wc-secret" type="password" value="${escapeHtml(cfg.consumerSecret || '')}" placeholder="cs_xxxxxxxxxxxx" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);"></div>
             <div style="border-top:1px solid var(--border-color,#eee);margin:6px 0 4px;padding-top:12px;">
-                <p style="font-size:11px;color:var(--text-muted,#888);margin:0 0 10px;"><strong>${icon('n')} WordPress Media Access</strong> — Required for uploading images from Library/PC. Generate from: <strong>WordPress Admin → Users → Profile → Application Passwords</strong></p>
+                <p style="font-size:11px;color:var(--text-muted,#888);margin:0 0 10px;"><strong>${icon('upload')} WordPress Media Access</strong> — Required for uploading images from Library/PC. Generate from: <strong>WordPress Admin → Users → Profile → Application Passwords</strong></p>
                 <div style="display:flex;gap:10px;">
                     <div style="flex:1;"><label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">WP Username</label>
                     <input id="wc-wp-user" type="text" value="${escapeHtml(cfg.wpUsername || '')}" placeholder="admin" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);"></div>
@@ -155,7 +155,7 @@ function renderWCProducts(el) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input id="wc-prod-search" type="text" placeholder="Search products..." onkeydown="if(event.key==='Enter')loadWCProducts()" style="padding:7px 10px 7px 32px;border:1.5px solid var(--border-color,#ddd);border-radius:7px;font-size:13px;outline:none;width:180px;box-sizing:border-box;"></div>
             <button onclick="loadWCProducts()" style="background:#1A4325;color:white;border:none;padding:8px 18px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;">${icon('r')} Load Products</button>
-            <button onclick="renderWCSync(document.getElementById('wc-content'))" style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:8px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">⬆ Sync / Import</button>
+            <button onclick="renderWCSync(document.getElementById('wc-content'))" style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:8px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">${icon('upload')} Sync / Import</button>
         </div>
     </div>
     <div id="wc-products-table" style="font-size:13px;color:var(--text-muted,#888);padding:20px;text-align:center;">
@@ -176,8 +176,8 @@ function renderWCSync(el) {
             ${icon('g')} <strong>${db.inventory.length}</strong> items in inventory
         </div>
         <div style="display:flex;gap:10px;margin-bottom:14px;">
-            <button onclick="syncWCProducts()" style="background:#2E7D32;color:white;border:none;padding:12px 28px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:700;">⬆ Push to WooCommerce</button>
-            <button onclick="importWCProducts()" style="background:#1565C0;color:white;border:none;padding:12px 28px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:700;">⬇ Import from WooCommerce</button>
+            <button onclick="syncWCProducts()" style="background:#2E7D32;color:white;border:none;padding:12px 28px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:700;">${icon('upload')} Push to WooCommerce</button>
+            <button onclick="importWCProducts()" style="background:#1565C0;color:white;border:none;padding:12px 28px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:700;">${icon('download')} Import from WooCommerce</button>
         </div>
         <div id="wc-products-result" style="margin-top:14px;"></div>
     </div>`;
@@ -706,11 +706,11 @@ function wcRemoveVarAttr(vid, idx) {
 
 async function saveWCProduct(id) {
     const btn = document.querySelector('#app-modal-overlay button:last-of-type');
+    if (btn) { btn.innerHTML = '<span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Saving...'; btn.disabled = true; }
     const _wcDecodeEntities = function _wcDecodeEntities(s){
         if (!s) return s;
         return String(s).replace(/&#0*39;|&#x0*27;/gi, "'").replace(/&quot;/gi, '"').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&amp;/gi, '&');
     };
-    if (btn) { btn.innerHTML = '<span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Saving...'; btn.disabled = true; }
     const name = document.getElementById('wcp-name')?.value.trim();
     if (!name) { toast('Product name is required', 'error'); if (btn) { btn.textContent = `${icon('s')} Save to WooCommerce`; btn.disabled = false; } return; }
     const catSel = document.getElementById('wcp-categories');
@@ -834,7 +834,7 @@ function renderWCCustomers(el) {
         <div id="wc-customers-info" style="margin-bottom:14px;font-size:13px;color:var(--text-muted,#666);">
             ${icon('g')} <strong>${db.customers.length}</strong> customers in ERP
         </div>
-        <button onclick="syncWCCustomers()" style="background:#2E7D32;color:white;border:none;padding:12px 28px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:700;">⬆ Push Customers to WooCommerce</button>
+        <button onclick="syncWCCustomers()" style="background:#2E7D32;color:white;border:none;padding:12px 28px;border-radius:7px;cursor:pointer;font-size:14px;font-weight:700;">${icon('upload')} Push Customers to WooCommerce</button>
         <div id="wc-customers-result" style="margin-top:14px;"></div>
     </div>`;
 }
@@ -853,7 +853,7 @@ async function syncWCCustomers() {
         resultEl.innerHTML = `<span style="color:#c62828;font-size:13px;">${icon('x')} ` + escapeHtml(e.message) + `</span>`;
         toast('Sync failed: ' + e.message, 'error');
     }
-    if (btn) { btn.textContent = '⬆ Push Customers to WooCommerce'; btn.disabled = false; }
+    if (btn) { btn.innerHTML = icon('upload') + ' Push Customers to WooCommerce'; btn.disabled = false; }
 }
 
 // ── Orders ────────────────────────────────
@@ -1019,7 +1019,7 @@ async function renderWCMediaTab(el) {
             </div>
             <button onclick="loadWCMedia()" style="background:#1A4325;color:white;border:none;padding:8px 18px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;">${icon('r')} Load</button>
             <button onclick="uploadWCMedia()" style="background:#1565C0;color:white;border:none;padding:8px 18px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;">${icon('m')} Upload</button>
-            <button onclick="_selectAllMedia(true)" style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:8px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">☐ Select All</button>
+            <button onclick="_selectAllMedia(true)" style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:8px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">${icon('select-all')} Select All</button>
             <button onclick="addWCMediaUrl()" style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:8px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">${icon('e')} Add URL</button>
         </div>
     </div>
@@ -1044,7 +1044,7 @@ async function loadWCMedia() {
         const d = await wcFetch('GET', '/media?per_page=100&search=' + encodeURIComponent(search));
         const media = d.media || [];
         if (!media.length) {
-            grid.innerHTML = `<div style="text-align:center;padding:60px 20px;color:var(--text-muted,#aaa);font-size:15px;">${icon('n')} No images found` + (search ? ' for "' + escapeHtml(search) + '"' : ' — upload from your PC or add a URL') + `</div>`;
+            grid.innerHTML = `<div style="text-align:center;padding:60px 20px;color:var(--text-muted,#aaa);font-size:15px;">${icon('image')} No images found` + (search ? ' for "' + escapeHtml(search) + '"' : ' — upload from your PC or add a URL') + `</div>`;
             return;
         }
         grid.innerHTML = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;">'

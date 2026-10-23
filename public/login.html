@@ -272,7 +272,7 @@ body{font-family:'Segoe UI',system-ui,sans-serif;min-height:100vh;display:flex;b
 /* ── Connection dot pulse while checking ── */
 .conn-dot { animation: connPulse 1.4s ease-in-out infinite; }
 .conn-dot.connected, .conn-dot.disconnected { animation: none; }
-@keyframes connPulse { 0%,100% { opacity:.35; } 50% { opacity:1; } }
+@keyframes connPulse { 0%,100% { opacity:.6; box-shadow:0 0 3px #aaa; } 50% { opacity:1; box-shadow:0 0 10px #888; } }
 
 /* ── Respect reduced motion ── */
 @media (prefers-reduced-motion: reduce) {
@@ -396,6 +396,7 @@ body.dark-mode .login-footer { color: #5a7a6a; }
 </div>
 
 <script src="js/i18n.js"></script>
+<script src="js/icons.js"></script>
 <script src="js/db-client.js"></script>
 <script>
 // ── Check if already logged in ─────────────────────────────────────────
@@ -409,23 +410,21 @@ async function checkSession() {
     return;
   }
 
-  const alive = await DbClient.ping();
-  if (alive) {
-    window.location.replace('index.html');
-    return;
-  }
-
   const ctrl = new AbortController();
-  const to = setTimeout(() => ctrl.abort(), 4000);
+  const to = setTimeout(() => ctrl.abort(), 5000);
   try {
-    const r = await fetch('/api/auth/ping', { cache:'no-store', signal: ctrl.signal });
-    clearTimeout(to);
+    const r = await fetch('/api/auth/ping', { cache: 'no-store', signal: ctrl.signal });
+    if (r.ok) {
+      window.location.replace('index.html');
+      return;
+    }
     dot.className = 'conn-dot connected';
     label.textContent = __('Connected to server — data shared across all devices');
   } catch {
-    clearTimeout(to);
     dot.className = 'conn-dot disconnected';
     label.textContent = __('Server offline — start with: node server.js');
+  } finally {
+    clearTimeout(to);
   }
 }
 
@@ -436,6 +435,7 @@ function togglePwd() {
 
 async function doLogin() {
   const btn  = document.getElementById('login-btn');
+  if (btn.disabled) return;
   const err  = document.getElementById('error-box');
   const user = document.getElementById('username').value.trim();
   const pass = document.getElementById('password').value;
@@ -465,7 +465,15 @@ async function doLogin() {
     resetBtn(); return;
   }
 
-  const result = await DbClient.login(user, pass);
+  let result;
+  try {
+    result = await DbClient.login(user, pass);
+  } catch (e) {
+    const reason = e && e.name === 'AbortError' ? __('Connection timed out') : (e && e.message) || __('Unknown error');
+    showError(__('Cannot reach server: ') + reason);
+    resetBtn();
+    return;
+  }
   if (result.ok) {
     // Log login activity
     try {
@@ -491,7 +499,7 @@ async function doLogin() {
 
 function showError(msg) {
   const err = document.getElementById('error-box');
-  err.textContent = '⚠ ' + msg;
+  err.innerHTML = icon('warning') + ' ' + msg;
   err.classList.add('show');
 }
 

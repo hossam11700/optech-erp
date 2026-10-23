@@ -22,6 +22,25 @@
     --act-install-bg: #e0f7fa;
     --act-supply-bg: #f9fbe7;
     --act-note-bg: #f3e5f5;
+
+    /* ── z-index layer tokens (UX audit 2026-10-07, P0-6) ──────────────
+       One documented stack replaces ~34 ad-hoc numbers. Values are exactly
+       the ones the app already ships, so this is a naming pass, not a
+       re-layering (the inline JS values are swept in P3):
+         base    1      page content
+         sticky  5000   loading overlay / sticky chrome
+         modal   9999   #app-modal-overlay shell + desktop sidebar
+         wizard  12000  full-screen mobile document wizard sheet
+         picker  13000  inventory picker / AI assistant (above the wizard)
+         float   13500  cost calculator + post-save sheet (above pickers)
+         toast   99999  toasts + critical overlays (CRM, confirm) ────────── */
+    --z-base:    1;
+    --z-sticky:  5000;
+    --z-modal:   9999;
+    --z-wizard:  12000;
+    --z-picker:  13000;
+    --z-float:   13500;
+    --z-toast:   99999;
 }
 
 /* ─── DARK MODE VARIABLES ─── */
@@ -354,7 +373,7 @@ body.dark-mode [data-priority] { background: #0b130e !important; }
 
 /* ── Loading overlay (boot & navigation) ── */
 #loading-overlay {
-    position: fixed; inset: 0; z-index: 5000;
+    position: fixed; inset: 0; z-index: var(--z-sticky);
     background: rgba(15, 45, 29, 0.75);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
@@ -436,7 +455,7 @@ body.dark-mode #loading-overlay {
 }
 
 /* ── Overlay animations (applied by element ID — no JS changes needed) ── */
-#app-modal-overlay { animation: fadeIn .2s ease; }
+#app-modal-overlay { z-index: var(--z-modal); animation: fadeIn .2s ease; }
 #app-modal-overlay > div { animation: scaleIn .25s ease; }
 #ai-assistant-overlay { animation: fadeIn .2s ease; }
 #ai-assistant-overlay > div { animation: scaleIn .25s ease; }
@@ -1314,16 +1333,16 @@ button:disabled {
 @media (max-width: 768px) {
     /* Full-screen sheet: overlay stops scrolling, card owns it */
     #app-modal-overlay:has(.inv-wiz-card) {
-        z-index: 12000 !important; /* above bottom-nav (10000) & sidebar toggle (10002) */
+        z-index: var(--z-wizard) !important; /* above bottom-nav (10000) & sidebar toggle (10002) */
         padding: 0 !important;
         overflow: hidden !important;
         align-items: stretch !important;
     }
     /* Inventory picker & AI assistant must stay above the wizard */
-    #inv-picker-overlay, #ai-assistant-overlay { z-index: 13000 !important; }
+    #inv-picker-overlay, #ai-assistant-overlay { z-index: var(--z-picker) !important; }
     /* Cost calculator floats above the wizard as its own overlay */
     #cost-overlay {
-        z-index: 13500 !important;
+        z-index: var(--z-float) !important;
         align-items: flex-start !important; /* wide table: top-anchored + inner scroll */
         padding: 0 !important;
     }
@@ -1556,8 +1575,7 @@ button:disabled {
     /* ── Dispatch-note-specific tweaks (scoped to its card) ── */
     #dispatch-modal-card .inv-step { padding-left: 16px !important; padding-right: 16px !important; }
     #dispatch-modal-card .inv-step-1 { padding-top: 18px !important; }
-    #dispatch-modal-card #disp-items-table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    #dispatch-modal-card #disp-items-table th, #dispatch-modal-card #disp-items-table td { white-space: nowrap; }
+    /* items table card mode lives in the P1-4 block after this media query */
     #dispatch-modal-card [data-disp-field="name"], #dispatch-modal-card [data-disp-field="qty"] { font-size: 16px !important; min-height: 40px; }
     #dispatch-modal-card .inv-step-3 { padding: 18px 16px !important; }
     #dispatch-modal-card .inv-step-3 > div[style*="flex-wrap"] { flex-direction: column; gap: 8px !important; }
@@ -1615,7 +1633,7 @@ button:disabled {
     #q-done-overlay {
         position: fixed; inset: 0;
         background: rgba(0,0,0,.55);
-        z-index: 13500 !important;
+        z-index: var(--z-float) !important;
         display: flex; align-items: flex-end; justify-content: center;
         padding: 0;
     }
@@ -1643,6 +1661,254 @@ button:disabled {
     #q-done-wa { background: #25D366; color: #fff; }
     #q-done-pdf { background: #1565C0; color: #fff; }
     #q-done-later { background: transparent !important; color: var(--text-muted, #666) !important; min-height: 40px; }
+}
+/* ═════════════════════════════════════════════════════════════════
+   P1-4 — MOBILE ITEM CARDS (screen ≤768px only)
+   The audit-tested #q-items stacked-card pattern (A3), extended to
+   invoices, purchase orders and dispatch notes. Same DOM, CSS-only:
+   invCalc / poCalc / disp* row collection and drag-to-reorder keep
+   working untouched, and the desktop sheet needs no opt-out because
+   every rule below is media-scoped.
+
+   `screen` is the print guard: paper never matches a screen query at
+   ANY page width (A4, A5, print-at-390px), so card mode cannot leak
+   onto printed output. Document printing renders public/print/*.html,
+   which do not link this stylesheet at all — both properties are
+   asserted in tests/p1-4-mobile-cards.test.js.
+   ═════════════════════════════════════════════════════════════════ */
+@media screen and (max-width: 768px) {
+    /* ── Invoice: handle top-left; description full width;
+          qty | unit price | amount strip (3-col, like #q-items) ── */
+    #invoice-modal-card #inv-items thead { display: none !important; }
+    #invoice-modal-card #inv-items {
+        display: block !important;
+        width: calc(100% - 20px) !important; /* keep the card's 10px side margins — 100% would overflow */
+        margin: 8px 10px !important;
+    }
+    #invoice-modal-card #inv-items tbody { display: block !important; width: 100% !important; }
+    #invoice-modal-card #inv-items tbody tr {
+        display: flex !important;
+        flex-wrap: wrap;
+        position: relative;
+        border: 1.5px solid var(--border-color, #e0e0e0);
+        border-radius: 12px;
+        padding: 34px 12px 10px;
+        margin: 0 0 12px;
+        background: var(--card-bg, #fff);
+    }
+    #invoice-modal-card #inv-items tbody tr > td {
+        display: block !important;
+        box-sizing: border-box;
+        flex: 0 0 100%;
+        padding: 4px 0 !important;
+    }
+    /* drag handle pinned to the card's top-left corner */
+    #invoice-modal-card #inv-items tbody tr > td:first-child {
+        position: absolute;
+        top: 6px;
+        left: 8px;
+        flex: none;
+        padding: 0 !important;
+    }
+    #invoice-modal-card #inv-items tbody tr > td:nth-child(3),
+    #invoice-modal-card #inv-items tbody tr > td:nth-child(4),
+    #invoice-modal-card #inv-items tbody tr > td:nth-child(5) {
+        flex: 0 0 33.333%;
+        padding: 4px 4px 0 !important;
+    }
+    /* field labels — the only place they render (thead is hidden) */
+    #invoice-modal-card #inv-items tbody tr > td:nth-child(2)::before,
+    #invoice-modal-card #inv-items tbody tr > td:nth-child(3)::before,
+    #invoice-modal-card #inv-items tbody tr > td:nth-child(4)::before {
+        display: block;
+        font-size: 10px;
+        color: var(--text-muted, #999);
+        margin-bottom: 2px;
+    }
+    #invoice-modal-card #inv-items tbody tr > td:nth-child(2)::before { content: 'الوصف \200E'; }
+    #invoice-modal-card #inv-items tbody tr > td:nth-child(3)::before { content: 'الكمية \200E'; }
+    #invoice-modal-card #inv-items tbody tr > td:nth-child(4)::before { content: 'السعر \200E'; }
+
+    /* ── Purchase order: row # top-left; description full width;
+          qty | unit price | total strip ── */
+    #po-modal-card #po-items thead { display: none !important; }
+    /* #po-items IS the .inv-step element — the ID rules below outrank the
+       wizard's `.inv-step { display:none }` step switch, so re-assert [hidden] */
+    #po-modal-card #po-items[hidden] { display: none !important; }
+    #po-modal-card #po-items {
+        display: block !important;
+        width: calc(100% - 20px) !important; /* match the card's side margins */
+        margin: 8px 10px !important;
+    }
+    #po-modal-card #po-items tbody { display: block !important; width: 100% !important; }
+    #po-modal-card #po-items tbody tr {
+        display: flex !important;
+        flex-wrap: wrap;
+        position: relative;
+        border: 1.5px solid var(--border-color, #e0e0e0);
+        border-radius: 12px;
+        padding: 34px 12px 10px;
+        margin: 0 0 12px;
+        background: var(--card-bg, #fff);
+    }
+    #po-modal-card #po-items tbody tr > td {
+        display: block !important;
+        box-sizing: border-box;
+        flex: 0 0 100%;
+        padding: 4px 0 !important;
+    }
+    /* row number pinned like the q-items drag handle */
+    #po-modal-card #po-items tbody tr > td:first-child {
+        position: absolute;
+        top: 6px;
+        left: 8px;
+        flex: none;
+        padding: 0 !important;
+        font-size: 12px !important;
+    }
+    #po-modal-card #po-items tbody tr > td:nth-child(3),
+    #po-modal-card #po-items tbody tr > td:nth-child(4),
+    #po-modal-card #po-items tbody tr > td:nth-child(5) {
+        flex: 0 0 33.333%;
+        padding: 4px 4px 0 !important;
+    }
+    #po-modal-card #po-items tbody tr > td:nth-child(5) { text-align: center; }
+    #po-modal-card #po-items tbody tr > td:nth-child(2)::before,
+    #po-modal-card #po-items tbody tr > td:nth-child(3)::before,
+    #po-modal-card #po-items tbody tr > td:nth-child(4)::before {
+        display: block;
+        font-size: 10px;
+        color: var(--text-muted, #999);
+        margin-bottom: 2px;
+    }
+    #po-modal-card #po-items tbody tr > td:nth-child(2)::before { content: 'الوصف \200E'; }
+    #po-modal-card #po-items tbody tr > td:nth-child(3)::before { content: 'الكمية \200E'; }
+    #po-modal-card #po-items tbody tr > td:nth-child(4)::before { content: 'السعر \200E'; }
+
+    /* ── Dispatch note: row # top-left + remove × top-right (both corners,
+          like #q-items); code | name, then unit | qty, then
+          cost centre | notes as 2-col strips ── */
+    /* The dispatch markup nests .inv-step-2/.inv-step-3 INSIDE .inv-step-1,
+       so the wizard's [hidden] toggle on step-1 blanked the whole sheet —
+       step 2 was unreachable on phones. Re-show the container while a nested
+       step is active and hide step-1's OWN fields (they belong to step 1).
+       Screen-scoped, so print keeps the old [hidden] behaviour. */
+    #dispatch-modal-card .inv-step-1[hidden] { display: block !important; }
+    #dispatch-modal-card .inv-step-1[hidden] > *:not(.inv-step) { display: none !important; }
+    #dispatch-modal-card #disp-items-table thead { display: none !important; }
+    #dispatch-modal-card #disp-items-table { display: block !important; width: 100% !important; }
+    #dispatch-modal-card #disp-items-table tbody { display: block !important; width: 100% !important; }
+    #dispatch-modal-card #disp-items-table tbody tr {
+        display: flex !important;
+        flex-wrap: wrap;
+        position: relative;
+        border: 1.5px solid var(--border-color, #e0e0e0);
+        border-radius: 12px;
+        padding: 34px 12px 10px;
+        margin: 0 0 12px;
+        background: var(--card-bg, #fff);
+    }
+    #dispatch-modal-card #disp-items-table tbody tr > td {
+        display: block !important;
+        box-sizing: border-box;
+        flex: 0 0 100%;
+        padding: 4px 0 !important;
+    }
+    #dispatch-modal-card #disp-items-table tbody tr > td:first-child {
+        position: absolute;
+        top: 6px;
+        left: 8px;
+        flex: none;
+        padding: 0 !important;
+        font-size: 12px !important;
+    }
+    #dispatch-modal-card #disp-items-table tbody tr > td:last-child {
+        position: absolute;
+        top: 2px;
+        right: 4px;
+        flex: none;
+        padding: 0 !important;
+    }
+    /* 44px touch target on the per-row remove button */
+    #dispatch-modal-card #disp-items-table tbody tr > td:last-child button {
+        min-width: 44px !important;
+        min-height: 44px !important;
+        font-size: 22px !important;
+    }
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(2) { flex: 0 0 30%; }
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(3) { flex: 0 0 70%; }
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(4),
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(5),
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(6),
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(7) {
+        flex: 0 0 50%;
+        padding: 4px 4px 0 !important;
+    }
+    /* inline min-widths (180/100px) would overflow a card cell on 320px */
+    #dispatch-modal-card #disp-items-table tbody input { min-width: 0 !important; }
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(2)::before,
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(3)::before,
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(4)::before,
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(5)::before,
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(6)::before,
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(7)::before {
+        display: block;
+        font-size: 10px;
+        color: var(--text-muted, #999);
+        margin-bottom: 2px;
+    }
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(2)::before { content: 'الكود \200E'; }
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(3)::before { content: 'اسم الصنف \200E'; }
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(4)::before { content: 'الوحدة \200E'; }
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(5)::before { content: 'الكمية \200E'; }
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(6)::before { content: 'مركز التكلفة \200E'; }
+    #dispatch-modal-card #disp-items-table tbody tr > td:nth-child(7)::before { content: 'ملاحظات \200E'; }
+}
+/* ── P1-4 print safety net ───────────────────────────────────────────
+   Card mode above is screen-scoped, but the older ≤768px wizard blocks
+   are media-type-agnostic and therefore match narrow PAPER (A5 ≈ 559px,
+   or a 390px-wide print selection). During print: force the three items
+   tables back to real table layout, drop the ::before field labels, and
+   re-assert .no-print hiding at ID specificity so it can never lose to
+   the wizard's `.inv-step:not([hidden])` step rules. Print output stays
+   table-for-table identical to the approved PDFs (which are rendered by
+   public/print/*.html — standalone, no style.css). */
+@media print {
+    #invoice-modal-card #inv-items,
+    #invoice-modal-card #inv-items tbody,
+    #po-modal-card #po-items,
+    #po-modal-card #po-items tbody,
+    #dispatch-modal-card #disp-items-table,
+    #dispatch-modal-card #disp-items-table tbody { display: table !important; }
+    #invoice-modal-card #inv-items thead,
+    #po-modal-card #po-items thead,
+    #dispatch-modal-card #disp-items-table thead { display: table-header-group !important; }
+    #invoice-modal-card #inv-items tbody tr,
+    #po-modal-card #po-items tbody tr,
+    #dispatch-modal-card #disp-items-table tbody tr {
+        display: table-row !important;
+        position: static !important;
+        border: none !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        background: transparent !important;
+    }
+    #invoice-modal-card #inv-items tbody tr > td,
+    #po-modal-card #po-items tbody tr > td,
+    #dispatch-modal-card #disp-items-table tbody tr > td {
+        display: table-cell !important;
+        position: static !important;
+        box-sizing: border-box;
+        padding: 7px 6px !important;
+    }
+    /* field labels exist only on screen */
+    #invoice-modal-card #inv-items tbody tr > td::before,
+    #po-modal-card #po-items tbody tr > td::before,
+    #dispatch-modal-card #disp-items-table tbody tr > td::before { content: none !important; }
+    /* .no-print must win: ID+class specificity beats the wizard step rules */
+    .inv-wiz-card .inv-step.no-print { display: none !important; }
+    #po-modal-card #po-items.no-print { display: none !important; }
 }
 /* Desktop: the item rows stay a normal table — card mode is mobile-only */
 @media (min-width: 769px) {

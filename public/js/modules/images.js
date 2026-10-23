@@ -70,9 +70,9 @@ function renderImageManager(container) {
         </div>
     </div>
     <div class="stats-grid" style="margin-bottom:20px;">
-        <div class="stat-card"><h3>Total Images</h3><p>${total}</p></div>
-        <div class="stat-card" style="border-right-color:#1565C0;"><h3>Used in Items</h3><p>${db.image_library.filter(x => x.usedBy.length > 0).length}</p></div>
-        <div class="stat-card" style="border-right-color:#ffa000;"><h3>Unused</h3><p>${db.image_library.filter(x => x.usedBy.length === 0).length}</p></div>
+        <div class="stat-card"><h3>${icon('image')} Total Images</h3><p>${total}</p></div>
+        <div class="stat-card" style="border-right-color:#1565C0;"><h3>${icon('eye')} Used in Items</h3><p>${db.image_library.filter(x => x.usedBy.length > 0).length}</p></div>
+        <div class="stat-card" style="border-right-color:#ffa000;"><h3>${icon('inbox')} Unused</h3><p>${db.image_library.filter(x => x.usedBy.length === 0).length}</p></div>
     </div>
     <div id="img-lib-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px;">
         ${total ? db.image_library.map(img => _imgLibCard(img)).join('') : '<div style="grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--text-muted,#aaa);font-size:15px;"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#aaa" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:block;margin:0 auto 12px;"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>No images yet — upload from the Inventory item editor or click "+ Add Image"</div>'}
@@ -137,7 +137,7 @@ function _pickerCard(img) {
         <div style="padding:8px;">
             <div style="font-size:11px;font-weight:600;color:var(--text-color,#1A4325);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(img.name)}</div>
         </div>
-        <div id="pick-ck-${img.id}" style="display:none;position:absolute;top:6px;right:6px;width:24px;height:24px;background:#2E7D32;border-radius:50%;color:white;font-size:14px;line-height:24px;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.3);">✓</div>
+        <div id="pick-ck-${img.id}" style="display:none;position:absolute;top:6px;right:6px;width:24px;height:24px;background:#2E7D32;border-radius:50%;color:white;font-size:14px;line-height:24px;text-align:center;box-shadow:0 2px 6px rgba(0,0,0,.3);">${icon('checkmark')}</div>
     </div>`;
 }
 

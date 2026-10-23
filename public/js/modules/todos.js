@@ -135,7 +135,7 @@ function _todoRowHTML(t) {
         <input type="checkbox" ${t.done?'checked':''} onchange="_toggleTodo('${t.id}')" style="cursor:pointer;width:16px;height:16px;accent-color:#2E7D32;flex-shrink:0;">
         <div style="flex:1;min-width:0;cursor:pointer;" onclick="_inlineEditShow(this,'${t.id}','title')">
             <span style="font-size:13px;font-weight:600;${t.done?'text-decoration:line-through;color:var(--text-muted);':''}">${escapeHtml(t.title)}</span>
-            ${isOverdue?`<span style="font-size:10px;color:#c62828;margin-left:6px;">${__('⚠ Overdue')}</span>`:''}
+            ${isOverdue?`<span style="font-size:10px;color:#c62828;margin-left:6px;">${icon('warning')} ${__('Overdue')}</span>`:''}
         </div>
         <span style="font-size:10px;background:${catColor}18;color:${catColor};padding:2px 10px;border-radius:8px;font-weight:600;white-space:nowrap;cursor:pointer;" onclick="_inlineEditShow(this,'${t.id}','category')">${t.category||'Admin'}</span>
         <span style="font-size:11px;color:var(--text-muted,#888);white-space:nowrap;cursor:pointer;min-width:75px;text-align:center;" onclick="_inlineEditShow(this,'${t.id}','dueDate')">${t.dueDate || '—'}</span>

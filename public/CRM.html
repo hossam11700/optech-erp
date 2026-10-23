@@ -8,6 +8,7 @@
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='80' fill='%231A4325'/%3E%3Ccircle cx='256' cy='200' r='90' fill='none' stroke='%234CAF50' stroke-width='36'/%3E%3Ccircle cx='256' cy='200' r='28' fill='%234CAF50'/%3E%3Cpath d='M120 390 c0-75 60-130 136-130h0c76 0 136 55 136 130' fill='none' stroke='%234CAF50' stroke-width='36' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="apple-touch-icon" sizes="512x512" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='80' fill='%231A4325'/%3E%3Ccircle cx='256' cy='200' r='90' fill='none' stroke='%234CAF50' stroke-width='36'/%3E%3Ccircle cx='256' cy='200' r='28' fill='%234CAF50'/%3E%3Cpath d='M120 390 c0-75 60-130 136-130h0c76 0 136 55 136 130' fill='none' stroke='%234CAF50' stroke-width='36' stroke-linecap='round'/%3E%3C/svg%3E">
 <script src="../js/i18n.js"></script>
+<script src="../js/icons.js"></script>
 <script src="js/db-client.js"></script>
 <style>
 :root {
@@ -157,14 +158,14 @@ table.ct tr:hover td{background:#f6fbf7}
     <p>CRM</p>
   </div>
   <nav class="nav">
-    <a id="tab-pipeline"   onclick="switchTab('pipeline')"   class="active">🎯 Pipeline</a>
-    <a id="tab-leads"      onclick="switchTab('leads')"              >👤 Leads &amp; Deals <span class="badge" id="leads-badge">0</span></a>
-    <a id="tab-activities" onclick="switchTab('activities')"         >📋 Activities <span class="badge" id="act-badge" style="background:#e65100;">0</span></a>
-    <a id="tab-analytics"  onclick="switchTab('analytics')"         >📊 Analytics</a>
+    <a id="tab-pipeline"   onclick="switchTab('pipeline')"   class="active"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg> Pipeline</a>
+    <a id="tab-leads"      onclick="switchTab('leads')"              ><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> Leads &amp; Deals <span class="badge" id="leads-badge">0</span></a>
+    <a id="tab-activities" onclick="switchTab('activities')"         ><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/><line x1="8" y1="18" x2="12" y2="18"/></svg> Activities <span class="badge" id="act-badge" style="background:#e65100;">0</span></a>
+    <a id="tab-analytics"  onclick="switchTab('analytics')"         ><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> Analytics</a>
   </nav>
   <div class="sidebar-back" style="display:flex;flex-direction:column;gap:4px;">
     <a href="index.html">← Back to ERP</a>
-    <a onclick="toggleCRMDark()" style="cursor:pointer;">🌓 Dark Mode</a>
+    <a onclick="toggleCRMDark()" style="cursor:pointer;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg> Dark Mode</a>
   </div>
 </div>
 
@@ -176,8 +177,8 @@ table.ct tr:hover td{background:#f6fbf7}
       <p id="page-sub">Manage leads, deals and client relationships</p>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap" id="topbar-actions">
-      <button class="btn btn-outline" onclick="openActivityModal()">📋 Log Activity</button>
-      <button class="btn btn-primary" onclick="openDealModal()">＋ Add Lead / Deal</button>
+      <button class="btn btn-outline" onclick="openActivityModal()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="16" y2="14"/><line x1="8" y1="18" x2="12" y2="18"/></svg> Log Activity</button>
+      <button class="btn btn-primary" onclick="openDealModal()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add Lead / Deal</button>
     </div>
   </div>
 
@@ -218,22 +219,22 @@ async function initCRM() {
 // STAGES CONFIG
 // ════════════════════════════════
 const STAGES = [
-  { id:'new',         label:__('New Lead'),      emoji:'🔵', color:'#1565C0' },
-  { id:'contact',     label:__('Contacted'),     emoji:'📞', color:'#e65100' },
-  { id:'proposal',    label:__('Proposal Sent'), emoji:'📄', color:'#6a1b9a' },
-  { id:'negotiation', label:__('Negotiation'),   emoji:'🤝', color:'#2E7D32' },
-  { id:'won',         label:__('Won'),           emoji:'✅', color:'#1A4325' },
-  { id:'lost',        label:__('Lost'),          emoji:'❌', color:'#c62828' }
+  { id:'new',         label:__('New Lead'),      icon:'circle', color:'#1565C0' },
+  { id:'contact',     label:__('Contacted'),     icon:'phone', color:'#e65100' },
+  { id:'proposal',    label:__('Proposal Sent'), icon:'document', color:'#6a1b9a' },
+  { id:'negotiation', label:__('Negotiation'),   icon:'handshake', color:'#2E7D32' },
+  { id:'won',         label:__('Won'),           icon:'check', color:'#1A4325' },
+  { id:'lost',        label:__('Lost'),          icon:'cross', color:'#c62828' }
 ];
 
 const ACT_TYPES = {
-  call:         { label:__('Phone Call'),       emoji:'📞', bg:'#e3f2fd' },
-  email:        { label:__('Email'),            emoji:'📧', bg:'#fff8e1' },
-  meet:         { label:__('Meeting'),          emoji:'🤝', bg:'#e8f5e9' },
-  maintenance:  { label:__('Maintenance'),      emoji:'🔧', bg:'#fce4ec' },
-  installation: { label:__('Installation'),     emoji:'⚙️',  bg:'#e0f7fa' },
-  supply:       { label:__('Supply / Delivery'),emoji:'📦', bg:'#f9fbe7' },
-  note:         { label:__('Note'),             emoji:'📝', bg:'#f3e5f5' }
+  call:         { label:__('Phone Call'),       icon:'phone', bg:'#e3f2fd' },
+  email:        { label:__('Email'),            icon:'mail', bg:'#fff8e1' },
+  meet:         { label:__('Meeting'),          icon:'handshake', bg:'#e8f5e9' },
+  maintenance:  { label:__('Maintenance'),      icon:'wrench', bg:'#fce4ec' },
+  installation: { label:__('Installation'),     icon:'gear', bg:'#e0f7fa' },
+  supply:       { label:__('Supply / Delivery'),icon:'package', bg:'#f9fbe7' },
+  note:         { label:__('Note'),             icon:'memo', bg:'#f3e5f5' }
 };
 
 // ════════════════════════════════
@@ -248,19 +249,19 @@ function switchTab(tab) {
     if (el) el.classList.toggle('active', t === tab);
   });
   const titles = {
-    pipeline:   ['🎯 ' + __('CRM — Sales Pipeline'),   __('Drag deals between stages')],
-    leads:      ['👤 ' + __('Leads & Deals'),           __('Full list of all leads and deals')],
-    activities: ['📋 ' + __('Activity Log'),            __('Calls, meetings, maintenance, installations')],
-    analytics:  ['📊 ' + __('CRM Analytics'),           __('Performance metrics and conversion stats')]
+    pipeline:   [icon('target') + ' ' + __('CRM — Sales Pipeline'),   __('Drag deals between stages')],
+    leads:      [icon('user') + ' ' + __('Leads & Deals'),           __('Full list of all leads and deals')],
+    activities: [icon('clipboard') + ' ' + __('Activity Log'),            __('Calls, meetings, maintenance, installations')],
+    analytics:  [icon('chart') + ' ' + __('CRM Analytics'),           __('Performance metrics and conversion stats')]
   };
   const [title, sub] = titles[tab] || ['CRM',''];
   document.getElementById('page-title').textContent = title;
   document.getElementById('page-sub').textContent   = sub;
 
   const actionsMap = {
-    pipeline:   `<button class="btn btn-outline" onclick="openActivityModal()">📋 ${__('Log Activity')}</button><button class="btn btn-primary" onclick="openDealModal()">＋ ${__('Add Lead / Deal')}</button>`,
-    leads:      `<button class="btn btn-outline" onclick="exportCSV('leads')">⬇ ${__('Export CSV')}</button><button class="btn btn-primary" onclick="openDealModal()">＋ ${__('Add Lead')}</button>`,
-    activities: `<button class="btn btn-outline" onclick="exportCSV('activities')">⬇ ${__('Export CSV')}</button><button class="btn btn-primary" onclick="openActivityModal()">＋ ${__('Log Activity')}</button>`,
+    pipeline:   `<button class="btn btn-outline" onclick="openActivityModal()">${icon('clipboard')} ${__('Log Activity')}</button><button class="btn btn-primary" onclick="openDealModal()">${icon('plus')} ${__('Add Lead / Deal')}</button>`,
+    leads:      `<button class="btn btn-outline" onclick="exportCSV('leads')">⬇ ${__('Export CSV')}</button><button class="btn btn-primary" onclick="openDealModal()">${icon('plus')} ${__('Add Lead')}</button>`,
+    activities: `<button class="btn btn-outline" onclick="exportCSV('activities')">⬇ ${__('Export CSV')}</button><button class="btn btn-primary" onclick="openActivityModal()">${icon('plus')} ${__('Log Activity')}</button>`,
     analytics:  ''
   };
   document.getElementById('topbar-actions').innerHTML = actionsMap[tab] || '';
@@ -313,7 +314,7 @@ function renderPipeline() {
           <div class="stage" data-stage="${s.id}">
             <div class="stage-header" style="background:${s.color}12;border-bottom:2px solid ${s.color}44;">
               <div class="sh-left">
-                <span class="sh-emoji">${s.emoji}</span>
+                <span class="sh-emoji">${icon(s.icon)}</span>
                 <div>
                   <div class="sh-label" style="color:${s.color}">${s.label}</div>
                   <span class="sh-val">EGP ${(val/1000).toFixed(0)}K</span>
@@ -326,7 +327,7 @@ function renderPipeline() {
                 ondrop="dropDeal(event,'${s.id}')">
               ${cards.map(c => dealCardHTML(c)).join('')}
             </div>
-            <button class="stage-add" onclick="openDealModalStage('${s.id}')">＋ ${__('Add deal')}</button>
+            <button class="stage-add" onclick="openDealModalStage('${s.id}')">${icon('plus')} ${__('Add deal')}</button>
           </div>`;
         }).join('')}
       </div>
@@ -374,7 +375,7 @@ function renderLeadsTable() {
           <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input type="text" placeholder="${__('Search name or company...')}" oninput="filterLeads(this.value)"
             style="border:1.5px solid var(--border);padding:8px 12px 8px 34px;border-radius:7px;font-size:13px;outline:none;width:220px;box-sizing:border-box;"></div>
           <button class="btn btn-outline btn-sm" onclick="exportCSV('leads')">⬇ ${__('Export CSV')}</button>
-          <button class="btn btn-primary btn-sm" onclick="openDealModal()">＋ ${__('Add Lead')}</button>
+          <button class="btn btn-primary btn-sm" onclick="openDealModal()">${icon('plus')} ${__('Add Lead')}</button>
         </div>
       </div>
       <div style="overflow-x:auto">
@@ -400,7 +401,7 @@ function leadsRows(arr) {
       <td>${c.company||'—'}</td>
       <td>${c.phone||'—'}</td>
       <td><strong style="color:var(--g7)">EGP ${parseFloat(c.value||0).toLocaleString()}</strong></td>
-      <td><span class="pill ${pillMap[c.stage]||'pill-new'}">${STAGES.find(s=>s.id===c.stage)?.emoji||''} ${STAGES.find(s=>s.id===c.stage)?.label||c.stage}</span></td>
+      <td><span class="pill ${pillMap[c.stage]||'pill-new'}">${icon(STAGES.find(s=>s.id===c.stage)?.icon||'')} ${STAGES.find(s=>s.id===c.stage)?.label||c.stage}</span></td>
       <td>${prioHTML[c.priority]||'—'}</td>
       <td>${c.source||'—'}</td>
       <td>${c.closeDate||'—'}</td>
@@ -429,21 +430,21 @@ function renderActivities() {
       <div class="section-card">
         <div class="sc-header">
           <h3><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> ${__('Pending')} (${pending.length})</h3>
-          <button class="btn btn-primary btn-sm" onclick="openActivityModal()">＋ ${__('Log')}</button>
+          <button class="btn btn-primary btn-sm" onclick="openActivityModal()">${icon('plus')} ${__('Log')}</button>
         </div>
         <div class="act-list" id="act-pending">
-          ${pending.length ? pending.slice().reverse().map(a => actItemHTML(a)).join('') : `<div class="empty-state"><div class="empty-icon">✅</div><p>${__('All caught up!')}</p></div>`}
+          ${pending.length ? pending.slice().reverse().map(a => actItemHTML(a)).join('') : `<div class="empty-state"><div class="empty-icon">${icon('check')}</div><p>${__('All caught up!')}</p></div>`}
         </div>
       </div>
 
       <!-- Completed -->
       <div class="section-card">
         <div class="sc-header">
-          <h3>✅ ${__('Completed')} (${completed.length})</h3>
+          <h3>${icon('check')} ${__('Completed')} (${completed.length})</h3>
           <button class="btn btn-outline btn-sm" onclick="exportCSV('activities')">⬇ CSV</button>
         </div>
         <div class="act-list" id="act-done">
-          ${completed.length ? completed.slice().reverse().slice(0,20).map(a => actItemHTML(a)).join('') : `<div class="empty-state"><div class="empty-icon">📋</div><p>${__('No completed activities yet')}</p></div>`}
+          ${completed.length ? completed.slice().reverse().slice(0,20).map(a => actItemHTML(a)).join('') : `<div class="empty-state"><div class="empty-icon">${icon('clipboard')}</div><p>${__('No completed activities yet')}</p></div>`}
         </div>
       </div>
 
@@ -455,21 +456,21 @@ function actItemHTML(a) {
   const done = a.done;
   return `
     <div class="act-item${done?' done':''}" id="act-${a.id}">
-      <div class="act-icon" style="background:${t.bg}">${t.emoji}</div>
+      <div class="act-icon" style="background:${t.bg}">${icon(t.icon)}</div>
       <div class="act-body">
         <div class="act-desc">${a.desc}</div>
         <div class="act-meta">
           <span>${t.label}</span>
-          <span>📅 ${a.date||''}</span>
-          ${a.leadName?`<span>👤 ${a.leadName}</span>`:''}
+          <span>${icon('calendar')} ${a.date||''}</span>
+          ${a.leadName?`<span>${icon('user')} ${a.leadName}</span>`:''}
           ${a.next&&!done?`<span style="color:var(--amber)">→ ${a.next}</span>`:''}
         </div>
       </div>
       <div class="act-actions">
         ${!done
-          ? `<button class="btn btn-success btn-xs" onclick="markActDone('${a.id}')">✓ ${__('Done')}</button>`
+          ? `<button class="btn btn-success btn-xs" onclick="markActDone('${a.id}')">${icon('checkmark')} ${__('Done')}</button>`
           : `<button class="btn btn-outline btn-xs" onclick="markActDone('${a.id}')">↩</button>`}
-        <button class="btn btn-outline btn-xs" onclick="openEditActivityModal('${a.id}')">✏</button>
+        <button class="btn btn-outline btn-xs" onclick="openEditActivityModal('${a.id}')">${icon('pencil')}</button>
         <button class="btn btn-danger btn-xs" onclick="deleteActivity('${a.id}')">×</button>
       </div>
     </div>`;
@@ -509,7 +510,7 @@ function renderAnalytics() {
     <div class="stats-row" style="grid-template-columns:repeat(3,1fr)">
       ${STAGES.map(s=>`
         <div class="scard" style="border-left-color:${s.color}">
-          <h4>${s.emoji} ${s.label}</h4>
+          <h4>${icon(s.icon)} ${s.label}</h4>
           <p>${stageVal[s.id].count}</p>
           <div style="font-size:11px;color:var(--muted);margin-top:4px">EGP ${stageVal[s.id].value.toLocaleString()}</div>
         </div>`).join('')}
@@ -532,7 +533,7 @@ function renderAnalytics() {
   const drawCharts = () => {
     new Chart(document.getElementById('stageChart'), {
       type:'bar',
-      data:{ labels:STAGES.map(s=>s.emoji+' '+s.label), datasets:[{ data:STAGES.map(s=>stageVal[s.id].count), backgroundColor:STAGES.map(s=>s.color), borderRadius:5 }] },
+      data:{ labels:STAGES.map(s=>icon(s.icon)+' '+s.label), datasets:[{ data:STAGES.map(s=>stageVal[s.id].count), backgroundColor:STAGES.map(s=>s.color), borderRadius:5 }] },
       options:{ plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true,ticks:{stepSize:1}}} }
     });
     new Chart(document.getElementById('sourceChart'), {
@@ -543,7 +544,7 @@ function renderAnalytics() {
     const actKeys = Object.keys(actTypeMap);
     new Chart(document.getElementById('actChart'), {
       type:'doughnut',
-      data:{ labels:actKeys.map(k=>(ACT_TYPES[k]?.emoji||'📝')+' '+(ACT_TYPES[k]?.label||k)), datasets:[{ data:actKeys.map(k=>actTypeMap[k]), backgroundColor:['#1565C0','#ffa000','#2E7D32','#c62828','#6a1b9a','#e65100','#888'], borderWidth:0 }] },
+      data:{ labels:actKeys.map(k=>icon(ACT_TYPES[k]?.icon||'memo')+' '+(ACT_TYPES[k]?.label||k)), datasets:[{ data:actKeys.map(k=>actTypeMap[k]), backgroundColor:['#1565C0','#ffa000','#2E7D32','#c62828','#6a1b9a','#e65100','#888'], borderWidth:0 }] },
       options:{ plugins:{legend:{position:'bottom'}} }
     });
   };
@@ -585,10 +586,10 @@ function openDealModalStage(stage) { editingStage=stage; _renderDealModal(null,s
 
 function _renderDealModal(existing, preStage) {
   const r = existing || {};
-  const stageOpts = STAGES.map(s => `<option value="${s.id}" ${(r.stage||preStage||'new')===s.id?'selected':''}>${s.emoji} ${s.label}</option>`).join('');
+  const stageOpts = STAGES.map(s => `<option value="${s.id}" ${(r.stage||preStage||'new')===s.id?'selected':''}>${icon(s.icon)} ${s.label}</option>`).join('');
   openOverlay(`
     <div class="cm-header">
-      <h3>${existing ? '✏️ ' + __('Edit Deal') : '＋ ' + __('New Lead / Deal')}</h3>
+      <h3>${existing ? icon('pencil') + ' ' + __('Edit Deal') : icon('plus') + ' ' + __('New Lead / Deal')}</h3>
       <button class="cm-close" onclick="closeOverlay()">×</button>
     </div>
     <div class="cm-body">
@@ -672,13 +673,13 @@ function openActivityModal(existing) {
   const a = existing || {};
   const today = new Date().toISOString().slice(0,10);
   const typeOpts = Object.entries(ACT_TYPES).map(([k,v]) =>
-    `<option value="${k}" ${(a.type||'call')===k?'selected':''}>${v.emoji} ${v.label}</option>`).join('');
+    `<option value="${k}" ${(a.type||'call')===k?'selected':''}>${icon(v.icon)} ${v.label}</option>`).join('');
   const leadOpts = '<option value="">— ' + __('General / No Lead') + ' —</option>' +
     leads.map(l => `<option value="${l.id}" ${a.leadId===l.id?'selected':''}>${l.name}${l.company?' ('+l.company+')':''}</option>`).join('');
 
   openOverlay(`
     <div class="cm-header">
-      <h3>${existing ? '✏️ ' + __('Edit Activity') : '📋 ' + __('Log Activity')}</h3>
+      <h3>${existing ? icon('pencil') + ' ' + __('Edit Activity') : icon('clipboard') + ' ' + __('Log Activity')}</h3>
       <button class="cm-close" onclick="closeOverlay()">×</button>
     </div>
     <div class="cm-body">

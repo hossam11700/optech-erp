@@ -17,21 +17,21 @@ function renderDashboard(container){
     container.innerHTML=`
         <div style="margin-bottom:24px;display:flex;justify-content:space-between;align-items:center;">
             <div><h1 style="font-size:26px;">${__('Dashboard')}</h1><p style="color:var(--text-muted,#888);font-size:14px;">${__('OPTECH IT Solutions — Activity Summary')}</p></div>
-            <div style="font-size:12px;color:#888;background:var(--card-bg,white);padding:6px 12px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.06);display:inline-flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:50%;background:${DbClient.IS_SERVER?'#2E7D32':'#e65100'};display:inline-block;"></span> ${DbClient.IS_SERVER?__('Server Mode'):__('Local Mode')}</div>
+            <div style="font-size:12px;color:#888;background:var(--card-bg,white);padding:6px 12px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.06);display:inline-flex;align-items:center;gap:4px;"><span style="width:8px;height:8px;border-radius:50%;background:${DbClient.IS_SERVER?'#2E7D32':'#e65100'};display:inline-block;${DbClient.IS_SERVER?'animation:serverPulse 1.5s ease-in-out infinite;box-shadow:0 0 6px rgba(46,125,50,.5);':''}"></span> ${DbClient.IS_SERVER?__('Server Mode'):__('Local Mode')}</div>
         </div>
         <div class="stats-grid">
-            <div class="stat-card"><h3>${__('Total Sales')}</h3><p>${__('EGP ')}${ts.toLocaleString()}</p></div>
-            <div class="stat-card"><h3>${__('Cash Collected')}</h3><p>${__('EGP ')}${tr.toLocaleString()}</p></div>
-            <div class="stat-card" style="border-right-color:#ff6f00;"><h3>${__('Outstanding')}</h3><p>${__('EGP ')}${due.toLocaleString()}</p></div>
-            <div class="stat-card"><h3>${__('Invoices')}</h3><p>${db.invoices.length}</p></div>
-            <div class="stat-card"><h3>${__('Quotations')}</h3><p>${db.quotations.length}</p></div>
-            <div class="stat-card"><h3>${__('Customers')}</h3><p>${db.customers.length}</p></div>
-            <div class="stat-card" style="border-right-color:#1565C0;"><h3>${__('CRM Leads')}</h3><p>${leadCount}${activeLeads!==leadCount?` <span style="font-size:10px;color:#888;">(${activeLeads}${__(' open)')}</span>`:''}</p></div>
-            <div class="stat-card" style="border-right-color:#37474f;"><h3>${__('Suppliers')}</h3><p>${(db.suppliers||[]).length}</p></div>
-            <div class="stat-card" style="border-right-color:#6a1b9a;"><h3>${__('Inventory Items')}</h3><p>${(db.inventory||[]).length}</p></div>
-            <div class="stat-card" style="border-right-color:#2e7d32;"><h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> ${__('Company Expenses')}</h3><p>${__('EGP ')}${(db.purchase_invoices||[]).reduce((s,p)=>s+(p.totalCostEGP||0),0).toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>
-            ${lowStock>0?`<div class="stat-card" style="border-right-color:#c62828;"><h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c62828" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> ${__('Low Stock')}</h3><p style="color:#c62828;">${lowStock}</p></div>`:''}
-            ${pendingActs>0?`<div class="stat-card" style="border-right-color:#9c27b0;"><h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> ${__('Pending Actions')}</h3><p>${pendingActs}</p></div>`:''}
+            <div class="stat-card"><h3>${icon('dollar')} ${__('Total Sales')}</h3><p>${__('EGP ')}${ts.toLocaleString()}</p></div>
+            <div class="stat-card"><h3>${icon('credit-card')} ${__('Cash Collected')}</h3><p>${__('EGP ')}${tr.toLocaleString()}</p></div>
+            <div class="stat-card" style="border-right-color:#ff6f00;"><h3>${icon('clock')} ${__('Outstanding')}</h3><p>${__('EGP ')}${due.toLocaleString()}</p></div>
+            <div class="stat-card"><h3>${icon('document')} ${__('Invoices')}</h3><p>${db.invoices.length}</p></div>
+            <div class="stat-card"><h3>${icon('memo')} ${__('Quotations')}</h3><p>${db.quotations.length}</p></div>
+            <div class="stat-card"><h3>${icon('users')} ${__('Customers')}</h3><p>${db.customers.length}</p></div>
+            <div class="stat-card" style="border-right-color:#1565C0;"><h3>${icon('target')} ${__('CRM Leads')}</h3><p>${leadCount}${activeLeads!==leadCount?` <span style="font-size:10px;color:#888;">(${activeLeads}${__(' open)')}</span>`:''}</p></div>
+            <div class="stat-card" style="border-right-color:#37474f;"><h3>${icon('building')} ${__('Suppliers')}</h3><p>${(db.suppliers||[]).length}</p></div>
+            <div class="stat-card" style="border-right-color:#6a1b9a;"><h3>${icon('package')} ${__('Inventory Items')}</h3><p>${(db.inventory||[]).length}</p></div>
+            <div class="stat-card" style="border-right-color:#2e7d32;"><h3>${icon('calculator')} ${__('Company Expenses')}</h3><p>${__('EGP ')}${(db.purchase_invoices||[]).reduce((s,p)=>s+(p.totalCostEGP||0),0).toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>
+            ${lowStock>0?`<div class="stat-card" style="border-right-color:#c62828;"><h3>${icon('warning')} ${__('Low Stock')}</h3><p style="color:#c62828;">${lowStock}</p></div>`:''}
+            ${pendingActs>0?`<div class="stat-card" style="border-right-color:#9c27b0;"><h3>${icon('calendar')} ${__('Pending Actions')}</h3><p>${pendingActs}</p></div>`:''}
         </div>
         <div style="display:grid;grid-template-columns:2fr 1fr;gap:20px;">
             <div style="background:var(--card-bg,white);padding:20px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.05);">
@@ -54,8 +54,8 @@ function renderDashboard(container){
                 ${actList.length?actList.map(a=>`
                 <div style="margin-bottom:4px;">
                     <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;padding-left:28px;">
-                        <span style="font-size:10px;font-weight:600;color:${a.date>=today&&!a.done?'var(--accent-green)':'var(--text-muted)'};background:${a.date>=today&&!a.done?'var(--act-meet-bg)':'var(--border-color)'};padding:1px 8px;border-radius:8px;">${a.date>=today&&!a.done?__('⬆ Upcoming'):__('⬇ Recent')}</span>
-                        <span style="font-size:10px;color:var(--text-muted);">${formatDateHeader(a.date,today)} ${a.date}</span>
+                        <span style="font-size:10px;font-weight:600;color:${a.date>=today&&!a.done?'var(--accent-green)':'var(--text-muted)'};background:${a.date>=today&&!a.done?'var(--act-meet-bg)':'var(--border-color)'};padding:1px 8px;border-radius:8px;">${a.date>=today&&!a.done?icon('arrow-up')+' '+__('Upcoming'):icon('arrow-down')+' '+__('Recent')}</span>
+                        <span style="font-size:10px;color:var(--text-muted);">${formatDateHeader(a.date,today)} ${esc(a.date)}</span>
                     </div>
                     <div style="position:relative;padding-left:28px;">${timelineItemHTML(a)}</div>
                 </div>`).join(''):
@@ -120,7 +120,7 @@ function timelineItemHTML(a){
                 <div style="font-size:11px;color:var(--text-muted);margin-top:3px;">
                     ${a.leadName?`<span style="background:var(--act-meet-bg);padding:1px 6px;border-radius:3px;margin-right:4px;">${esc(a.leadName)}</span>`:''}
                     <span style="background:${t.bg};padding:1px 6px;border-radius:3px;font-size:10px;color:var(--text-color);">${t.label}</span>
-                    ${a.done?`<span style="color:#4CAF50;font-size:10px;margin-left:4px;">${__('✓ Done')}</span>`:''}
+                    ${a.done?`<span style="color:#4CAF50;font-size:10px;margin-left:4px;">${icon('checkmark')+' '+__('Done')}</span>`:''}
                 </div>
             </div>
         </div>

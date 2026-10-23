@@ -4,7 +4,7 @@ let purchNum = parseInt(_ls('lastPurchNum')) || 1001;
 
 function renderPurchases(container) {
     container.innerHTML = `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">
-      <h1>📦 ${__('Purchase Costs')}</h1>
+      <h1>${icon('package')} ${__('Purchase Costs')}</h1>
       <div style="display:flex;gap:8px;align-items:center;">
         <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search...')}" oninput="filterPurchases(this.value)" style="padding:8px 8px 8px 32px;border:1px solid var(--border-color,#ddd);border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div>
         <button class="btn-primary" onclick="openPurchaseModal()">${__('+ New Purchase Invoice')}</button>
@@ -23,11 +23,11 @@ function renderPurchases(container) {
         if (totalShippingEGP > 0) shipParts.push('EGP ' + totalShippingEGP.toFixed(2));
         const shipDisplay = shipParts.length ? shipParts.join(' + ') : '0.00';
         return `
-          <div class="stat-card"><h3>📋 ${__('Invoices')}</h3><p>${invs.length}</p></div>
-          <div class="stat-card" style="border-right-color:#1565C0;"><h3>📦 ${__('Items')}</h3><p>${totalItems}</p></div>
-          <div class="stat-card" style="border-right-color:#ffa000;"><h3>🚢 ${__('Shipping')}</h3><p>${shipDisplay}</p></div>
-          <div class="stat-card" style="border-right-color:#6a1b9a;"><h3>🏛️ ${__('Customs')}</h3><p>EGP ${totalCustoms.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>
-          <div class="stat-card" style="border-right-color:#c62828;"><h3>💵 ${__('Company Expenses')}</h3><p style="color:#1565C0;font-weight:700;">EGP ${totalCost.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>`;
+          <div class="stat-card"><h3>${icon('clipboard')} ${__('Invoices')}</h3><p>${invs.length}</p></div>
+          <div class="stat-card" style="border-right-color:#1565C0;"><h3>${icon('package')} ${__('Items')}</h3><p>${totalItems}</p></div>
+          <div class="stat-card" style="border-right-color:#ffa000;"><h3>${icon('ship')} ${__('Shipping')}</h3><p>${shipDisplay}</p></div>
+          <div class="stat-card" style="border-right-color:#6a1b9a;"><h3>${icon('building')} ${__('Customs')}</h3><p>EGP ${totalCustoms.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>
+          <div class="stat-card" style="border-right-color:#c62828;"><h3>${icon('dollar')} ${__('Company Expenses')}</h3><p style="color:#1565C0;font-weight:700;">EGP ${totalCost.toLocaleString(undefined,{minimumFractionDigits:2})}</p></div>`;
       })()
     }</div>
     <table class="data-table" id="purch-table">
@@ -47,7 +47,7 @@ function renderPurchases(container) {
           <td style="text-align:center;"><span style="background:${(p.currency||'USD')==='EGP'?'#ffa000':'#1565C0'}20;color:${(p.currency||'USD')==='EGP'?'#ffa000':'#1565C0'};padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;">${p.currency||'USD'}</span></td>
           <td style="display:flex;gap:6px;">
             <button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openPurchaseModal(db.purchase_invoices.find(x=>x.id==='${p.id}'))">${__('View / Edit')}</button>
-            <button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="viewPurchaseCost('${p.id}')">📊 ${__('Cost Calc')}</button>
+            <button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="viewPurchaseCost('${p.id}')">${icon('chart')} ${__('Cost Calc')}</button>
             <button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="setTimeout(() => deletePurchase('${p.id}'), 0)">${__('Delete')}</button>
           </td>
         </tr>`).join('') || '<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--text-muted,#aaa);">' + __('No purchase invoices yet. Click "+ New Purchase Invoice" to add one.') + '</td></tr>'}
@@ -73,7 +73,7 @@ function openPurchaseModal(existing) {
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
       <div style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;padding:20px 28px;">
-        <h2 style="color:#1565C0;margin:0 0 16px;font-size:20px;">📦 ${existing ? __('Edit') : __('New')} ${__('Purchase Invoice')}</h2>
+        <h2 style="color:#1565C0;margin:0 0 16px;font-size:20px;">${icon('package')} ${existing ? __('Edit') : __('New')} ${__('Purchase Invoice')}</h2>
 
         <div style="display:flex;gap:14px;margin-bottom:16px;flex-wrap:wrap;">
           <label style="font-size:12px;font-weight:600;color:#1565C0;">${__('Invoice No')}
@@ -344,7 +344,7 @@ function viewPurchaseCost(id) {
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
       <div style="background:var(--card-bg,white);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;padding:20px 28px;">
-        <h2 style="color:#1565C0;margin:0 0 6px;font-size:20px;">📊 ${__('Cost Analysis')}: #${escapeHtml(rec.id)}</h2>
+        <h2 style="color:#1565C0;margin:0 0 6px;font-size:20px;">${icon('chart')} ${__('Cost Analysis')}: #${escapeHtml(rec.id)}</h2>
         <div style="color:var(--text-muted,#666);font-size:13px;margin-bottom:16px;">
           ${rec.supplier ? __('Supplier:') + ' ' + escapeHtml(rec.supplier) + ' · ' : ''}
           ${rec.date ? __('Date:') + ' ' + escapeHtml(rec.date) + ' · ' : ''}
