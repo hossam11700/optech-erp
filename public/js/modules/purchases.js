@@ -56,10 +56,7 @@ function renderPurchases(container) {
 }
 
 function filterPurchases(q) {
-    const tbl = document.querySelector('#purch-table tbody');
-    if (!tbl) return;
-    const rows = tbl.querySelectorAll('tr'), lq = q.toLowerCase();
-    rows.forEach(r => { r.style.display = !lq || r.textContent.toLowerCase().includes(lq) ? '' : 'none'; });
+    LC.search('purch-table', q);
 }
 
 function openPurchaseModal(existing) {

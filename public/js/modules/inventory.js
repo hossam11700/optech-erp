@@ -1,6 +1,10 @@
 function renderInventory(container){
     db.inventory=db.inventory||[];
     db.inventory_movements=db.inventory_movements||[];
+    /* Section (re)entry recreates the search inputs empty, so any query
+       left over from a previous visit is dropped here — otherwise hidden
+       rows would not match the (empty) box now on screen. */
+    _invSearchQuery='';
     const lowStockItems=(db.inventory||[]).filter(i=>(i.currentStock||0)<=(i.minStock||0)&&i.minStock>0);
     const totalValue=(db.inventory||[]).reduce((s,i)=>s+((i.currentStock||0)*(i.costPrice||0)),0);
     container.innerHTML=`
@@ -36,6 +40,11 @@ function renderInvTab(){
     if(invTab==='items')     el.innerHTML=_invViewMode==='cards'?renderItemsCards():renderItemsTable();
     if(invTab==='movements') el.innerHTML=renderMovementsTable();
     if(invTab==='lowstock')  el.innerHTML=renderLowStockTable();
+    /* A tab/category/view switch rebuilds the rows from scratch, which
+       would otherwise drop an active text filter. Harmless when the items
+       table is not on screen (movements/low-stock/cards) — searchRows
+       returns early for a table that is not in the DOM. */
+    if(_invSearchQuery) LC.search('inv-items-table', _invSearchQuery);
 }
 let _invCatFilter = '';
 let _invViewMode = 'table';
@@ -88,32 +97,39 @@ function renderItemsTable(){
     const catBar=categories.length?`<div style="display:flex;gap:5px;margin-bottom:10px;flex-wrap:wrap;align-items:center;"><button onclick="filterInvByCategory('')" style="${catStyle('')}">${__('All')}</button>${categories.map(c=>`<div style="display:flex;align-items:center;gap:2px;"><button onclick="filterInvByCategory('${c.replace(/'/g,"\\'")}')" style="${catStyle(c)}">${c}</button><button onclick="showCategoryAddPicker('${c.replace(/'/g,"\\'")}')" title="${__('Add items to')} ${c}" style="background:#2E7D32;color:white;border:none;width:20px;height:20px;border-radius:50%;font-size:13px;line-height:1;cursor:pointer;padding:0;display:flex;align-items:center;justify-content:center;font-weight:700;">+</button></div>`).join('')}</div>`:'';
     const items=_invCatFilter?db.inventory.filter(i=>i.category===_invCatFilter):db.inventory;
     if(!items.length)return catBar+`<div style="text-align:center;padding:30px;background:var(--card-bg,white);border-radius:8px;color:#aaa;">${__('No items in this category')}</div>`;
-    const rows=items.map(it=>{
-        const stockColor=(it.currentStock||0)<=(it.minStock||0)&&it.minStock>0?'#c62828':(it.currentStock||0)<=it.minStock*1.5?'#e65100':'#2E7D32';
-        const thumb=it.imgBase64?`<img src="${it.imgBase64}" style="width:44px;height:36px;object-fit:cover;border-radius:4px;display:block;">`:
-            `<div style="width:44px;height:36px;border:1px dashed #ddd;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:16px;">${icon('p')}</div>`;
-        return `<tr ondblclick="openItemModal('${it.id}')">
-            <td>${thumb}</td>
-            <td><strong>${esc(it.sku)||'—'}</strong></td>
-            <td>${esc(it.name)}<div style="font-size:11px;color:#888;">${esc(it.category||'')}</div></td>
-            <td>${it.unit||'pcs'}</td>
-            <td style="font-weight:700;color:${stockColor};">${it.currentStock||0}</td>
-            <td>${it.minStock||0}</td>
-            <td>EGP ${(it.costPrice||0).toLocaleString()}</td>
-            <td>EGP ${(it.salePrice||0).toLocaleString()}</td>
-            <td>${esc(it.location||'—')}</td>
-            <td style="white-space:nowrap;">
-                <div style="display:flex;gap:4px;align-items:center;">
-                <button style="background:#2E7D32;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="openMovementModal('${it.id}','in')">${__('+ In')}</button>
-                <button style="background:#e65100;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="openMovementModal('${it.id}','out')">${__('− Out')}</button>
-                <button style="background:#1565C0;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="openItemModal('${it.id}')">${__('Edit')}</button>
-                <button style="background:#ff9800;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="duplicateItem('${it.id}')">${__('Dup')}</button>
-                <button style="background:#c62828;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="deleteItem('${it.id}')">×</button>
-                </div>
-            </td>
-        </tr>`;
-    }).join('');
-    return `${catBar}<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>${__('IMG')}</th><th>${__('SKU')}</th><th>${__('Item Name')}</th><th>${__('Unit')}</th><th>${__('In Stock')}</th><th>${__('Min Stock')}</th><th>${__('Cost Price')}</th><th>${__('Sale Price')}</th><th>${__('Location')}</th><th>${__('Actions')}</th></tr></thead><tbody>${rows}</tbody></table></div><div style="position:relative;margin-top:10px;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input id="inv-search" type="text" placeholder="${__('Search items…')}" oninput="filterInv(this.value)" style="border:1.5px solid #ddd;padding:8px 12px 8px 34px;border-radius:7px;font-size:13px;outline:none;width:260px;box-sizing:border-box;" value="${document.getElementById('inv-search-top')?.value||''}"></div>`;
+    const rows=items.map(_invItemRow).join('');
+    return `${catBar}<div style="overflow-x:auto;"><table class="data-table" id="inv-items-table"><thead><tr><th>${__('IMG')}</th><th>${__('SKU')}</th><th>${__('Item Name')}</th><th>${__('Unit')}</th><th>${__('In Stock')}</th><th>${__('Min Stock')}</th><th>${__('Cost Price')}</th><th>${__('Sale Price')}</th><th>${__('Location')}</th><th>${__('Actions')}</th></tr></thead><tbody>${rows}</tbody></table></div><div style="position:relative;margin-top:10px;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:12px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input id="inv-search" type="text" placeholder="${__('Search items…')}" oninput="filterInv(this.value)" style="border:1.5px solid #ddd;padding:8px 12px 8px 34px;border-radius:7px;font-size:13px;outline:none;width:260px;box-sizing:border-box;" value="${document.getElementById('inv-search-top')?.value||''}"></div>`;
+}
+
+/* Single source of truth for an inventory item row.
+   Both renderItemsTable() and filterInv() must use this: they used to
+   build their own markup and filterInv() was emitting 9 <td> against a
+   10-column header (it dropped the thumbnail), so every cell shifted one
+   column left the moment a search term was typed. */
+function _invItemRow(it){
+    const stockColor=(it.currentStock||0)<=(it.minStock||0)&&it.minStock>0?'#c62828':(it.currentStock||0)<=it.minStock*1.5?'#e65100':'#2E7D32';
+    const thumb=it.imgBase64?`<img src="${it.imgBase64}" style="width:44px;height:36px;object-fit:cover;border-radius:4px;display:block;">`:
+        `<div style="width:44px;height:36px;border:1px dashed #ddd;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:16px;">${icon('p')}</div>`;
+    return `<tr ondblclick="openItemModal('${it.id}')">
+        <td>${thumb}</td>
+        <td><strong>${esc(it.sku)||'—'}</strong></td>
+        <td>${esc(it.name)}<div style="font-size:11px;color:#888;">${esc(it.category||'')}</div></td>
+        <td>${it.unit||'pcs'}</td>
+        <td style="font-weight:700;color:${stockColor};">${it.currentStock||0}</td>
+        <td>${it.minStock||0}</td>
+        <td>EGP ${(it.costPrice||0).toLocaleString()}</td>
+        <td>EGP ${(it.salePrice||0).toLocaleString()}</td>
+        <td>${esc(it.location||'—')}</td>
+        <td style="white-space:nowrap;">
+            <div style="display:flex;gap:4px;align-items:center;">
+            <button style="background:#2E7D32;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="openMovementModal('${it.id}','in')">${__('+ In')}</button>
+            <button style="background:#e65100;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="openMovementModal('${it.id}','out')">${__('− Out')}</button>
+            <button style="background:#1565C0;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="openItemModal('${it.id}')">${__('Edit')}</button>
+            <button style="background:#ff9800;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="duplicateItem('${it.id}')">${__('Dup')}</button>
+            <button style="background:#c62828;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="deleteItem('${it.id}')">×</button>
+            </div>
+        </td>
+    </tr>`;
 }
 function renderItemsCards(){
     if(!db.inventory.length) return `<div style="text-align:center;padding:40px;background:var(--card-bg,white);border-radius:8px;color:var(--text-muted,#aaa);">${__('No items yet — click "+ Add Item" to build your inventory')}</div>`;
@@ -147,16 +163,16 @@ function renderItemsCards(){
     }).join('');
     return catBar+`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;">${cards}</div>`;
 }
-function filterInv(q){_invSearchQuery=q;const se=document.getElementById('inv-search-top'),se2=document.getElementById('inv-search');if(se)se.value=q;if(se2)se2.value=q;if(_invViewMode==='cards'){renderInvTab();return;}const t=document.querySelector('#inv-content table tbody');if(!t)return;const base=_invCatFilter?db.inventory.filter(i=>i.category===_invCatFilter):db.inventory;const rows=base.filter(it=>(it.name+it.sku+it.category).toLowerCase().includes(q.toLowerCase()));t.innerHTML=rows.map(it=>{const stockColor=(it.currentStock||0)<=(it.minStock||0)&&it.minStock>0?'#c62828':'#2E7D32';return`<tr ondblclick="openItemModal('${it.id}')"><td><strong>${esc(it.sku)||'—'}</strong></td><td>${esc(it.name)}<div style="font-size:11px;color:#888;">${esc(it.category||'')}</div></td><td>${it.unit||'pcs'}</td><td style="font-weight:700;color:${stockColor};">${it.currentStock||0}</td><td>${it.minStock||0}</td><td>EGP ${(it.costPrice||0).toLocaleString()}</td><td>EGP ${(it.salePrice||0).toLocaleString()}</td><td>${esc(it.location||'—')}</td><td style="white-space:nowrap;"><div style="display:flex;gap:4px;align-items:center;"><button style="background:#2E7D32;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="openMovementModal('${it.id}','in')">${__('+ In')}</button><button style="background:#e65100;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="openMovementModal('${it.id}','out')">${__('− Out')}</button><button style="background:#1565C0;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="openItemModal('${it.id}')">${__('Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="duplicateItem('${it.id}')">${__('Dup')}</button><button style="background:#c62828;color:white;border:none;padding:4px 8px;border-radius:7px;cursor:pointer;font-size:11px;" onclick="deleteItem('${it.id}')">×</button></div></td></tr>`;}).join('');}
+function filterInv(q){_invSearchQuery=q==null?"":q;const se=document.getElementById("inv-search-top"),se2=document.getElementById("inv-search");if(se)se.value=_invSearchQuery;if(se2)se2.value=_invSearchQuery;if(_invViewMode==="cards"){renderInvTab();return;}LC.search('inv-items-table',_invSearchQuery);}
 function renderMovementsTable(){
     const mov=db.inventory_movements.slice().reverse();
     if(!mov.length)return`<div style="text-align:center;padding:40px;background:var(--card-bg,white);border-radius:8px;color:#aaa;">${__('No movements recorded yet')}</div>`;
-    return`<div style="overflow-x:auto;"><table class="data-table"><thead><tr><th>${__('Date')}</th><th>${__('Item')}</th><th>${__('Type')}</th><th>${__('Qty')}</th><th>${__('Reference')}</th><th>${__('Reason')}</th><th>${__('Notes')}</th><th>${__('User')}</th></tr></thead><tbody>${mov.map(m=>{const typeStyle=m.type==='in'?'background:#e8f5e9;color:#2E7D32;':m.type==='out'?'background:#ffebee;color:#c62828;':'background:#fff8e1;color:#e65100;';return`<tr><td>${m.date||''}</td><td><strong>${m.itemName||'—'}</strong></td><td><span style="${typeStyle}padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">${m.type==='in'?__('STOCK IN'):m.type==='out'?__('STOCK OUT'):__('ADJUSTMENT')}</span></td><td style="font-weight:700;">${m.type==='out'?'-':'+'} ${m.quantity||0}</td><td>${m.reference||'—'}</td><td>${m.reason||'—'}</td><td>${m.notes||'—'}</td><td>${m.user||'—'}</td></tr>`;}).join('')}</tbody></table></div>`;
+    return`<div style="overflow-x:auto;"><table class="data-table" id="inv-movements-table"><thead><tr><th>${__('Date')}</th><th>${__('Item')}</th><th>${__('Type')}</th><th>${__('Qty')}</th><th>${__('Reference')}</th><th>${__('Reason')}</th><th>${__('Notes')}</th><th>${__('User')}</th></tr></thead><tbody>${mov.map(m=>{const typeStyle=m.type==='in'?'background:#e8f5e9;color:#2E7D32;':m.type==='out'?'background:#ffebee;color:#c62828;':'background:#fff8e1;color:#e65100;';return`<tr><td>${m.date||''}</td><td><strong>${m.itemName||'—'}</strong></td><td><span style="${typeStyle}padding:2px 8px;border-radius:4px;font-size:11px;font-weight:700;">${m.type==='in'?__('STOCK IN'):m.type==='out'?__('STOCK OUT'):__('ADJUSTMENT')}</span></td><td style="font-weight:700;">${m.type==='out'?'-':'+'} ${m.quantity||0}</td><td>${m.reference||'—'}</td><td>${m.reason||'—'}</td><td>${m.notes||'—'}</td><td>${m.user||'—'}</td></tr>`;}).join('')}</tbody></table></div>`;
 }
 function renderLowStockTable(){
     const items=(db.inventory||[]).filter(i=>(i.currentStock||0)<=(i.minStock||0)&&i.minStock>0).sort((a,b)=>(a.currentStock||0)-(b.currentStock||0));
     if(!items.length)return`<div style="text-align:center;padding:40px;background:var(--card-bg,white);border-radius:8px;color:#2E7D32;font-size:16px;">${icon('t')} ${__('All items are well stocked!')}</div>`;
-    return`<div style="background:var(--card-bg,white);border-radius:8px;overflow:hidden;"><div style="padding:14px 18px;background:#ffebee;border-bottom:1px solid #ffcdd2;font-weight:700;color:#c62828;">${icon('w')} ${__('{n} item(s) below minimum stock level').replace('{n}', items.length)}</div><table class="data-table"><thead><tr><th>${__('SKU')}</th><th>${__('Item')}</th><th>${__('Current Stock')}</th><th>${__('Minimum Stock')}</th><th>${__('Shortage')}</th><th>${__('Actions')}</th></tr></thead><tbody>${items.map(it=>`<tr><td>${esc(it.sku)||'—'}</td><td><strong>${esc(it.name)}</strong><div style="font-size:11px;color:#888;">${esc(it.category||'')}</div></td><td style="font-weight:700;color:#c62828;">${it.currentStock||0} ${it.unit||'pcs'}</td><td>${it.minStock} ${it.unit||'pcs'}</td><td style="color:#c62828;font-weight:700;">-${(it.minStock-(it.currentStock||0))}</td><td><button style="background:#2E7D32;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openMovementModal('${it.id}','in')">${__('+ Restock')}</button></td></tr>`).join('')}</tbody></table></div>`;
+    return`<div style="background:var(--card-bg,white);border-radius:8px;overflow:hidden;"><div style="padding:14px 18px;background:#ffebee;border-bottom:1px solid #ffcdd2;font-weight:700;color:#c62828;">${icon('w')} ${__('{n} item(s) below minimum stock level').replace('{n}', items.length)}</div><table class="data-table" id="inv-lowstock-table"><thead><tr><th>${__('SKU')}</th><th>${__('Item')}</th><th>${__('Current Stock')}</th><th>${__('Minimum Stock')}</th><th>${__('Shortage')}</th><th>${__('Actions')}</th></tr></thead><tbody>${items.map(it=>`<tr><td>${esc(it.sku)||'—'}</td><td><strong>${esc(it.name)}</strong><div style="font-size:11px;color:#888;">${esc(it.category||'')}</div></td><td style="font-weight:700;color:#c62828;">${it.currentStock||0} ${it.unit||'pcs'}</td><td>${it.minStock} ${it.unit||'pcs'}</td><td style="color:#c62828;font-weight:700;">-${(it.minStock-(it.currentStock||0))}</td><td><button style="background:#2E7D32;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openMovementModal('${it.id}','in')">${__('+ Restock')}</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function openItemModal(id, prefill){

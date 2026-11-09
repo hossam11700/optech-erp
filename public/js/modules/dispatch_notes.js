@@ -22,7 +22,7 @@ function renderDispatchNotes(container) {
   html += '<div style="margin:12px 0;"><input id="dispatch-search" type="text" placeholder="' + __('🔍 بحث في أذون الصرف...') + '" oninput="filterDispatch()" style="width:100%;max-width:380px;padding:10px 14px;border:1px solid var(--border-color,#ddd);border-radius:8px;font-size:14px;background:var(--card-bg,white);color:var(--text-color,#333);outline:none;"></div>';
 
   // Table
-  html += '<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr>';
+  html += '<table id="dispatch-list-table" style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr>';
   html += '<th style="'+TH()+'">' + __('رقم') + '</th><th style="'+TH()+'">' + __('التاريخ') + '</th><th style="'+TH()+'">' + __('المستودع') + '</th><th style="'+TH()+'">' + __('جهة الصرف') + '</th><th style="'+TH()+'">' + __('الأصناف') + '</th><th style="'+TH()+'">' + __('الحالة') + '</th><th style="'+TH()+'">' + __('إجراءات') + '</th>';
   html += '</tr></thead><tbody id="dispatch-tbody">';
 
@@ -53,11 +53,8 @@ function renderDispatchNotes(container) {
 }
 
 function filterDispatch() {
-  var q = (document.getElementById('dispatch-search')?.value || '').trim().toLowerCase();
-  var rows = document.querySelectorAll('#dispatch-tbody tr');
-  for (var i = 0; i < rows.length; i++) {
-    rows[i].style.display = q ? (rows[i].textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none') : '';
-  }
+  var q = (document.getElementById('dispatch-search')?.value || '').trim();
+  LC.search('dispatch-list-table', q);
 }
 
 function openDispatchModal(existingId) {

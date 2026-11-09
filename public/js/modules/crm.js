@@ -224,9 +224,9 @@ function leadsRows(arr) {
     </tr>`).join('');
 }
 function filterLeads(q) {
-  const leads = db.leads || [];
-  const f = q ? leads.filter(l => (l.name+l.company+l.email).toLowerCase().includes(q.toLowerCase())) : leads;
-  document.querySelector('#leads-tbl tbody').innerHTML = leadsRows(f);
+  /* Hide rather than re-render: re-rendering reset the row order and
+     threw away any active column sort. */
+  LC.search('leads-tbl', q);
 }
 
 // ── ACTIVITIES ──

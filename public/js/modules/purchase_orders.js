@@ -53,10 +53,7 @@ function renderPurchaseOrders(container) {
 }
 
 function filterPO(q) {
-    const tbl = document.querySelector('#po-table tbody');
-    if (!tbl) return;
-    const rows = tbl.querySelectorAll('tr'), lq = q.toLowerCase();
-    rows.forEach(r => { r.style.display = !lq || r.textContent.toLowerCase().includes(lq) ? '' : 'none'; });
+    LC.search('po-table', q);
 }
 
 function openPOModal(existing) {
