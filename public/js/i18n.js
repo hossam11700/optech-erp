@@ -24,6 +24,7 @@
     "Search inventory...": "بحث في المخزون...",
     "Search purchases...": "بحث في المشتريات...",
     "Search purchase orders...": "بحث في أوامر الشراء...",
+    "Search by product name...": "بحث باسم المنتج أو الأصناف...",
     "Search dispatch notes...": "بحث في أذون الصرف...",
     "Search images...": "بحث في الصور...",
     "Value": "القيمة",

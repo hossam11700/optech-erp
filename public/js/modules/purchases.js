@@ -6,7 +6,7 @@ function renderPurchases(container) {
     container.innerHTML = `<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">
       <h1>${icon('package')} ${__('Purchase Costs')}</h1>
       <div style="display:flex;gap:8px;align-items:center;">
-        <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search...')}" oninput="filterPurchases(this.value)" style="padding:8px 8px 8px 32px;border:1px solid var(--border-color,#ddd);border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div>
+        <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search by product name...')}" oninput="filterPurchases(this.value)" style="padding:8px 8px 8px 32px;border:1px solid var(--border-color,#ddd);border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div>
         <button class="btn-primary" onclick="openPurchaseModal()">${__('+ New Purchase Invoice')}</button>
       </div>
     </div>
@@ -39,7 +39,7 @@ function renderPurchases(container) {
           <td>${p.id}</td>
           <td>${p.date || '—'}</td>
           <td>${escapeHtml(p.supplier || '—')}</td>
-          <td style="text-align:center;">${(p._items||[]).length}</td>
+          <td style="text-align:center;" data-search="${escapeHtml((p._items||[]).map(it => it.desc || '').join(' · ')).replace(/"/g,'&quot;')}">${(p._items||[]).length}</td>
           <td style="text-align:right;">${((p.currency||'USD')==='EGP'?(p.shippingEGP||p.shippingUSD||0):(p.shippingUSD||0)).toFixed(2)}</td>
           <td style="text-align:right;">${(p.currency||'USD')==='EGP'?'—':(p.exchangeRate||0).toFixed(2)}</td>
           <td style="text-align:right;">${(p.customsEGP||0).toFixed(2)}</td>

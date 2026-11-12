@@ -18,7 +18,7 @@ function renderPurchaseOrders(container) {
     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;">
       <h1>📦 ${__('Purchase Orders')}</h1>
       <div style="display:flex;gap:8px;align-items:center;">
-        <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search...')}" oninput="filterPO(this.value)" style="padding:8px 8px 8px 32px;border:1px solid var(--border-color,#ddd);border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div>
+        <div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search by product name...')}" oninput="filterPO(this.value)" style="padding:8px 8px 8px 32px;border:1px solid var(--border-color,#ddd);border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div>
         <button class="btn-primary" onclick="openPOModal()">${__('+ New Purchase Order')}</button>
       </div>
     </div>
@@ -37,7 +37,7 @@ function renderPurchaseOrders(container) {
           <td>${escapeHtml(p.id)}</td>
           <td>${escapeHtml(p.date || '—')}</td>
           <td>${escapeHtml(p.supplier || '—')}</td>
-          <td style="text-align:center;">${(p._items || []).length}</td>
+          <td style="text-align:center;" data-search="${escapeHtml((p._items || []).map(it => it.desc || '').join(' · ')).replace(/"/g,'&quot;')}">${(p._items || []).length}</td>
           <td style="text-align:right;font-weight:700;color:#1565C0;">${(p.totalCostEGP || 0).toLocaleString(undefined,{minimumFractionDigits:2})}</td>
           <td>${statusBadge(p.status || 'pending')}</td>
           <td style="display:flex;gap:6px;">

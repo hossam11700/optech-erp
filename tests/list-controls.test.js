@@ -20,6 +20,9 @@
  *                    header. filterInv() used to emit its own 9-cell row (it
  *                    dropped the thumbnail), shifting every column left the
  *                    moment a search term was typed.
+ *   6. data-search — a cell may hide searchable text (the Purchase Costs /
+ *                    PO Items cells show a count but must match on product
+ *                    names) without that text ever reaching the sort key.
  *
  * Behavioural cases run the shipped source in a vm sandbox with minimal DOM
  * stubs, the same approach as p0-ux-safety.test.js and print-guard.test.js.
@@ -93,10 +96,17 @@ function boot() {
   return { document, LC: sandbox.window.LC, defs: sandbox.window.LC_DEFS };
 }
 
-/** A row shaped the way the real DOM provides it to searchRows(). */
-function makeRow(texts, display) {
+/** A row shaped the way the real DOM provides it to searchRows().
+ *  `searchAttrs` maps a cell index to a data-search attribute value, which is
+ *  how the Purchase Costs / PO "Items" cells expose product names that are
+ *  searchable but not displayed. */
+function makeRow(texts, display, searchAttrs) {
   return {
-    cells: texts.map(t => ({ textContent: t })),
+    cells: texts.map((t, i) => ({
+      textContent: t,
+      getAttribute: name => (name === 'data-search' && searchAttrs && searchAttrs[i] != null
+        ? searchAttrs[i] : null)
+    })),
     style: { display: display || '' },
     hasAttribute: () => false,
     getAttribute: () => null,
@@ -206,6 +216,55 @@ test('search tolerates a missing table and a null query', () => {
   document.getElementById = () => null;
   assert.doesNotThrow(() => LC.search('no-such-table', 'x'), 'unknown id is a no-op');
   assert.doesNotThrow(() => LC.search('inv-table', null), 'null query is a no-op');
+});
+
+test('data-search text is matched by search but never by sort', () => {
+  const { document, LC } = boot();
+  /* Purchases row: the Items cell (index 3) renders only a count, while the
+     real product names live in its data-search attribute. */
+  const rows = [
+    makeRow(['101', '2026-03-01', 'Supplier A', '2', '150.00'], '', { 3: 'EPSON ELPLP91 OM · FUSER UNIT' }),
+    makeRow(['102', '2026-03-02', 'Supplier B', '1', '90.00'], '', { 3: 'RIBON ROLL' })
+  ];
+  document.getElementById = id => (id === 'purch-table' ? { tBodies: [{ rows }] } : null);
+
+  LC.search('purch-table', 'epson');
+  assert.deepStrictEqual(rows.map(r => r.style.display), ['', 'none'],
+    'a product name hidden in data-search matches');
+
+  LC.search('purch-table', 'fuser unit');
+  assert.deepStrictEqual(rows.map(r => r.style.display), ['', 'none'],
+    'multi-word item queries match across the joined name');
+
+  LC.search('purch-table', 'nomatch-xyz');
+  assert.deepStrictEqual(rows.map(r => r.style.display), ['none', 'none'],
+    'a non-existent item hides every row');
+
+  LC.search('purch-table', '');
+  assert.deepStrictEqual(rows.map(r => r.style.display), ['', ''],
+    'clearing the query restores every row');
+
+  /* Sorting must keep reading textContent: the visible value of that cell is
+     the count, so the Items column still sorts numerically. */
+  assert.strictEqual(LC._cellVal({ textContent: '2', getAttribute: () => 'EPSON' }, 'number'), 2,
+    'data-search never leaks into the sort key');
+  assert.strictEqual(LC._cellVal({ textContent: '12', getAttribute: () => 'EPSON · RIBON' }, 'number'), 12);
+});
+
+test('purchase lists hand item names to search and ask for a product query', () => {
+  for (const file of ['public/js/modules/purchases.js', 'public/js/modules/purchase_orders.js']) {
+    const src = read(file);
+    assert.ok(/data-search="\$\{escapeHtml\(/.test(src), `${file}: Items cell carries data-search`);
+    assert.ok(/it\.desc \|\| ''/.test(src), `${file}: joins the item descriptions`);
+    assert.ok(src.includes('.replace(/"/g,\'&quot;\')'),
+      `${file}: quotes in a product name cannot break the attribute`);
+    assert.ok(src.includes("__('Search by product name...')"),
+      `${file}: placeholder asks for the product name`);
+    assert.ok(src.includes('length}</td>'),
+      `${file}: visible cell still renders the item count, not the names`);
+  }
+  assert.ok(I18N_SRC.includes('"Search by product name...":'),
+    'Arabic translation present for the new placeholder');
 });
 
 // ── 3. sort semantics ──────────────────────────────────────────────────────

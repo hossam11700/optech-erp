@@ -475,7 +475,13 @@
      against whole-row textContent, so a one-letter query like "e" or a
      term like "dup" hit every row because each row carries Edit/Dup/
      Print buttons. `noSearch` additionally excludes pure index columns
-     (the "#" counters in customers and leads) from matching. */
+     (the "#" counters in customers and leads) from matching.
+
+      A cell may carry a `data-search` attribute with extra text that is
+      searchable but NOT part of its visible textContent — the Purchase
+      Costs / PO "Items" cells render only a count, while the real
+      product names live there for search. Sorting keeps reading
+      textContent, so numeric ordering of those columns is unaffected. */
   function searchRows(tableId, q) {
     var def = LC_DEFS[tableId];
     var table = document.getElementById(tableId);
@@ -493,7 +499,11 @@
         for (var i = 0; i < cols.length; i++) {
           if (cols[i].noSearch) continue;
           var td = r.cells[cols[i].i];
-          if (td && td.textContent.toLowerCase().indexOf(needle) !== -1) { hit = true; break; }
+          if (!td) continue;
+          var hay = td.textContent.toLowerCase();
+          var extra = td.getAttribute('data-search');
+          if (extra) hay += ' ' + extra.toLowerCase();
+          if (hay.indexOf(needle) !== -1) { hit = true; break; }
         }
         if (!hit) want = 'none';
       }
