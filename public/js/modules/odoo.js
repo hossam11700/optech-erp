@@ -3,6 +3,11 @@
 // ═══════════════════════════════════════════
 
 let _odooTab = 'settings';
+/* The result of the last connection test. It lives here, not only in the
+   DOM, because testOdooConnection() re-renders the settings tab — without
+   this the green "Connected to Odoo as …" line was replaced by the generic
+   "Configuration saved" text before the user could read it. */
+let _odooConn = null;
 
 async function odooFetch(method, path, body) {
     const token = typeof DbClient.getToken === 'function' ? DbClient.getToken() : '';
@@ -83,7 +88,9 @@ async function renderOdooSettings(el) {
             <div id="odoo-conn-status" style="margin-top:6px;"></div>
         </div>
     </div>`;
-    if (cfg.host && cfg.username) {
+    if (_odooConn) {
+        document.getElementById('odoo-conn-status').innerHTML = '<span style="color:' + (_odooConn.ok ? '#2E7D32' : '#c62828') + ';font-size:13px;">' + icon(_odooConn.ok ? 'check' : 'cross') + ' ' + escapeHtml(_odooConn.msg) + '</span>';
+    } else if (cfg.host && cfg.username) {
         document.getElementById('odoo-conn-status').innerHTML = '<span style="color:#2E7D32;font-size:13px;">' + icon('check') + ' Configuration saved</span>';
     }
 }
@@ -126,10 +133,12 @@ async function testOdooConnection() {
     try {
         await odooFetch('POST', '/config', { host, database, username, password, authMode });
         const d = await odooFetch('POST', '/test');
+        _odooConn = { ok: true, msg: d.message };
         statusEl.innerHTML = '<span style="color:#2E7D32;font-size:13px;">' + icon('check') + ' ' + escapeHtml(d.message) + '</span>';
         switchOdooTab('settings');
         toast('Connection successful');
     } catch (e) {
+        _odooConn = { ok: false, msg: e.message };
         statusEl.innerHTML = '<span style="color:#c62828;font-size:13px;">' + icon('cross') + ' ' + escapeHtml(e.message) + '</span>';
         toast('Connection failed: ' + e.message, 'error');
     }
