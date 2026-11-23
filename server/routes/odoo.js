@@ -388,6 +388,26 @@ async function odooRotateKey() {
   };
 }
 
+/* The watchdog: called on a timer by server/index.js. It rotates the key while
+   it is still valid — Odoo can only mint a successor from a working key, so the
+   replacement has to happen BEFORE the expiry. One attempt per tick, no retry
+   storm, and the old key survives any failure. */
+async function maybeRotateOdooKey() {
+  const cfg = getConfig();
+  if (!cfg.host || !cfg.database || !cfg.password) return { rotated: false, reason: 'not-configured' };
+  if (_authMode(cfg) !== 'key') return { rotated: false, reason: 'not-in-key-mode' };
+  try {
+    const status = await odooKeyStatus();
+    if (status.status !== 'expiring') return { rotated: false, reason: status.status };
+    const out = await odooRotateKey();
+    logger.info('odoo.key.auto_rotated', { at: out.rotatedAt });
+    return { rotated: true, rotatedAt: out.rotatedAt };
+  } catch (e) {
+    logger.warn('odoo.key.rotate.failed', e.message);
+    return { rotated: false, reason: e.message };
+  }
+}
+
 router.get('/key/status', requireAuth, async (req, res) => {
   try {
     const st = await odooKeyStatus();
@@ -664,6 +684,7 @@ module.exports.odooCall = odooCall;
 module.exports.odooFetch = odooFetch;
 module.exports.odooKeyStatus = odooKeyStatus;
 module.exports.odooRotateKey = odooRotateKey;
+module.exports.maybeRotateOdooKey = maybeRotateOdooKey;
 module.exports.getConfig = getConfig;
 module.exports.setConfig = setConfig;
 module.exports.logger = logger;

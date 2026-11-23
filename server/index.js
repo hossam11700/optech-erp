@@ -157,7 +157,13 @@ app.get('/print/Dispatch-Note.html', requireAuth, (req, res) => {
   res.sendFile(path.join(publicPath, 'print', 'Dispatch-Note.html'));
 });
 app.use('/api/pdf', require('./routes/pdf'));
-app.use('/api/odoo', require('./routes/odoo'));
+const odooRoutes = require('./routes/odoo');
+app.use('/api/odoo', odooRoutes);
+/* API key watchdog: Odoo keys expire, and an expired key silently kills the
+   integration. The key is replaced while it is still valid — once it is dead
+   Odoo can no longer mint a successor from it. */
+setTimeout(() => { odooRoutes.maybeRotateOdooKey(); }, 60000);
+setInterval(() => { odooRoutes.maybeRotateOdooKey(); }, 6 * 60 * 60 * 1000);
 app.use('/api/images', require('./routes/images'));
 
 // ── WhatsApp Linked Device ──
