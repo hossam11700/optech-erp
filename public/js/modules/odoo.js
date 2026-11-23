@@ -275,8 +275,11 @@ async function importOdooProducts() {
 
    The server enforces the whitelist, so only the fields below can be
    written; the ERP never touches stock, routes or internal categories. */
-let _odooWebProducts = { products: [], total: 0, search: '' };
+let _odooWebProducts = { products: [], total: 0, search: '', published: 'true' };
 let _odooWebSearchTimer = null;
+/* Set when the user removes the image in the edit modal: the next save clears
+   the image on Odoo (image_1920 = false). */
+let _odooWpRemoveImage = false;
 
 /* Thousands separator without depending on the browser locale. */
 function _odooFmtNum(n) {
@@ -292,6 +295,12 @@ function _odooWebSearchTerm() {
     return el && el.value ? String(el.value).trim() : '';
 }
 
+function _odooWebFilter() {
+    const el = document.getElementById('odoo-wp-filter');
+    const v = el && el.value ? String(el.value) : 'true';
+    return ['true', 'false', 'all'].includes(v) ? v : 'true';
+}
+
 async function renderOdooWebsiteProducts(el) {
     el.innerHTML = `
     <div style="background:var(--card-bg,white);border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
@@ -302,6 +311,10 @@ async function renderOdooWebsiteProducts(el) {
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <input id="odoo-wp-search" type="text" placeholder="${escapeHtml(__('Search products...'))}" value="${escapeHtml(_odooWebProducts.search || '')}" oninput="searchOdooWebsiteProducts()" style="border:1.5px solid var(--border-color,#ddd);padding:8px 12px;border-radius:7px;font-size:13px;outline:none;min-width:210px;background:var(--card-bg,white);color:var(--text-color,#333);">
+                <select id="odoo-wp-filter" onchange="loadOdooWebsiteProducts()" style="border:1.5px solid var(--border-color,#ddd);padding:8px 10px;border-radius:7px;font-size:13px;outline:none;background:var(--card-bg,white);color:var(--text-color,#333);">
+                    <option value="true"${_odooWebProducts.published !== 'all' && _odooWebProducts.published !== 'false' ? ' selected' : ''}>${escapeHtml(__('Published only'))}</option>
+                    <option value="all"${_odooWebProducts.published === 'all' ? ' selected' : ''}>${escapeHtml(__('All products'))}</option>
+                </select>
                 <button onclick="searchOdooWebsiteProducts()" style="background:#1A4325;color:white;border:none;padding:8px 16px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;">${icon('search')} ${__('Search')}</button>
                 <button onclick="loadOdooWebsiteProducts()" style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:8px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">${icon('refresh')} ${__('Refresh')}</button>
             </div>
@@ -320,11 +333,12 @@ async function loadOdooWebsiteProducts() {
     const table = document.getElementById('odoo-wp-table');
     if (!table) return;
     const search = _odooWebSearchTerm();
+    const published = _odooWebFilter();
     table.innerHTML = '<span style="color:#888;font-size:13px;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> ' + escapeHtml(__('Loading products…')) + '</span>';
     try {
-        const d = await odooFetch('GET', '/website/products?per_page=200&search=' + encodeURIComponent(search));
+        const d = await odooFetch('GET', '/website/products?per_page=200&published=' + encodeURIComponent(published) + '&search=' + encodeURIComponent(search));
         const products = d.products || [];
-        _odooWebProducts = { products, total: d.total || 0, search };
+        _odooWebProducts = { products, total: d.total || 0, search, published };
         if (!products.length) {
             table.innerHTML = '<div style="padding:28px;text-align:center;color:var(--text-muted,#888);font-size:13px;">' + icon('package') + ' ' + escapeHtml(search
                 ? __('No published products match your search.')
@@ -360,6 +374,7 @@ async function loadOdooWebsiteProducts() {
 }
 
 async function editOdooWebsiteProduct(id) {
+    _odooWpRemoveImage = false;
     try {
         const d = await odooFetch('GET', '/website/products/' + id);
         const p = d.product;
@@ -417,6 +432,7 @@ async function editOdooWebsiteProduct(id) {
                             <div style="flex:1;min-width:200px;">
                                 <input id="odoo-wp-image" type="file" accept="image/*" onchange="previewOdooWebsiteImage(this)" style="font-size:12px;">
                                 <p style="font-size:11px;color:var(--text-muted,#888);margin:6px 0 0;">${escapeHtml(__('Choose a new image — it replaces the current one on the website.'))}</p>
+                                <button onclick="removeOdooWebsiteImage()" style="margin-top:8px;background:var(--card-bg,white);color:#c62828;border:1.5px solid #c62828;padding:6px 12px;border-radius:7px;cursor:pointer;font-size:11px;font-weight:700;">${icon('trash')} ${escapeHtml(__('Remove image'))}</button>
                             </div>
                         </div>
                     </div>
@@ -441,12 +457,22 @@ async function editOdooWebsiteProduct(id) {
 function previewOdooWebsiteImage(input) {
     const file = input && input.files && input.files[0];
     const box = document.getElementById('odoo-wp-image-preview');
+    _odooWpRemoveImage = false;
     if (!file || !box) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
         box.innerHTML = '<img src="' + ev.target.result + '" style="width:100%;height:100%;object-fit:contain;">';
     };
     reader.readAsDataURL(file);
+}
+
+/* Clear the image on the next save (Odoo: image_1920 = false). */
+function removeOdooWebsiteImage() {
+    _odooWpRemoveImage = true;
+    const box = document.getElementById('odoo-wp-image-preview');
+    if (box) box.innerHTML = '<span style="color:#c62828;font-size:11px;">' + escapeHtml(__('The image will be removed when you save.')) + '</span>';
+    const input = document.getElementById('odoo-wp-image');
+    if (input) input.value = '';
 }
 
 function _odooReadFileAsDataUri(file) {
@@ -483,7 +509,9 @@ async function saveOdooWebsiteProduct(id) {
         const fileInput = document.getElementById('odoo-wp-image');
         const file = fileInput && fileInput.files && fileInput.files[0];
         if (file) body.image = await _odooReadFileAsDataUri(file);
+        else if (_odooWpRemoveImage) body.image = false;
         await odooFetch('PUT', '/website/products/' + id, body);
+        _odooWpRemoveImage = false;
         toast(__('Product updated'));
         closeModalShell();
         await loadOdooWebsiteProducts();

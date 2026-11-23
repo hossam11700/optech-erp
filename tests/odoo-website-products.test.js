@@ -173,7 +173,40 @@ test('a search term filters by name', async () => {
   await call('GET', '/website/products', { query: { search: 'epson' } });
 
   const search = calls.find(c => c.url.endsWith('/product.template/search'));
-  assert.deepStrictEqual(search.body.domain, [['is_published', '=', true], ['ilike', 'name', 'epson']]);
+  assert.deepStrictEqual(search.body.domain, [
+    ['is_published', '=', true],
+    ['|', ['ilike', 'name', 'epson'], ['ilike', 'default_code', 'epson']]
+  ]);
+});
+
+test('a search term also matches the SKU', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('GET', '/website/products', { query: { search: 'EPS-982' } });
+
+  const search = calls.find(c => c.url.endsWith('/product.template/search'));
+  assert.deepStrictEqual(search.body.domain, [
+    ['is_published', '=', true],
+    ['|', ['ilike', 'name', 'EPS-982'], ['ilike', 'default_code', 'EPS-982']]
+  ], 'the search covers the name OR the SKU');
+});
+
+test('the published filter can ask for the unpublished products too', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('GET', '/website/products', { query: { published: 'false' } });
+
+  const search = calls.find(c => c.url.endsWith('/product.template/search'));
+  assert.deepStrictEqual(search.body.domain, [['is_published', '=', false]]);
+});
+
+test('the published filter can ask for every product', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('GET', '/website/products', { query: { published: 'all' } });
+
+  const search = calls.find(c => c.url.endsWith('/product.template/search'));
+  assert.deepStrictEqual(search.body.domain, [], 'no filter at all');
 });
 
 test('the category list returns the website categories', async () => {

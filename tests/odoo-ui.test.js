@@ -20,16 +20,16 @@ const SRC = fs.readFileSync(path.join(ROOT, 'public/js/modules/odoo.js'), 'utf8'
 
 function boot({ fetchImpl }) {
   const statusEl = { innerHTML: '' };
-  const contentEl = { innerHTML: '' };
   const keyCardEl = { innerHTML: '' };
-  /* In the real DOM #odoo-wp-table lives INSIDE #odoo-content, so whatever is
-     rendered into the table is part of the content markup. */
-  const tableEl = { _html: '' };
-  Object.defineProperty(tableEl, 'innerHTML', {
-    get() { return tableEl._html; },
-    set(v) { tableEl._html = v; contentEl.innerHTML = v; }
-  });
-  const els = { 'odoo-conn-status': statusEl, 'odoo-content': contentEl, 'odoo-key-card': keyCardEl, 'odoo-wp-table': tableEl };
+  /* In the real DOM #odoo-wp-table lives INSIDE #odoo-content, so the content
+     markup contains both the toolbar and whatever is rendered into the table. */
+  const tableEl = { innerHTML: '' };
+  const contentEl = {
+    _html: '',
+    get innerHTML() { return contentEl._html + tableEl.innerHTML; },
+    set innerHTML(v) { contentEl._html = v; }
+  };
+  const els = { 'odoo-conn-status': statusEl, 'odoo-content': contentEl, 'odoo-key-card': keyCardEl, 'odoo-wp-table': tableEl, 'odoo-wp-filter': { value: 'true' } };
   const inputs = {
     'odoo-host': { value: 'https://optech.odoo.com' },
     'odoo-db': { value: 'optech' },
@@ -308,4 +308,55 @@ test('a failed save is reported', async () => {
   await sandbox.saveOdooWebsiteProduct(453);
 
   assert.ok(toasts.some(t => /must be a number/.test(t.msg)), 'the error reaches the user: ' + JSON.stringify(toasts));
+});
+
+test('the toolbar can switch between the published products and all of them', async () => {
+  const calls = [];
+  const { sandbox, contentEl } = boot({
+    fetchImpl: async (url, opts = {}) => {
+      calls.push(String(url));
+      return websiteFetch()(url, opts);
+    }
+  });
+
+  await sandbox.renderOdooWebsiteProducts(contentEl);
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.match(contentEl.innerHTML, /odoo-wp-filter/, 'the filter is there');
+
+  sandbox.document.getElementById('odoo-wp-filter').value = 'all';
+  await sandbox.loadOdooWebsiteProducts();
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.ok(calls.some(u => u.includes('published=all')), 'the filter reaches the server: ' + JSON.stringify(calls));
+});
+
+test('the edit modal can remove the image', async () => {
+  const calls = [];
+  const { sandbox, contentEl, els, getModal } = boot({
+    fetchImpl: async (url, opts = {}) => {
+      calls.push({ url: String(url), method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
+      return websiteFetch()(url, opts);
+    }
+  });
+
+  await sandbox.renderOdooWebsiteProducts(contentEl);
+  await new Promise(r => setTimeout(r, 20));
+  await sandbox.editOdooWebsiteProduct(453);
+  assert.match(getModal(), /removeOdooWebsiteImage\(\)/, 'the remove button is there');
+
+  els['odoo-wp-name'] = { value: 'Epson' };
+  els['odoo-wp-sku'] = { value: '' };
+  els['odoo-wp-price'] = { value: '1' };
+  els['odoo-wp-cost'] = { value: '1' };
+  els['odoo-wp-description'] = { value: '' };
+  els['odoo-wp-published'] = { checked: true };
+  els['odoo-wp-categories'] = { selectedOptions: [] };
+  els['odoo-wp-image'] = { files: [] };
+
+  sandbox.removeOdooWebsiteImage();
+  await sandbox.saveOdooWebsiteProduct(453);
+
+  const put = calls.find(c => c.method === 'PUT');
+  assert.strictEqual(put.body.image, false, 'the image is cleared on Odoo');
 });

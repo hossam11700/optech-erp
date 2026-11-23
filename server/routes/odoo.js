@@ -490,7 +490,8 @@ router.get('/website/products', requireAuth, async (req, res) => {
 
     const domain = [];
     if (mode !== 'all') domain.push(['is_published', '=', mode === 'false' ? false : true]);
-    if (search) domain.push(['ilike', 'name', search]);
+    /* The search covers the name OR the SKU — the shop shows both. */
+    if (search) domain.push(['|', ['ilike', 'name', search], ['ilike', 'default_code', search]]);
 
     const total = await odooRpc('product.template', 'search_count', { domain });
     const ids = await odooRpc('product.template', 'search', {
