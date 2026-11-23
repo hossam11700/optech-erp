@@ -1,0 +1,254 @@
+'use strict';
+/**
+ * Odoo integration — the products published on the Odoo website.
+ *
+ * optech-eg.com is an Odoo e-commerce site: the products the customer sees
+ * are `product.template` records with `is_published = true`. The ERP lists
+ * them so they can be edited from the integration page.
+ *
+ * The update endpoint is a WHITELIST: only the fields below may be written,
+ * everything else is rejected. That keeps a stray request from rewriting
+ * stock, routes or internal categories of the live shop.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.join(__dirname, '..');
+const SRC = fs.readFileSync(path.join(ROOT, 'server/routes/odoo.js'), 'utf8');
+
+const HOST = 'https://odoo.test';
+
+function reply(status, body) {
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    headers: { get: () => null, getSetCookie: () => [] },
+    text: async () => text,
+    json: async () => JSON.parse(text)
+  };
+}
+
+/** Boot the route module with a recording router and a recording fetch. */
+function boot({ cfg, fetchImpl }) {
+  const calls = [];
+  const routes = {};
+  const collection = [{ id: 'odoo_config', host: HOST, database: 'optech', username: 'info@optech-eg.com', password: 'a'.repeat(40), authMode: 'auto' }];
+  const record = (method) => (p, ...handlers) => {
+    (routes[method + ' ' + p] = routes[method + ' ' + p] || []).push(...handlers);
+    return routerStub;
+  };
+  const routerStub = { get: record('GET'), post: record('POST'), put: record('PUT'), delete: record('DELETE') };
+  const loggerStub = { info() {}, warn() {}, error() {}, debug() {} };
+  const dbStub = { collection: () => collection, write: async () => {} };
+
+  const sandbox = {
+    console, setTimeout, clearTimeout, Date, JSON, URL, Promise,
+    process: { env: {} },
+    fetch: async (url, opts) => {
+      calls.push({ url, opts, headers: (opts && opts.headers) || {}, body: opts && opts.body ? JSON.parse(opts.body) : null });
+      return fetchImpl(url, opts, calls.length);
+    },
+    require(id) {
+      if (id === 'express') return { Router: () => routerStub };
+      if (id === '../lib/db') return dbStub;
+      if (id === '../lib/logger') return loggerStub;
+      if (id === '../middleware/requireAuth') {
+        return { requireAuth: (req, res, next) => next(), requireAdmin: (req, res, next) => next() };
+      }
+      throw new Error('unexpected require: ' + id);
+    },
+    module: { exports: {} },
+    exports: {}
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(SRC, sandbox, { filename: 'odoo.js' });
+
+  /** Call a route with a fake req/res and return the response body. */
+  async function call(method, path, { query = {}, body = {}, params = {} } = {}) {
+    /* Resolve the Express route pattern ("/website/products/:id") for the
+       concrete path the test uses. */
+    let handlers = routes[method + ' ' + path];
+    let routeParams = {};
+    if (!handlers) {
+      for (const key of Object.keys(routes)) {
+        if (!key.startsWith(method + ' ')) continue;
+        const pattern = key.slice(method.length + 1);
+        const names = [];
+        const rx = new RegExp('^' + pattern.replace(/:[A-Za-z0-9_]+/g, (m) => {
+          names.push(m.slice(1));
+          return '([^/]+)';
+        }) + '$');
+        const m = path.match(rx);
+        if (m) {
+          handlers = routes[key];
+          names.forEach((n, i) => { routeParams[n] = m[i + 1]; });
+          break;
+        }
+      }
+    }
+    if (!handlers) throw new Error('route not registered: ' + method + ' ' + path);
+    const res = {
+      statusCode: 200,
+      body: null,
+      json(b) { this.body = b; return this; },
+      status(c) { this.statusCode = c; return this; },
+      send(b) { this.body = b; return this; }
+    };
+    // the auth middleware is skipped (it calls next())
+    const fn = handlers[handlers.length - 1];
+    await fn({ query, body, params: Object.assign({}, routeParams, params) }, res);
+    return res;
+  }
+
+  return { calls, routes, exports: sandbox.module.exports, call };
+}
+const PRODUCT = {
+  id: 453,
+  name: 'Epson EB-982W Projector',
+  default_code: 'EPS-982',
+  list_price: 43999,
+  standard_price: 40000,
+  qty_available: 3,
+  description_sale: 'A projector',
+  is_published: true,
+  public_categ_ids: [17],
+  website_url: '/shop/epson-eb-982w-453',
+  published_date: '2026-11-23 09:50:03'
+};
+
+function odooFetch(overrides = {}) {
+  return async (url) => {
+    if (url.endsWith('/product.template/search_count')) return reply(200, overrides.total ?? 1);
+    if (url.endsWith('/product.template/search')) return reply(200, overrides.ids ?? [453]);
+    if (url.endsWith('/product.template/read')) return reply(200, overrides.records ?? [PRODUCT]);
+    if (url.endsWith('/product.public.category/search')) return reply(200, overrides.catIds ?? [17]);
+    if (url.endsWith('/product.public.category/read')) {
+      return reply(200, overrides.categories ?? [{ id: 17, name: 'Projectors' }]);
+    }
+    if (url.endsWith('/product.template/write')) return reply(200, true);
+    return reply(200, []);
+  };
+}
+
+test('the products list returns the published templates with an image URL and the website URL', async () => {
+  const { call } = boot({ fetchImpl: odooFetch() });
+
+  const res = await call('GET', '/website/products');
+
+  assert.strictEqual(res.statusCode, 200);
+  assert.ok(res.body.ok);
+  assert.strictEqual(res.body.total, 1);
+  const p = res.body.products[0];
+  assert.strictEqual(p.id, 453);
+  assert.strictEqual(p.name, 'Epson EB-982W Projector');
+  assert.strictEqual(p.sku, 'EPS-982');
+  assert.strictEqual(p.price, 43999);
+  assert.strictEqual(p.cost, 40000);
+  assert.strictEqual(p.stock, 3);
+  assert.strictEqual(p.image, HOST + '/web/image/product.template/453/image_128');
+  assert.strictEqual(p.url, '/shop/epson-eb-982w-453');
+  assert.strictEqual(p.published, true);
+  assert.deepStrictEqual(p.categoryNames, ['Projectors']);
+});
+
+test('the list only asks for published products', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('GET', '/website/products');
+
+  const search = calls.find(c => c.url.endsWith('/product.template/search'));
+  assert.ok(search, 'the products were searched');
+  assert.deepStrictEqual(search.body.domain, [['is_published', '=', true]],
+    'only the published templates are listed');
+});
+
+test('a search term filters by name', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('GET', '/website/products', { query: { search: 'epson' } });
+
+  const search = calls.find(c => c.url.endsWith('/product.template/search'));
+  assert.deepStrictEqual(search.body.domain, [['is_published', '=', true], ['ilike', 'name', 'epson']]);
+});
+
+test('the category list returns the website categories', async () => {
+  const { call } = boot({ fetchImpl: odooFetch() });
+
+  const res = await call('GET', '/website/categories');
+
+  assert.strictEqual(res.statusCode, 200);
+  assert.strictEqual(res.body.categories.length, 1);
+  /* the objects come from the vm sandbox, so compare field by field */
+  assert.strictEqual(res.body.categories[0].id, 17);
+  assert.strictEqual(res.body.categories[0].name, 'Projectors');
+});
+
+test('an update writes only the whitelisted fields', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  const res = await call('PUT', '/website/products/453', {
+    body: { name: 'Epson EB-982W (new)', price: 42000, published: false }
+  });
+
+  assert.strictEqual(res.statusCode, 200);
+  assert.ok(res.body.ok);
+  const write = calls.find(c => c.url.endsWith('/product.template/write'));
+  assert.ok(write, 'the product was written');
+  assert.deepStrictEqual(write.body.ids, [453]);
+  assert.deepStrictEqual(write.body.vals, {
+    name: 'Epson EB-982W (new)',
+    list_price: 42000,
+    is_published: false
+  }, 'only the whitelisted fields are written');
+});
+
+test('an unknown field is rejected and nothing is written', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  const res = await call('PUT', '/website/products/453', { body: { evil: 'x' } });
+
+  assert.strictEqual(res.statusCode, 400);
+  assert.ok(!res.body.ok);
+  assert.ok(!calls.some(c => c.url.endsWith('/product.template/write')), 'nothing was written');
+});
+
+test('a non-numeric price is rejected', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  const res = await call('PUT', '/website/products/453', { body: { price: 'free' } });
+
+  assert.strictEqual(res.statusCode, 400);
+  assert.ok(!calls.some(c => c.url.endsWith('/product.template/write')), 'nothing was written');
+});
+
+test('an image is written as raw base64', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('PUT', '/website/products/453', { body: { image: 'data:image/png;base64,QUJD' } });
+
+  const write = calls.find(c => c.url.endsWith('/product.template/write'));
+  assert.strictEqual(write.body.vals.image_1920, 'QUJD', 'the data URI prefix is stripped');
+});
+
+test('website categories are written as ids', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('PUT', '/website/products/453', { body: { categoryIds: [17, 21] } });
+
+  const write = calls.find(c => c.url.endsWith('/product.template/write'));
+  assert.deepStrictEqual(write.body.vals.public_categ_ids, [17, 21]);
+});
+
+test('an unknown product returns 404', async () => {
+  const { call } = boot({ fetchImpl: odooFetch({ records: [] }) });
+
+  const res = await call('PUT', '/website/products/999', { body: { name: 'Nope' } });
+
+  assert.strictEqual(res.statusCode, 404);
+  assert.ok(!res.body.ok);
+});

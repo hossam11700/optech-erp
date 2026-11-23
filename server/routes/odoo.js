@@ -428,6 +428,196 @@ router.post('/key/rotate', requireAdmin, async (req, res) => {
   }
 });
 
+// ── Website products (published on the Odoo website) ─────
+
+/* The shop (optech-eg.com) IS the Odoo instance: what the customer sees is a
+   `product.template` with `is_published = true`. These endpoints list those
+   products and let the ERP edit them. */
+const WEBSITE_PRODUCT_FIELDS = [
+  'name', 'default_code', 'list_price', 'standard_price', 'qty_available',
+  'description_sale', 'is_published', 'public_categ_ids', 'website_url', 'published_date'
+];
+
+/* The ONLY fields an update may touch. Everything else is rejected, so a
+   stray request cannot rewrite stock, routes or internal categories of the
+   live shop from the ERP. */
+const WEBSITE_PRODUCT_WRITABLE = {
+  name: 'name',
+  sku: 'default_code',
+  price: 'list_price',
+  cost: 'standard_price',
+  description: 'description_sale',
+  published: 'is_published',
+  image: 'image_1920',
+  categoryIds: 'public_categ_ids'
+};
+
+function _websiteProductView(p, categoryNames, host) {
+  return {
+    id: p.id,
+    name: p.name || '',
+    sku: p.default_code || '',
+    price: typeof p.list_price === 'number' ? p.list_price : 0,
+    cost: typeof p.standard_price === 'number' ? p.standard_price : 0,
+    stock: typeof p.qty_available === 'number' ? p.qty_available : 0,
+    image: host + '/web/image/product.template/' + p.id + '/image_128',
+    url: p.website_url || '',
+    categories: Array.isArray(p.public_categ_ids) ? p.public_categ_ids : [],
+    categoryNames: categoryNames || [],
+    published: !!p.is_published,
+    publishedDate: p.published_date || null,
+    description: p.description_sale || ''
+  };
+}
+
+async function _websiteCategoryMap(catIds) {
+  const ids = Array.from(new Set((catIds || []).filter(x => Number.isInteger(x))));
+  if (!ids.length) return {};
+  const cats = await odooRpc('product.public.category', 'read', { ids, fields: ['name'] });
+  const map = {};
+  (cats || []).forEach(c => { map[c.id] = c.name; });
+  return map;
+}
+
+router.get('/website/products', requireAuth, async (req, res) => {
+  try {
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    const perPage = Math.min(Math.max(parseInt(req.query.per_page) || 50, 1), 200);
+    const search = String(req.query.search || '').trim();
+    const mode = String(req.query.published || 'true');
+
+    const domain = [];
+    if (mode !== 'all') domain.push(['is_published', '=', mode === 'false' ? false : true]);
+    if (search) domain.push(['ilike', 'name', search]);
+
+    const total = await odooRpc('product.template', 'search_count', { domain });
+    const ids = await odooRpc('product.template', 'search', {
+      domain, offset: (page - 1) * perPage, limit: perPage, order: 'id desc'
+    });
+    const recs = (ids && ids.length)
+      ? await odooRpc('product.template', 'read', { ids, fields: WEBSITE_PRODUCT_FIELDS })
+      : [];
+    const catIds = [];
+    recs.forEach(p => (p.public_categ_ids || []).forEach(id => catIds.push(id)));
+    const catMap = await _websiteCategoryMap(catIds);
+    const host = (getConfig().host || '').replace(/\/+$/, '');
+    const products = recs.map(p => _websiteProductView(
+      p,
+      (p.public_categ_ids || []).map(id => catMap[id]).filter(Boolean),
+      host
+    ));
+    res.json({ ok: true, total, page, perPage, products });
+  } catch (e) {
+    logger.warn('odoo.website.products.failed', e.message);
+    res.status(400).json({ ok: false, error: 'Odoo: ' + e.message });
+  }
+});
+
+router.get('/website/categories', requireAuth, async (req, res) => {
+  try {
+    const ids = await odooRpc('product.public.category', 'search', { domain: [], limit: 500, order: 'name asc' });
+    const cats = ids && ids.length
+      ? await odooRpc('product.public.category', 'read', { ids, fields: ['name'] })
+      : [];
+    res.json({
+      ok: true,
+      categories: (cats || []).map(c => ({ id: c.id, name: c.name }))
+    });
+  } catch (e) {
+    logger.warn('odoo.website.categories.failed', e.message);
+    res.status(400).json({ ok: false, error: 'Odoo: ' + e.message });
+  }
+});
+
+router.put('/website/products/:id', requireAuth, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!id) return res.status(400).json({ ok: false, error: 'Invalid product id' });
+    const body = req.body || {};
+
+    for (const key of Object.keys(body)) {
+      if (!Object.prototype.hasOwnProperty.call(WEBSITE_PRODUCT_WRITABLE, key)) {
+        return res.status(400).json({ ok: false, error: 'The field "' + key + '" cannot be edited from here' });
+      }
+    }
+
+    const vals = {};
+    if (body.name !== undefined) {
+      if (typeof body.name !== 'string' || !body.name.trim()) {
+        return res.status(400).json({ ok: false, error: 'The product name is required' });
+      }
+      vals.name = body.name.trim();
+    }
+    if (body.sku !== undefined) {
+      if (typeof body.sku !== 'string') {
+        return res.status(400).json({ ok: false, error: 'The SKU must be text' });
+      }
+      vals.default_code = body.sku.trim() || false;
+    }
+    for (const pair of [['price', 'list_price'], ['cost', 'standard_price']]) {
+      if (body[pair[0]] === undefined) continue;
+      const n = Number(body[pair[0]]);
+      if (!isFinite(n)) {
+        return res.status(400).json({ ok: false, error: 'The ' + pair[0] + ' must be a number' });
+      }
+      vals[pair[1]] = n;
+    }
+    if (body.description !== undefined) {
+      if (typeof body.description !== 'string') {
+        return res.status(400).json({ ok: false, error: 'The description must be text' });
+      }
+      vals.description_sale = body.description;
+    }
+    if (body.published !== undefined) {
+      if (typeof body.published !== 'boolean') {
+        return res.status(400).json({ ok: false, error: 'The published flag must be true or false' });
+      }
+      vals.is_published = body.published;
+    }
+    if (body.image !== undefined) {
+      if (body.image === false || body.image === '') {
+        vals.image_1920 = false;
+      } else if (typeof body.image === 'string') {
+        const b64 = body.image.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').trim();
+        if (!b64) return res.status(400).json({ ok: false, error: 'The image is empty' });
+        if (b64.length > 7 * 1024 * 1024) {
+          return res.status(400).json({ ok: false, error: 'The image is too large (max 5 MB)' });
+        }
+        vals.image_1920 = b64;
+      } else {
+        return res.status(400).json({ ok: false, error: 'The image must be a file' });
+      }
+    }
+    if (body.categoryIds !== undefined) {
+      if (!Array.isArray(body.categoryIds) || body.categoryIds.some(x => !Number.isInteger(Number(x)))) {
+        return res.status(400).json({ ok: false, error: 'The categories must be a list of ids' });
+      }
+      vals.public_categ_ids = body.categoryIds.map(Number);
+    }
+
+    const existing = await odooRpc('product.template', 'read', { ids: [id], fields: ['name'] });
+    if (!existing || !existing.length) {
+      return res.status(404).json({ ok: false, error: 'Product not found' });
+    }
+    if (Object.keys(vals).length) {
+      await odooRpc('product.template', 'write', { ids: [id], vals });
+      logger.info('odoo.website.product.updated', { id, fields: Object.keys(vals) });
+    }
+
+    const rec = await odooRpc('product.template', 'read', { ids: [id], fields: WEBSITE_PRODUCT_FIELDS });
+    const p = (rec && rec[0]) || existing[0];
+    const catMap = await _websiteCategoryMap(p.public_categ_ids || []);
+    const host = (getConfig().host || '').replace(/\/+$/, '');
+    res.json({
+      ok: true,
+      product: _websiteProductView(p, (p.public_categ_ids || []).map(x => catMap[x]).filter(Boolean), host)
+    });
+  } catch (e) {
+    logger.warn('odoo.website.product.update.failed', e.message);
+    res.status(400).json({ ok: false, error: 'Odoo: ' + e.message });
+  }
+});
+
 // ── Sync products (ERP → Odoo) ─────
 
 router.post('/sync/products', requireAuth, async (req, res) => {
