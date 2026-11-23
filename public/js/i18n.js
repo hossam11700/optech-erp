@@ -747,6 +747,7 @@
     "Rotation failed: ": "فشل التجديد: ",
     "This key expires soon — it will be rotated automatically, or rotate it now.": "المفتاح ده بينتهي قريب — هيتجدّد تلقائياً، أو جدّده دلوقتي.",
     "This key has expired. Rotate it now — the integration cannot work until you do.": "المفتاح ده انتهى. جدّده دلوقتي — الانتجريشن مش هيشتغل لحد ما تعمل كده.",
+    "This key has expired. Odoo cannot mint a replacement from an expired key — paste a new API key in the settings above.": "المفتاح ده انتهى. أودو مش بيقدر يعمل مفتاح جديد من مفتاح منتهي — الصق مفتاح API جديد في الإعدادات فوق.",
     "This Odoo uses the legacy password login — there is no API key to expire.": "أودو ده بيستخدم تسجيل الدخول بالباسورد القديم — مفيش مفتاح API بينتهي.",
     "Website Products": "منتجات الموقع",
     "The products published on the Odoo website — edit them here and they change on the shop.": "المنتجات المنشورة على موقع أودو — عدّلها هنا وهي تتغير على الموقع.",

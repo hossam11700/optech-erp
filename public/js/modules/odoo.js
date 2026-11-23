@@ -133,7 +133,10 @@ async function renderOdooKeyCard() {
             rows.push('<div style="margin-top:10px;padding:8px 10px;border-radius:6px;background:#FFF3E0;color:#e65100;font-size:12px;">' + __('This key expires soon — it will be rotated automatically, or rotate it now.') + '</div>');
         }
         if (d.status === 'expired') {
-            rows.push('<div style="margin-top:10px;padding:8px 10px;border-radius:6px;background:#FFEBEE;color:#c62828;font-size:12px;">' + __('This key has expired. Rotate it now — the integration cannot work until you do.') + '</div>');
+            /* Odoo can only mint a successor from a WORKING key, so an expired
+               key cannot be replaced by the rotate button — the user has to
+               paste a fresh key in the settings above. */
+            rows.push('<div style="margin-top:10px;padding:8px 10px;border-radius:6px;background:#FFEBEE;color:#c62828;font-size:12px;">' + __('This key has expired. Odoo cannot mint a replacement from an expired key — paste a new API key in the settings above.') + '</div>');
         }
         card.innerHTML = `
         <div style="background:var(--card-bg,white);border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
