@@ -331,8 +331,47 @@ test('the toolbar can switch between the published products and all of them', as
   assert.ok(calls.some(u => u.includes('published=all')), 'the filter reaches the server: ' + JSON.stringify(calls));
 });
 
-test('the edit modal can remove the image', async () => {
+test('a large catalogue is paged through', async () => {
   const calls = [];
+  const { sandbox, contentEl } = boot({
+    fetchImpl: async (url, opts = {}) => {
+      calls.push(String(url));
+      const u = String(url).split('?')[0];
+      if (u.endsWith('/website/products')) {
+        return {
+          ok: true, status: 200,
+          json: async () => ({ ok: true, total: 250, page: 1, perPage: 100, products: [WP_PRODUCT] })
+        };
+      }
+      return websiteFetch()(url, opts);
+    }
+  });
+
+  await sandbox.renderOdooWebsiteProducts(contentEl);
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.match(contentEl.innerHTML, /odoo-wp-next/, 'the next button is there');
+  assert.match(contentEl.innerHTML, /100 of 250/, 'the counts are shown');
+
+  await sandbox.nextOdooWebsiteProductsPage();
+  await new Promise(r => setTimeout(r, 20));
+  assert.ok(calls.some(u => u.includes('page=2')), 'page 2 is requested: ' + JSON.stringify(calls));
+
+  await sandbox.prevOdooWebsiteProductsPage();
+  await new Promise(r => setTimeout(r, 20));
+  assert.ok(calls.some(u => u.includes('page=1')), 'page 1 is requested again: ' + JSON.stringify(calls));
+});
+
+test('a small catalogue shows no paging controls', async () => {
+  const { sandbox, contentEl } = boot({ fetchImpl: websiteFetch() });
+
+  await sandbox.renderOdooWebsiteProducts(contentEl);
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.doesNotMatch(contentEl.innerHTML, /odoo-wp-next/, 'no paging needed');
+});
+
+test('the edit modal can remove the image', async () => {  const calls = [];
   const { sandbox, contentEl, els, getModal } = boot({
     fetchImpl: async (url, opts = {}) => {
       calls.push({ url: String(url), method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });

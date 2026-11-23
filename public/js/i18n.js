@@ -768,6 +768,8 @@
     "The image will be removed when you save.": "الصورة هتتحذف لما تحفظ.",
     "Published only": "المنشورة فقط",
     "All products": "كل المنتجات",
+    "Previous": "السابق",
+    "Page {page} of {pages}": "صفحة {page} من {pages}",
     "Saving…": "جارٍ الحفظ…",
     "Product updated": "تم تحديث المنتج",
     "Save failed: ": "فشل الحفظ: ",

@@ -278,7 +278,7 @@ async function importOdooProducts() {
 
    The server enforces the whitelist, so only the fields below can be
    written; the ERP never touches stock, routes or internal categories. */
-let _odooWebProducts = { products: [], total: 0, search: '', published: 'true' };
+let _odooWebProducts = { products: [], total: 0, search: '', published: 'true', page: 1, perPage: 100 };
 let _odooWebSearchTimer = null;
 /* Set when the user removes the image in the edit modal: the next save clears
    the image on Odoo (image_1920 = false). */
@@ -314,7 +314,7 @@ async function renderOdooWebsiteProducts(el) {
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <input id="odoo-wp-search" type="text" placeholder="${escapeHtml(__('Search products...'))}" value="${escapeHtml(_odooWebProducts.search || '')}" oninput="searchOdooWebsiteProducts()" style="border:1.5px solid var(--border-color,#ddd);padding:8px 12px;border-radius:7px;font-size:13px;outline:none;min-width:210px;background:var(--card-bg,white);color:var(--text-color,#333);">
-                <select id="odoo-wp-filter" onchange="loadOdooWebsiteProducts()" style="border:1.5px solid var(--border-color,#ddd);padding:8px 10px;border-radius:7px;font-size:13px;outline:none;background:var(--card-bg,white);color:var(--text-color,#333);">
+                <select id="odoo-wp-filter" onchange="filterOdooWebsiteProducts()" style="border:1.5px solid var(--border-color,#ddd);padding:8px 10px;border-radius:7px;font-size:13px;outline:none;background:var(--card-bg,white);color:var(--text-color,#333);">
                     <option value="true"${_odooWebProducts.published !== 'all' && _odooWebProducts.published !== 'false' ? ' selected' : ''}>${escapeHtml(__('Published only'))}</option>
                     <option value="all"${_odooWebProducts.published === 'all' ? ' selected' : ''}>${escapeHtml(__('All products'))}</option>
                 </select>
@@ -328,8 +328,14 @@ async function renderOdooWebsiteProducts(el) {
 }
 
 function searchOdooWebsiteProducts() {
+    _odooWebProducts.page = 1;
     if (_odooWebSearchTimer) clearTimeout(_odooWebSearchTimer);
     _odooWebSearchTimer = setTimeout(() => loadOdooWebsiteProducts(), 350);
+}
+
+function filterOdooWebsiteProducts() {
+    _odooWebProducts.page = 1;
+    loadOdooWebsiteProducts();
 }
 
 async function loadOdooWebsiteProducts() {
@@ -337,17 +343,33 @@ async function loadOdooWebsiteProducts() {
     if (!table) return;
     const search = _odooWebSearchTerm();
     const published = _odooWebFilter();
+    const page = Math.max(parseInt(_odooWebProducts.page) || 1, 1);
+    const perPage = _odooWebProducts.perPage || 100;
     table.innerHTML = '<span style="color:#888;font-size:13px;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> ' + escapeHtml(__('Loading products…')) + '</span>';
     try {
-        const d = await odooFetch('GET', '/website/products?per_page=200&published=' + encodeURIComponent(published) + '&search=' + encodeURIComponent(search));
+        const d = await odooFetch('GET', '/website/products?per_page=' + perPage + '&page=' + page + '&published=' + encodeURIComponent(published) + '&search=' + encodeURIComponent(search));
         const products = d.products || [];
-        _odooWebProducts = { products, total: d.total || 0, search, published };
+        const total = d.total || 0;
+        const pages = Math.max(Math.ceil(total / perPage), 1);
+        _odooWebProducts = { products, total, search, published, page, perPage };
         if (!products.length) {
             table.innerHTML = '<div style="padding:28px;text-align:center;color:var(--text-muted,#888);font-size:13px;">' + icon('package') + ' ' + escapeHtml(search
                 ? __('No published products match your search.')
                 : __('No published products yet — publish a product in Odoo and it will show up here.')) + '</div>';
             return;
         }
+        const shownFrom = (page - 1) * perPage + 1;
+        const shownTo = Math.min(page * perPage, total);
+        const pager = pages > 1 ? `
+            <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--text-muted,#888);">
+                <span>${escapeHtml(__('{shown} of {total}').replace('{shown}', shownFrom + '–' + shownTo).replace('{total}', total))}</span>
+                <span style="display:flex;gap:6px;align-items:center;">
+                    <button id="odoo-wp-prev" onclick="prevOdooWebsiteProductsPage()" ${page <= 1 ? 'disabled' : ''} style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:6px 12px;border-radius:7px;cursor:pointer;font-size:11px;font-weight:700;">${escapeHtml(__('Previous'))}</button>
+                    <span>${escapeHtml(__('Page {page} of {pages}').replace('{page}', page).replace('{pages}', pages))}</span>
+                    <button id="odoo-wp-next" onclick="nextOdooWebsiteProductsPage()" ${page >= pages ? 'disabled' : ''} style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:6px 12px;border-radius:7px;cursor:pointer;font-size:11px;font-weight:700;">${escapeHtml(__('Next'))}</button>
+                </span>
+            </div>` : `
+            <div style="margin-top:8px;font-size:12px;color:var(--text-muted,#888);">${escapeHtml(__('{shown} of {total}').replace('{shown}', shownFrom + '–' + shownTo).replace('{total}', total))}</div>`;
         table.innerHTML = `<div style="overflow-x:auto;"><table class="data-table" style="width:100%;font-size:13px;">
             <thead><tr><th>${escapeHtml(__('Image'))}</th><th>${escapeHtml(__('Product'))}</th><th>${escapeHtml(__('SKU'))}</th><th>${escapeHtml(__('Price'))}</th><th>${escapeHtml(__('Cost'))}</th><th>${escapeHtml(__('Stock'))}</th><th>${escapeHtml(__('Categories'))}</th><th>${escapeHtml(__('Status'))}</th><th>${escapeHtml(__('Actions'))}</th></tr></thead>
             <tbody>${products.map(p => {
@@ -370,10 +392,24 @@ async function loadOdooWebsiteProducts() {
                 </tr>`;
             }).join('')}</tbody>
         </table></div>
-        <div style="margin-top:8px;font-size:12px;color:var(--text-muted,#888);">${escapeHtml(__('{shown} of {total}').replace('{shown}', products.length).replace('{total}', _odooWebProducts.total))}</div>`;
+        ${pager}`;
     } catch (e) {
         table.innerHTML = '<span style="color:#c62828;font-size:13px;">' + icon('cross') + ' ' + escapeHtml(e.message) + '</span>';
     }
+}
+
+function nextOdooWebsiteProductsPage() {
+    const perPage = _odooWebProducts.perPage || 100;
+    const pages = Math.max(Math.ceil((_odooWebProducts.total || 0) / perPage), 1);
+    if ((_odooWebProducts.page || 1) >= pages) return;
+    _odooWebProducts.page = (_odooWebProducts.page || 1) + 1;
+    loadOdooWebsiteProducts();
+}
+
+function prevOdooWebsiteProductsPage() {
+    if ((_odooWebProducts.page || 1) <= 1) return;
+    _odooWebProducts.page = (_odooWebProducts.page || 1) - 1;
+    loadOdooWebsiteProducts();
 }
 
 async function editOdooWebsiteProduct(id) {
