@@ -252,3 +252,25 @@ test('an unknown product returns 404', async () => {
   assert.strictEqual(res.statusCode, 404);
   assert.ok(!res.body.ok);
 });
+
+test('a single product can be fetched for the edit modal', async () => {
+  const { call } = boot({ fetchImpl: odooFetch() });
+
+  const res = await call('GET', '/website/products/453');
+
+  assert.strictEqual(res.statusCode, 200);
+  assert.ok(res.body.ok);
+  assert.strictEqual(res.body.product.id, 453);
+  assert.strictEqual(res.body.product.name, 'Epson EB-982W Projector');
+  assert.strictEqual(res.body.product.price, 43999);
+  assert.strictEqual(res.body.product.image, HOST + '/web/image/product.template/453/image_128');
+});
+
+test('fetching a product that does not exist returns 404', async () => {
+  const { call } = boot({ fetchImpl: odooFetch({ records: [] }) });
+
+  const res = await call('GET', '/website/products/999');
+
+  assert.strictEqual(res.statusCode, 404);
+  assert.ok(!res.body.ok);
+});

@@ -531,6 +531,27 @@ router.get('/website/categories', requireAuth, async (req, res) => {
   }
 });
 
+router.get('/website/products/:id', requireAuth, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!id) return res.status(400).json({ ok: false, error: 'Invalid product id' });
+    const rec = await odooRpc('product.template', 'read', { ids: [id], fields: WEBSITE_PRODUCT_FIELDS });
+    if (!rec || !rec.length) {
+      return res.status(404).json({ ok: false, error: 'Product not found' });
+    }
+    const p = rec[0];
+    const catMap = await _websiteCategoryMap(p.public_categ_ids || []);
+    const host = (getConfig().host || '').replace(/\/+$/, '');
+    res.json({
+      ok: true,
+      product: _websiteProductView(p, (p.public_categ_ids || []).map(x => catMap[x]).filter(Boolean), host)
+    });
+  } catch (e) {
+    logger.warn('odoo.website.product.read.failed', e.message);
+    res.status(400).json({ ok: false, error: 'Odoo: ' + e.message });
+  }
+});
+
 router.put('/website/products/:id', requireAuth, async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
