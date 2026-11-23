@@ -22,6 +22,14 @@ function boot({ fetchImpl }) {
   const statusEl = { innerHTML: '' };
   const contentEl = { innerHTML: '' };
   const keyCardEl = { innerHTML: '' };
+  /* In the real DOM #odoo-wp-table lives INSIDE #odoo-content, so whatever is
+     rendered into the table is part of the content markup. */
+  const tableEl = { _html: '' };
+  Object.defineProperty(tableEl, 'innerHTML', {
+    get() { return tableEl._html; },
+    set(v) { tableEl._html = v; contentEl.innerHTML = v; }
+  });
+  const els = { 'odoo-conn-status': statusEl, 'odoo-content': contentEl, 'odoo-key-card': keyCardEl, 'odoo-wp-table': tableEl };
   const inputs = {
     'odoo-host': { value: 'https://optech.odoo.com' },
     'odoo-db': { value: 'optech' },
@@ -30,14 +38,13 @@ function boot({ fetchImpl }) {
     'odoo-auth-mode': { value: 'auto' }
   };
   const toasts = [];
+  let modalHtml = '';
   const sandbox = {
     console, setTimeout, clearTimeout, JSON, Promise,
     fetch: fetchImpl,
     document: {
       getElementById(id) {
-        if (id === 'odoo-conn-status') return statusEl;
-        if (id === 'odoo-content') return contentEl;
-        if (id === 'odoo-key-card') return keyCardEl;
+        if (els[id]) return els[id];
         if (inputs[id]) return inputs[id];
         return null;
       },
@@ -49,11 +56,16 @@ function boot({ fetchImpl }) {
     __: k => k,
     DbClient: { getToken: () => 'test-token' },
     toast: (msg, kind) => toasts.push({ msg, kind }),
-    confirm: () => true
+    confirm: () => true,
+    openModalShell: (html) => { modalHtml = html; },
+    closeModalShell: () => { modalHtml = ''; }
   };
   vm.createContext(sandbox);
   vm.runInContext(SRC, sandbox, { filename: 'odoo.js' });
-  return { sandbox, statusEl, contentEl, keyCardEl, toasts };
+  return {
+    sandbox, statusEl, contentEl, keyCardEl, toasts, els,
+    getModal: () => modalHtml
+  };
 }
 
 function jsonReply(body) {
@@ -177,4 +189,123 @@ test('a failed rotation is reported instead of silently ignored', async () => {
 
   assert.ok(toasts.some(t => /not enabled/.test(t.msg)), 'the error reaches the user: ' + JSON.stringify(toasts));
   assert.match(keyCardEl.innerHTML, /not enabled/, 'the card shows the error');
+});
+
+// ── the website products tab ───────────────────────────────────────────────
+
+const WP_PRODUCT = {
+  id: 453,
+  name: 'Epson EB-982W Projector',
+  sku: 'EPS-982',
+  price: 43999,
+  cost: 40000,
+  stock: 3,
+  image: 'https://optech.odoo.com/web/image/product.template/453/image_128',
+  url: '/shop/epson-eb-982w-453',
+  categories: [17],
+  categoryNames: ['Projectors'],
+  published: true,
+  publishedDate: '2026-11-23 09:50:03',
+  description: 'A projector'
+};
+
+function websiteFetch(products = [WP_PRODUCT]) {
+  return async (url, opts = {}) => {
+    const u = String(url).split('?')[0];
+    if (u.endsWith('/website/products')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, total: products.length, page: 1, perPage: 100, products }) };
+    }
+    if (u.endsWith('/website/categories')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, categories: [{ id: 17, name: 'Projectors' }, { id: 21, name: 'Interactive Panels' }] }) };
+    }
+    if (u.endsWith('/website/products/453')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, product: WP_PRODUCT }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+  };
+}
+
+test('the website products tab lists the products published on the shop', async () => {
+  const { sandbox, contentEl } = boot({ fetchImpl: websiteFetch() });
+
+  await sandbox.renderOdooWebsiteProducts(contentEl);
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.match(contentEl.innerHTML, /Epson EB-982W Projector/, 'the product name is listed');
+  assert.match(contentEl.innerHTML, /43,999/, 'the price is listed');
+  assert.match(contentEl.innerHTML, /image_128/, 'the product image is listed');
+  assert.match(contentEl.innerHTML, /Projectors/, 'the website category is listed');
+});
+
+test('an empty list shows a friendly empty state', async () => {
+  const { sandbox, contentEl } = boot({ fetchImpl: websiteFetch([]) });
+
+  await sandbox.renderOdooWebsiteProducts(contentEl);
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.match(contentEl.innerHTML, /No published products/i, 'the empty state is shown');
+});
+
+test('the edit modal opens with the product and saves the edited fields back to Odoo', async () => {
+  const calls = [];
+  const { sandbox, contentEl, els, getModal, toasts } = boot({
+    fetchImpl: async (url, opts = {}) => {
+      calls.push({ url: String(url), method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
+      return websiteFetch()(url, opts);
+    }
+  });
+
+  await sandbox.renderOdooWebsiteProducts(contentEl);
+  await new Promise(r => setTimeout(r, 20));
+
+  await sandbox.editOdooWebsiteProduct(453);
+  assert.match(getModal(), /Epson EB-982W Projector/, 'the modal shows the product');
+
+  /* the user edits the form */
+  els['odoo-wp-name'] = { value: 'Epson EB-982W Projector (2026)' };
+  els['odoo-wp-sku'] = { value: 'EPS-982' };
+  els['odoo-wp-price'] = { value: '42500' };
+  els['odoo-wp-cost'] = { value: '39000' };
+  els['odoo-wp-description'] = { value: 'Updated description' };
+  els['odoo-wp-published'] = { checked: false };
+  els['odoo-wp-categories'] = { selectedOptions: [{ value: '21' }] };
+  els['odoo-wp-image'] = { files: [] };
+
+  await sandbox.saveOdooWebsiteProduct(453);
+
+  const put = calls.find(c => c.method === 'PUT' && c.url.endsWith('/website/products/453'));
+  assert.ok(put, 'the product was saved');
+  assert.strictEqual(put.body.name, 'Epson EB-982W Projector (2026)');
+  assert.strictEqual(put.body.price, 42500);
+  assert.strictEqual(put.body.cost, 39000);
+  assert.strictEqual(put.body.description, 'Updated description');
+  assert.strictEqual(put.body.published, false);
+  assert.deepStrictEqual(put.body.categoryIds, [21]);
+  assert.ok(toasts.some(t => /saved|updated/i.test(t.msg)), 'the user is told it worked: ' + JSON.stringify(toasts));
+});
+
+test('a failed save is reported', async () => {
+  const { sandbox, contentEl, els, toasts } = boot({
+    fetchImpl: async (url, opts = {}) => {
+      if (String(url).endsWith('/website/products/453') && (opts.method || 'GET') === 'PUT') {
+        return { ok: false, status: 400, json: async () => ({ ok: false, error: 'Odoo: The price must be a number' }) };
+      }
+      return websiteFetch()(url, opts);
+    }
+  });
+
+  await sandbox.renderOdooWebsiteProducts(contentEl);
+  await new Promise(r => setTimeout(r, 20));
+  els['odoo-wp-name'] = { value: 'X' };
+  els['odoo-wp-sku'] = { value: '' };
+  els['odoo-wp-price'] = { value: '1' };
+  els['odoo-wp-cost'] = { value: '1' };
+  els['odoo-wp-description'] = { value: '' };
+  els['odoo-wp-published'] = { checked: true };
+  els['odoo-wp-categories'] = { selectedOptions: [] };
+  els['odoo-wp-image'] = { files: [] };
+
+  await sandbox.saveOdooWebsiteProduct(453);
+
+  assert.ok(toasts.some(t => /must be a number/.test(t.msg)), 'the error reaches the user: ' + JSON.stringify(toasts));
 });

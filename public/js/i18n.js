@@ -747,7 +747,27 @@
     "Rotation failed: ": "فشل التجديد: ",
     "This key expires soon — it will be rotated automatically, or rotate it now.": "المفتاح ده بينتهي قريب — هيتجدّد تلقائياً، أو جدّده دلوقتي.",
     "This key has expired. Rotate it now — the integration cannot work until you do.": "المفتاح ده انتهى. جدّده دلوقتي — الانتجريشن مش هيشتغل لحد ما تعمل كده.",
-    "This Odoo uses the legacy password login — there is no API key to expire.": "أودو ده بيستخدم تسجيل الدخول بالباسورد القديم — مفيش مفتاح API بينتهي."
+    "This Odoo uses the legacy password login — there is no API key to expire.": "أودو ده بيستخدم تسجيل الدخول بالباسورد القديم — مفيش مفتاح API بينتهي.",
+    "Website Products": "منتجات الموقع",
+    "The products published on the Odoo website — edit them here and they change on the shop.": "المنتجات المنشورة على موقع أودو — عدّلها هنا وهي تتغير على الموقع.",
+    "Search products...": "بحث في المنتجات...",
+    "Loading products…": "جارٍ تحميل المنتجات…",
+    "No published products match your search.": "مفيش منتجات منشورة مطابقة لبحثك.",
+    "No published products yet — publish a product in Odoo and it will show up here.": "مفيش منتجات منشورة لسه — انشر منتج في أودو وهيظهر هنا.",
+    "Cost": "التكلفة",
+    "Categories": "التصنيفات",
+    "Published": "منشور",
+    "Unpublished": "غير منشور",
+    "Edit website product": "تعديل منتج الموقع",
+    "Product name": "اسم المنتج",
+    "Published on the website": "منشور على الموقع",
+    "Website categories": "تصنيفات الموقع",
+    "Choose a new image — it replaces the current one on the website.": "اختار صورة جديدة — هتستبدل الصورة الحالية على الموقع.",
+    "Saving…": "جارٍ الحفظ…",
+    "Product updated": "تم تحديث المنتج",
+    "Save failed: ": "فشل الحفظ: ",
+    "Could not open the product": "مش قادر أفتح المنتج",
+    "Product not found": "المنتج غير موجود"
   };
 
   // Translation lookup.

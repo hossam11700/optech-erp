@@ -27,6 +27,7 @@ function renderOdoo(container) {
     <div style="display:flex;gap:4px;background:var(--card-bg,white);border-radius:8px;padding:5px;width:fit-content;margin-bottom:18px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
         <button class="odoo-tab" data-tab="settings" onclick="switchOdooTab('settings')" style="${odooTabStyle('settings')}">${icon('gear')} Settings</button>
         <button class="odoo-tab" data-tab="products" onclick="switchOdooTab('products')" style="${odooTabStyle('products')}">${icon('package')} Products</button>
+        <button class="odoo-tab" data-tab="website" onclick="switchOdooTab('website')" style="${odooTabStyle('website')}">${icon('clipboard')} ${__('Website Products')}</button>
         <button class="odoo-tab" data-tab="customers" onclick="switchOdooTab('customers')" style="${odooTabStyle('customers')}">${icon('users')} Customers</button>
         <button class="odoo-tab" data-tab="orders" onclick="switchOdooTab('orders')" style="${odooTabStyle('orders')}">${icon('clipboard')} Orders</button>
     </div>
@@ -52,6 +53,7 @@ function switchOdooTab(t) {
     if (!el) return;
     if (t === 'settings') renderOdooSettings(el);
     else if (t === 'products') renderOdooProducts(el);
+    else if (t === 'website') renderOdooWebsiteProducts(el);
     else if (t === 'customers') renderOdooCustomers(el);
     else if (t === 'orders') renderOdooOrders(el);
 }
@@ -262,6 +264,233 @@ async function importOdooProducts() {
         toast('Import failed: ' + e.message, 'error');
     }
     renderOdooProducts(document.getElementById('odoo-content'));
+}
+
+// ── Website Products (the shop) ─────────────────────────
+
+/* optech-eg.com IS the Odoo instance: what the customer sees on the website
+   is a `product.template` with `is_published = true`. This tab lists those
+   products — the live shop data, not the ERP inventory — and lets the user
+   edit the basics, the image and the website categories.
+
+   The server enforces the whitelist, so only the fields below can be
+   written; the ERP never touches stock, routes or internal categories. */
+let _odooWebProducts = { products: [], total: 0, search: '' };
+let _odooWebSearchTimer = null;
+
+/* Thousands separator without depending on the browser locale. */
+function _odooFmtNum(n) {
+    const num = Number(n || 0);
+    if (!isFinite(num)) return '0';
+    const parts = String(num).split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return parts.join('.');
+}
+
+function _odooWebSearchTerm() {
+    const el = document.getElementById('odoo-wp-search');
+    return el && el.value ? String(el.value).trim() : '';
+}
+
+async function renderOdooWebsiteProducts(el) {
+    el.innerHTML = `
+    <div style="background:var(--card-bg,white);border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:16px;">
+            <div>
+                <h3 style="color:var(--text-color,#1A4325);font-size:16px;margin:0 0 4px;display:flex;align-items:center;gap:8px;">${icon('clipboard')} ${__('Website Products')}</h3>
+                <p style="font-size:12px;color:var(--text-muted,#888);margin:0;">${__('The products published on the Odoo website — edit them here and they change on the shop.')}</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <input id="odoo-wp-search" type="text" placeholder="${escapeHtml(__('Search products...'))}" value="${escapeHtml(_odooWebProducts.search || '')}" oninput="searchOdooWebsiteProducts()" style="border:1.5px solid var(--border-color,#ddd);padding:8px 12px;border-radius:7px;font-size:13px;outline:none;min-width:210px;background:var(--card-bg,white);color:var(--text-color,#333);">
+                <button onclick="searchOdooWebsiteProducts()" style="background:#1A4325;color:white;border:none;padding:8px 16px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;">${icon('search')} ${__('Search')}</button>
+                <button onclick="loadOdooWebsiteProducts()" style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:8px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">${icon('refresh')} ${__('Refresh')}</button>
+            </div>
+        </div>
+        <div id="odoo-wp-table"></div>
+    </div>`;
+    await loadOdooWebsiteProducts();
+}
+
+function searchOdooWebsiteProducts() {
+    if (_odooWebSearchTimer) clearTimeout(_odooWebSearchTimer);
+    _odooWebSearchTimer = setTimeout(() => loadOdooWebsiteProducts(), 350);
+}
+
+async function loadOdooWebsiteProducts() {
+    const table = document.getElementById('odoo-wp-table');
+    if (!table) return;
+    const search = _odooWebSearchTerm();
+    table.innerHTML = '<span style="color:#888;font-size:13px;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> ' + escapeHtml(__('Loading products…')) + '</span>';
+    try {
+        const d = await odooFetch('GET', '/website/products?per_page=200&search=' + encodeURIComponent(search));
+        const products = d.products || [];
+        _odooWebProducts = { products, total: d.total || 0, search };
+        if (!products.length) {
+            table.innerHTML = '<div style="padding:28px;text-align:center;color:var(--text-muted,#888);font-size:13px;">' + icon('package') + ' ' + escapeHtml(search
+                ? __('No published products match your search.')
+                : __('No published products yet — publish a product in Odoo and it will show up here.')) + '</div>';
+            return;
+        }
+        table.innerHTML = `<div style="overflow-x:auto;"><table class="data-table" style="width:100%;font-size:13px;">
+            <thead><tr><th>${escapeHtml(__('Image'))}</th><th>${escapeHtml(__('Product'))}</th><th>${escapeHtml(__('SKU'))}</th><th>${escapeHtml(__('Price'))}</th><th>${escapeHtml(__('Cost'))}</th><th>${escapeHtml(__('Stock'))}</th><th>${escapeHtml(__('Categories'))}</th><th>${escapeHtml(__('Status'))}</th><th>${escapeHtml(__('Actions'))}</th></tr></thead>
+            <tbody>${products.map(p => {
+                const img = p.image || '';
+                const cats = (p.categoryNames || []).join(', ');
+                const siteLink = p.siteUrl && p.url ? p.siteUrl + p.url : '';
+                const pubColor = p.published ? '#2E7D32' : '#c62828';
+                return `<tr>
+                    <td>${img ? '<img src="' + escapeHtml(img) + '" style="width:40px;height:40px;object-fit:cover;border-radius:4px;" onerror="this.style.visibility=\'hidden\'">' : '—'}</td>
+                    <td><strong>${escapeHtml(p.name || '')}</strong>${siteLink ? '<br><a href="' + escapeHtml(siteLink) + '" target="_blank" rel="noopener" style="font-size:11px;color:#1565C0;">' + escapeHtml(p.url || '') + '</a>' : ''}</td>
+                    <td style="font-family:monospace;font-size:12px;">${escapeHtml(p.sku || '') || '—'}</td>
+                    <td>${escapeHtml(_odooFmtNum(p.price))}</td>
+                    <td style="color:var(--text-muted,#888);">${escapeHtml(_odooFmtNum(p.cost))}</td>
+                    <td>${escapeHtml(_odooFmtNum(p.stock))}</td>
+                    <td style="font-size:12px;">${escapeHtml(cats) || '—'}</td>
+                    <td><span style="color:${pubColor};font-weight:600;font-size:12px;">${escapeHtml(p.published ? __('Published') : __('Unpublished'))}</span></td>
+                    <td style="white-space:nowrap;">
+                        <button onclick="editOdooWebsiteProduct(${p.id})" style="background:#1565C0;color:white;border:none;padding:5px 12px;border-radius:7px;cursor:pointer;font-size:11px;font-weight:700;">${escapeHtml(__('Edit'))}</button>
+                    </td>
+                </tr>`;
+            }).join('')}</tbody>
+        </table></div>
+        <div style="margin-top:8px;font-size:12px;color:var(--text-muted,#888);">${escapeHtml(__('{shown} of {total}').replace('{shown}', products.length).replace('{total}', _odooWebProducts.total))}</div>`;
+    } catch (e) {
+        table.innerHTML = '<span style="color:#c62828;font-size:13px;">' + icon('cross') + ' ' + escapeHtml(e.message) + '</span>';
+    }
+}
+
+async function editOdooWebsiteProduct(id) {
+    try {
+        const d = await odooFetch('GET', '/website/products/' + id);
+        const p = d.product;
+        if (!p || !p.id) { toast(__('Product not found'), 'error'); return; }
+        let cats = [];
+        try {
+            const cd = await odooFetch('GET', '/website/categories');
+            cats = cd.categories || [];
+        } catch (e) { /* the categories are optional — the rest still works */ }
+        const selected = Array.isArray(p.categories) ? p.categories.map(Number) : [];
+        const bigImg = p.imageLarge || p.image || '';
+        const html = `
+        <div style="background:var(--card-bg,white);border-radius:12px;max-width:760px;width:100%;max-height:90vh;overflow-y:auto;">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 24px;border-bottom:2px solid #1A4325;position:sticky;top:0;background:var(--card-bg,white);z-index:1;">
+                <h2 style="margin:0;font-size:18px;color:var(--text-color,#1A4325);">${icon('pencil')} ${escapeHtml(__('Edit website product'))}: ${escapeHtml(p.name || '')}</h2>
+                <button onclick="closeModalShell()" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--text-muted,#888);line-height:1;">×</button>
+            </div>
+            <div style="padding:20px 24px;">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                    <div style="grid-column:1/-1;">
+                        <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${escapeHtml(__('Product name'))}</label>
+                        <input id="odoo-wp-name" type="text" value="${escapeHtml(p.name || '')}" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;background:var(--card-bg,white);color:var(--text-color,#333);">
+                    </div>
+                    <div>
+                        <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${escapeHtml(__('SKU'))}</label>
+                        <input id="odoo-wp-sku" type="text" value="${escapeHtml(p.sku || '')}" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;background:var(--card-bg,white);color:var(--text-color,#333);">
+                    </div>
+                    <div>
+                        <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${escapeHtml(__('Status'))}</label>
+                        <label style="display:flex;align-items:center;gap:8px;font-size:13px;padding:9px 0;">
+                            <input id="odoo-wp-published" type="checkbox" ${p.published ? 'checked' : ''} style="width:17px;height:17px;">
+                            <span>${escapeHtml(__('Published on the website'))}</span>
+                        </label>
+                    </div>
+                    <div>
+                        <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${escapeHtml(__('Price'))}</label>
+                        <input id="odoo-wp-price" type="number" step="0.01" value="${escapeHtml(String(p.price || 0))}" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;background:var(--card-bg,white);color:var(--text-color,#333);">
+                    </div>
+                    <div>
+                        <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${escapeHtml(__('Cost'))}</label>
+                        <input id="odoo-wp-cost" type="number" step="0.01" value="${escapeHtml(String(p.cost || 0))}" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;background:var(--card-bg,white);color:var(--text-color,#333);">
+                    </div>
+                    <div style="grid-column:1/-1;">
+                        <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${escapeHtml(__('Website categories'))}</label>
+                        <select id="odoo-wp-categories" multiple size="6" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:7px 10px;border-radius:7px;font-size:13px;outline:none;background:var(--card-bg,white);color:var(--text-color,#333);">
+                            ${cats.map(c => `<option value="${c.id}"${selected.indexOf(Number(c.id)) !== -1 ? ' selected' : ''}>${escapeHtml(c.name || '')}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div style="grid-column:1/-1;">
+                        <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${escapeHtml(__('Image'))}</label>
+                        <div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;">
+                            <div id="odoo-wp-image-preview" style="width:120px;height:120px;border:1.5px solid var(--border-color,#ddd);border-radius:8px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:var(--card-bg,white);">
+                                ${bigImg ? '<img src="' + escapeHtml(bigImg) + '" style="width:100%;height:100%;object-fit:contain;" onerror="this.parentNode.innerHTML=\'<span style=\'color:#aaa;font-size:11px;\'>' + escapeHtml(__('No image')) + '</span>\'">' : '<span style="color:#aaa;font-size:11px;">' + escapeHtml(__('No image')) + '</span>'}
+                            </div>
+                            <div style="flex:1;min-width:200px;">
+                                <input id="odoo-wp-image" type="file" accept="image/*" onchange="previewOdooWebsiteImage(this)" style="font-size:12px;">
+                                <p style="font-size:11px;color:var(--text-muted,#888);margin:6px 0 0;">${escapeHtml(__('Choose a new image — it replaces the current one on the website.'))}</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="grid-column:1/-1;">
+                        <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${escapeHtml(__('Description'))}</label>
+                        <textarea id="odoo-wp-description" rows="5" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);">${escapeHtml(p.description || '')}</textarea>
+                    </div>
+                </div>
+                <div style="margin-top:20px;display:flex;gap:10px;justify-content:flex-end;">
+                    <button onclick="closeModalShell()" style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:10px 18px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;">${escapeHtml(__('Cancel'))}</button>
+                    <button id="odoo-wp-save" onclick="saveOdooWebsiteProduct(${p.id})" style="background:#1A4325;color:white;border:none;padding:10px 24px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;">${escapeHtml(__('Save'))}</button>
+                </div>
+            </div>
+        </div>`;
+        openModalShell(html);
+    } catch (e) {
+        toast(__('Could not open the product') + ': ' + e.message, 'error');
+    }
+}
+
+/* Preview the picked file before saving it. */
+function previewOdooWebsiteImage(input) {
+    const file = input && input.files && input.files[0];
+    const box = document.getElementById('odoo-wp-image-preview');
+    if (!file || !box) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        box.innerHTML = '<img src="' + ev.target.result + '" style="width:100%;height:100%;object-fit:contain;">';
+    };
+    reader.readAsDataURL(file);
+}
+
+function _odooReadFileAsDataUri(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => resolve(ev.target.result);
+        reader.onerror = () => reject(new Error('Could not read the image file'));
+        reader.readAsDataURL(file);
+    });
+}
+
+async function saveOdooWebsiteProduct(id) {
+    const val = (elmId) => {
+        const el = document.getElementById(elmId);
+        return el && el.value != null ? el.value : '';
+    };
+    const body = {
+        name: String(val('odoo-wp-name')).trim(),
+        sku: String(val('odoo-wp-sku')).trim(),
+        price: Number(val('odoo-wp-price')),
+        cost: Number(val('odoo-wp-cost')),
+        description: String(val('odoo-wp-description')),
+        published: !!(document.getElementById('odoo-wp-published') || {}).checked
+    };
+    const sel = document.getElementById('odoo-wp-categories');
+    body.categoryIds = sel && sel.selectedOptions
+        ? Array.from(sel.selectedOptions).map(o => Number(o.value)).filter(n => !isNaN(n))
+        : [];
+
+    const saveBtn = document.getElementById('odoo-wp-save');
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = __('Saving…'); }
+
+    try {
+        const fileInput = document.getElementById('odoo-wp-image');
+        const file = fileInput && fileInput.files && fileInput.files[0];
+        if (file) body.image = await _odooReadFileAsDataUri(file);
+        await odooFetch('PUT', '/website/products/' + id, body);
+        toast(__('Product updated'));
+        closeModalShell();
+        await loadOdooWebsiteProducts();
+    } catch (e) {
+        toast(__('Save failed: ') + e.message, 'error');
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = __('Save'); }
+    }
 }
 
 // ── Customers Sync ────────────────────────

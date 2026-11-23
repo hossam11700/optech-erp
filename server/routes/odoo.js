@@ -461,6 +461,8 @@ function _websiteProductView(p, categoryNames, host) {
     cost: typeof p.standard_price === 'number' ? p.standard_price : 0,
     stock: typeof p.qty_available === 'number' ? p.qty_available : 0,
     image: host + '/web/image/product.template/' + p.id + '/image_128',
+    imageLarge: host + '/web/image/product.template/' + p.id + '/image_1024',
+    siteUrl: host,
     url: p.website_url || '',
     categories: Array.isArray(p.public_categ_ids) ? p.public_categ_ids : [],
     categoryNames: categoryNames || [],
