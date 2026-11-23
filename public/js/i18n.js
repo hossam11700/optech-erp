@@ -14,7 +14,7 @@
     "CSV": "CSV",
     "Import": "استيراد",
     "Sort by": "ترتيب حسب",
-    "Default order": "الترتيب الافتراضي",
+    "Original order": "الترتيب الأصلي",
     "Sort direction": "اتجاه الترتيب",
     "Ascending": "تصاعدي",
     "Descending": "تنازلي",

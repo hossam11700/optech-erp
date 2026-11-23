@@ -239,9 +239,34 @@
 
   /* ── State ─────────────────────────────────────────────────────── */
 
+  /* The default order of a list is its DATE column, newest first: the
+     question a business list is opened for is almost always "what is new?".
+     A list without a date column keeps the order the data came in.
+     "Original order" stays available in the dropdown for anyone who wants
+     the raw insertion order. */
+  function _defaultSort(def) {
+    var cols = (def && def.cols) || [];
+    for (var i = 0; i < cols.length; i++) {
+      if (cols[i].type === 'date') return { col: cols[i].i, dir: 'desc' };
+    }
+    return { col: -1, dir: 'asc' };
+  }
+
   function _state(id) {
-    if (!window._listState[id]) window._listState[id] = { col: -1, dir: 'asc' };
+    if (!window._listState[id]) {
+      var d = _defaultSort(LC_DEFS[id]);
+      window._listState[id] = { col: d.col, dir: d.dir };
+    }
     return window._listState[id];
+  }
+
+  /* Reset means "back to how this list opens", not "back to whatever the
+     database happened to return first". */
+  function _resetState(def, state) {
+    var d = _defaultSort(def);
+    state.col = d.col;
+    state.dir = d.dir;
+    return state;
   }
 
   /* ── Toolbar ───────────────────────────────────────────────────── */
@@ -277,7 +302,7 @@
     sel.setAttribute('aria-label', _t('Sort by'));
     var none = document.createElement('option');
     none.value = '-1';
-    none.textContent = _t('Default order');
+    none.textContent = _t('Original order');
     sel.appendChild(none);
 
     var head = table.tHead && table.tHead.rows[0];
@@ -342,9 +367,8 @@
 
     reset.addEventListener('click', function () {
       var st = _state(table.id);
-      st.col = -1;
-      st.dir = 'asc';
-      _restoreOrder(table);
+      _resetState(def, st);
+      _applySort(table, def, st);
       if (def.filter) {
         var input = document.querySelector('[oninput^="' + def.filter + '"]');
         if (input) input.value = '';
@@ -521,7 +545,10 @@
     _num: _num,
     _date: _date,
     _cellVal: _cellVal,
-    _compare: _compare
+    _compare: _compare,
+    _defaultSort: _defaultSort,
+    _resetState: _resetState,
+    _state: _state
   };
 
   /* ── React to every re-render ──────────────────────────────────── */

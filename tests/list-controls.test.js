@@ -146,7 +146,7 @@ test('every registered table id is actually rendered somewhere', () => {
 });
 
 test('new UI strings have Arabic translations', () => {
-  for (const key of ['Sort by', 'Default order', 'Sort direction', 'Ascending', 'Descending', '{shown} of {total}']) {
+  for (const key of ['Sort by', 'Original order', 'Sort direction', 'Ascending', 'Descending', '{shown} of {total}']) {
     assert.ok(I18N_SRC.includes(`"${key}":`), `AR key present for "${key}"`);
   }
   assert.ok(I18N_SRC.includes('"Reset":'), 'AR key present for "Reset" (reused)');
@@ -405,4 +405,62 @@ test('inventory search state is reset on section entry', () => {
   const tab = extractFn(INV_SRC, 'renderInvTab');
   assert.ok(tab.includes("LC.search('inv-items-table'"),
     'a tab/category switch re-applies an active query');
+});
+
+// ── 7. default order is the date column ─────────────────────────────────────
+
+test('a list with a date column defaults to that column, newest first', () => {
+  const { LC, defs } = boot();
+  const expected = {
+    'inv-table': 2,                 // #, Client, Date
+    'q-table': 2,                   // #, Client, Date, Valid Until
+    'rec-table': 3,                 // Ref No., From, Amount, Date
+    'leads-tbl': 8,                 // ... Close Date
+    'inv-movements-table': 0,       // Date first
+    'po-table': 1,                  // PO#, Date
+    'purch-table': 1,               // #, Date
+    'dispatch-list-table': 1        // رقم, التاريخ
+  };
+  for (const [id, col] of Object.entries(expected)) {
+    const d = LC._defaultSort(defs[id]);
+    /* scalar compare: the object comes from the vm sandbox, so its
+       prototype is not the host realm's and deepStrictEqual would fail */
+    assert.strictEqual(d.col, col, `${id} opens sorted by its date column (index ${col})`);
+    assert.strictEqual(d.dir, 'desc', `${id} opens newest first`);
+  }
+});
+
+test('a list without a date column keeps the order the data came in', () => {
+  const { LC, defs } = boot();
+  for (const id of ['customers-table', 'inv-items-table', 'inv-lowstock-table']) {
+    const d = LC._defaultSort(defs[id]);
+    assert.strictEqual(d.col, -1, `${id} has no date column, so it keeps the original order`);
+    assert.strictEqual(d.dir, 'asc');
+  }
+});
+
+test('the stored sort state starts on the default date column', () => {
+  const { LC } = boot();
+  const inv = LC._state('inv-table');
+  assert.strictEqual(inv.col, 2, 'a fresh list starts on its date column');
+  assert.strictEqual(inv.dir, 'desc');
+  const cust = LC._state('customers-table');
+  assert.strictEqual(cust.col, -1, 'a list without a date column starts on the original order');
+  assert.strictEqual(cust.dir, 'asc');
+});
+
+test('Reset puts the list back on its default (date) order', () => {
+  const { LC, defs } = boot();
+  const st = { col: 4, dir: 'asc' };
+  LC._resetState(defs['purch-table'], st);
+  assert.deepStrictEqual(st, { col: 1, dir: 'desc' },
+    'Reset returns to the date default, not to the raw insertion order');
+});
+
+test('the toolbar offers the original order next to the date default', () => {
+  /* "Original order" = the order the rows were rendered in; the default
+     (date, newest first) is what the list opens with. */
+  assert.ok(LC_SRC.includes("none.textContent = _t('Original order')"),
+    'the -1 option is labelled as the original order');
+  assert.ok(I18N_SRC.includes('"Original order":'), 'Arabic translation present');
 });

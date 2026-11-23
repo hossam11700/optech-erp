@@ -54,12 +54,13 @@ function switchOdooTab(t) {
 // ── Settings ──────────────────────────────
 
 async function renderOdooSettings(el) {
-    let cfg = { host: '', database: '', username: '', password: '' };
-    try { const d = await odooFetch('GET', '/config'); cfg = d.config || cfg; } catch {}
+    let cfg = { host: '', database: '', username: '', password: '', authMode: 'auto' };
+    try { const d = await odooFetch('GET', '/config'); cfg = Object.assign(cfg, d.config || {}); } catch {}
+    const mode = ['auto', 'key', 'password'].includes(cfg.authMode) ? cfg.authMode : 'auto';
     el.innerHTML = `
     <div style="background:var(--card-bg,white);border-radius:12px;padding:24px;max-width:600px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
         <h3 style="color:var(--text-color,#1A4325);font-size:16px;margin-bottom:20px;display:flex;align-items:center;gap:8px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> Odoo API Settings</h3>
-        <p style="font-size:12px;color:var(--text-muted,#888);margin-bottom:16px;">Enter your Odoo instance credentials. Requires JSON-RPC access enabled on your Odoo server.</p>
+        <p style="font-size:12px;color:var(--text-muted,#888);margin-bottom:16px;">Odoo 19: paste an <strong>API key</strong> (Preferences → Account Security → New API Key) — it is sent as a bearer token to the JSON-2 API, no login attempt and no lock-out. Older Odoo (≤ 18): use the account password.</p>
         <div style="display:flex;flex-direction:column;gap:14px;">
             <div><label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Odoo Host URL</label>
             <input id="odoo-host" type="text" value="${escapeHtml(cfg.host)}" placeholder="https://my.odoo.com" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);"></div>
@@ -67,8 +68,14 @@ async function renderOdooSettings(el) {
             <input id="odoo-db" type="text" value="${escapeHtml(cfg.database)}" placeholder="database_name" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);"></div>
             <div><label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Username / Email</label>
             <input id="odoo-user" type="text" value="${escapeHtml(cfg.username)}" placeholder="admin@example.com" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);"></div>
-            <div><label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Password / API Key</label>
+            <div><label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">API Key / Password</label>
             <input id="odoo-pass" type="password" value="${escapeHtml(cfg.password || '')}" placeholder="••••••••" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);"></div>
+            <div><label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">Authentication</label>
+            <select id="odoo-auth-mode" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;font-family:inherit;background:var(--card-bg,white);color:var(--text-color,#333);">
+                <option value="auto"${mode === 'auto' ? ' selected' : ''}>Auto — detect API key (recommended)</option>
+                <option value="key"${mode === 'key' ? ' selected' : ''}>API key — Odoo 19+ JSON-2</option>
+                <option value="password"${mode === 'password' ? ' selected' : ''}>Password — Odoo ≤ 18 session login</option>
+            </select></div>
             <div style="display:flex;gap:10px;margin-top:6px;">
                 <button onclick="saveOdooConfig()" style="background:#1A4325;color:white;border:none;padding:10px 24px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> Save</button>
                 <button onclick="testOdooConnection()" style="background:#1565C0;color:white;border:none;padding:10px 20px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Test Connection</button>
@@ -86,6 +93,7 @@ async function saveOdooConfig() {
     const database = document.getElementById('odoo-db').value.trim();
     const username = document.getElementById('odoo-user').value.trim();
     const password = document.getElementById('odoo-pass').value.trim();
+    const authMode = (document.getElementById('odoo-auth-mode') || {}).value || 'auto';
     if (!host) { toast('Host URL is required', 'error'); return; }
     if (!database) { toast('Database name is required', 'error'); return; }
     if (!username) { toast('Username is required', 'error'); return; }
@@ -93,7 +101,7 @@ async function saveOdooConfig() {
     const btn = document.querySelector('#odoo-content button:first-of-type');
     if (btn) { btn.innerHTML = '<span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Saving...'; btn.disabled = true; }
     try {
-        await odooFetch('POST', '/config', { host, database, username, password });
+        await odooFetch('POST', '/config', { host, database, username, password, authMode });
         toast('Odoo configuration saved');
         switchOdooTab('settings');
     } catch (e) {
@@ -109,13 +117,14 @@ async function testOdooConnection() {
     const database = document.getElementById('odoo-db').value.trim();
     const username = document.getElementById('odoo-user').value.trim();
     const password = document.getElementById('odoo-pass').value.trim();
+    const authMode = (document.getElementById('odoo-auth-mode') || {}).value || 'auto';
     if (!host || !database || !username || !password) {
         statusEl.innerHTML = '<span style="color:#c62828;font-size:13px;">' + icon('cross') + ' Fill in all fields before testing</span>';
         return;
     }
     statusEl.innerHTML = '<span style="color:#888;font-size:13px;"><span style="display:inline-block;width:1em;height:1em;border:2px solid transparent;border-top-color:currentColor;border-radius:50%;animation:spin .6s linear infinite;vertical-align:-.15em"></span> Testing connection...</span>';
     try {
-        await odooFetch('POST', '/config', { host, database, username, password });
+        await odooFetch('POST', '/config', { host, database, username, password, authMode });
         const d = await odooFetch('POST', '/test');
         statusEl.innerHTML = '<span style="color:#2E7D32;font-size:13px;">' + icon('check') + ' ' + escapeHtml(d.message) + '</span>';
         switchOdooTab('settings');

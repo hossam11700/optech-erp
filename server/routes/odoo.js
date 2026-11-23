@@ -30,6 +30,77 @@ function maskConfig(cfg) {
 
 let _odooSession = null;
 
+/* ── Auth mode ──────────────────────────────────────────────────────────────
+   Odoo 19 replaced "log in with a password" for integrations with an API
+   key sent as a bearer token against the JSON-2 endpoint. The credential we
+   had stored IS such a key (40 hex chars) — it was being sent to the legacy
+   password login, Odoo rejected it with AccessDenied, and the retry loop
+   kept re-authenticating until Odoo's own login cooldown ("Too many login
+   failures") locked the database.
+
+   A 40-hex credential is therefore treated as an API key; anything else is
+   treated as a password for older instances (self-hosted Odoo <= 18), which
+   still use the session login. `authMode` in the settings overrides the
+   detection. */
+function _isApiKey(secret) {
+  return /^[0-9a-f]{40}$/i.test(String(secret || '').trim());
+}
+
+function _authMode(cfg) {
+  const mode = (cfg && cfg.authMode) || 'auto';
+  if (mode === 'key' || mode === 'password') return mode;
+  return _isApiKey(cfg && cfg.password) ? 'key' : 'password';
+}
+
+/* ── JSON-2 transport (Odoo 19) ─────────────────────────────────────────────
+   POST {host}/json/2/{model}/{method}
+   Authorization: bearer <API key>
+   X-Odoo-Database: <database>
+   Body: the method's arguments, all NAMED (plus ids / context). */
+function _json2Error(model, method, status, data) {
+  const name = (data && data.name) || '';
+  const msg = (data && data.message) || ('HTTP ' + status);
+  if (status === 401) {
+    if (/apikey|api key/i.test(msg + ' ' + name)) {
+      return new Error(`Odoo API key rejected (${model}.${method}): ${msg}. Create a new API key in Odoo (Preferences -> Account Security -> New API Key) and paste it into the Odoo settings.`);
+    }
+    return new Error(`Odoo authentication failed (${model}.${method}): ${msg}. Check the API key, the database name and the host URL.`);
+  }
+  if (status === 403 || /AccessError|AccessDenied/i.test(name + ' ' + msg)) {
+    return new Error(`Odoo Permission Error (${model}.${method}): ${msg}. The Odoo user needs the rights for "${model}" — check Settings -> Users & Companies -> Users.`);
+  }
+  if (status === 422) {
+    return new Error(`Odoo rejected the request (${model}.${method}): ${msg}`);
+  }
+  return new Error(`Odoo API error (${model}.${method}): ${msg}`);
+}
+
+async function odooCall(model, method, params) {
+  const cfg = getConfig();
+  if (!cfg.host || !cfg.database || !cfg.password) throw new Error('Odoo not configured');
+  const baseUrl = cfg.host.replace(/\/+$/, '');
+  const body = {};
+  Object.keys(params || {}).forEach(k => {
+    if (params[k] !== undefined && params[k] !== null) body[k] = params[k];
+  });
+  const res = await fetch(baseUrl + '/json/2/' + model + '/' + method, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'bearer ' + cfg.password,
+      'X-Odoo-Database': cfg.database,
+      'User-Agent': 'optech-erp/1.0'
+    },
+    body: JSON.stringify(body)
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (_) { data = null; }
+  if (!res.ok) throw _json2Error(model, method, res.status, data);
+  return data;
+}
+
+/* ── Legacy transport (Odoo <= 18): session login + call_kw ─────────────── */
 async function odooLogin() {
   const cfg = getConfig();
   if (!cfg.host || !cfg.database || !cfg.username || !cfg.password) {
@@ -45,8 +116,14 @@ async function odooLogin() {
       id: Date.now()
     })
   });
-  const data = await res.json();
-  if (data.error) throw new Error(data.error.data?.message || data.error.message || 'Odoo request failed');
+  const data = await res.json().catch(() => ({}));
+  if (data.error) {
+    const msg = data.error.data?.message || data.error.message || 'Odoo request failed';
+    if (/too many login failures/i.test(msg)) {
+      throw new Error(`Odoo login is temporarily blocked: ${msg} — wait a minute, then check the credentials in the Odoo settings.`);
+    }
+    throw new Error(`Odoo login failed (invalid credentials): ${msg}`);
+  }
   const setCookieHeader = res.headers.get('set-cookie') || '';
   let finalCookie = '';
   if (typeof res.headers.getSetCookie === 'function') {
@@ -60,13 +137,14 @@ async function odooLogin() {
       .join('; ');
   }
   const uid = data.result?.uid;
-  if (!uid) throw new Error('Odoo authentication failed');
+  if (!uid) throw new Error('Odoo authentication failed — check the username and password.');
   _odooSession = { cookie: finalCookie, uid };
   logger.info('odoo.login', { uid, cookiePresent: !!finalCookie });
   return _odooSession;
 }
 
-async function odooFetch(model, method, args, kwargs, _retries = 2) {
+async function odooFetch(model, method, args, kwargs, _retried) {
+  const retried = _retried === true;
   if (!_odooSession) await odooLogin();
   const cfg = getConfig();
   const baseUrl = cfg.host.replace(/\/+$/, '');
@@ -79,21 +157,64 @@ async function odooFetch(model, method, args, kwargs, _retries = 2) {
       id: Date.now()
     })
   });
-  const data = await res.json();
+  const data = await res.json().catch(() => ({}));
   if (data.error) {
     const msg = data.error.data?.message || data.error.message || 'Odoo request failed';
-    if (_retries > 0 && (msg.includes('session') || msg.includes('AccessDenied') || msg.includes('Access Denied') || res.status === 401)) {
+    const name = data.error.data?.name || '';
+    const isAccess = /AccessError|AccessDenied|Access Denied/i.test(name + ' ' + msg);
+    const sessionGone = /SessionExpired|Session Expired|user is not connected/i.test(msg + ' ' + name)
+      || (res.status === 401 && !isAccess);
+
+    /* Only a genuinely expired session is worth another login. Re-logging
+       in on an access error is what hammered Odoo into the login cooldown. */
+    if (sessionGone && !retried) {
       _odooSession = null;
       await odooLogin();
-      return odooFetch(model, method, args, kwargs, _retries - 1);
+      return odooFetch(model, method, args, kwargs, true);
     }
-
-    if (msg.includes('AccessDenied') || msg.includes('Access Denied')) {
-      throw new Error(`Odoo Permission Error (${model}.${method}): The authenticated user does not have sufficient access rights to perform this action. Please check "Settings -> Users & Companies -> Users" in Odoo and ensure the user has the required groups and Access Rights for the "${model}" model.`);
+    if (isAccess) {
+      throw new Error(`Odoo Permission Error (${model}.${method}): ${msg}. The Odoo user needs the rights for "${model}" — check Settings -> Users & Companies -> Users.`);
     }
     throw new Error(`Odoo API error (${model}.${method}): ` + msg);
   }
   return data.result;
+}
+
+/* ── One call, either transport ───────────────────────────────────────────
+   Named arguments everywhere (ids / domain / fields / vals / vals_list /
+   limit / offset / order). JSON-2 uses them as-is; the legacy transport
+   translates them into the positional call_kw signature. */
+function _pick(obj, keys) {
+  const out = {};
+  keys.forEach(k => { if (obj[k] !== undefined && obj[k] !== null) out[k] = obj[k]; });
+  return out;
+}
+
+function _legacyArgs(method, params) {
+  const p = params || {};
+  switch (method) {
+    case 'search':
+      return { args: [p.domain || []], kwargs: _pick(p, ['offset', 'limit', 'order', 'count']) };
+    case 'search_read':
+      return { args: [p.domain || [], p.fields || []], kwargs: _pick(p, ['offset', 'limit', 'order', 'count']) };
+    case 'read':
+      return { args: [p.ids || [], p.fields || []], kwargs: {} };
+    case 'create':
+      return { args: [p.vals_list || (p.vals ? [p.vals] : [])], kwargs: {} };
+    case 'write':
+      return { args: [p.ids || [], p.vals || {}], kwargs: {} };
+    case 'unlink':
+      return { args: [p.ids || []], kwargs: {} };
+    default:
+      return { args: [], kwargs: p };
+  }
+}
+
+async function odooRpc(model, method, params) {
+  const cfg = getConfig();
+  if (_authMode(cfg) === 'key') return odooCall(model, method, params);
+  const legacy = _legacyArgs(method, params);
+  return odooFetch(model, method, legacy.args, legacy.kwargs);
 }
 
 // ── Config ────────────────────────────────
@@ -103,19 +224,25 @@ router.get('/config', requireAuth, (req, res) => {
 });
 
 router.post('/config', requireAdmin, (req, res) => {
-  const { host, database, username, password } = req.body;
+  const { host, database, username, password, authMode } = req.body;
   if (!host) return res.status(400).json({ ok: false, error: 'Host URL is required' });
   if (!database) return res.status(400).json({ ok: false, error: 'Database name is required' });
   if (!username) return res.status(400).json({ ok: false, error: 'Username is required' });
-  if (!password) return res.status(400).json({ ok: false, error: 'Password is required' });
+  if (!password) return res.status(400).json({ ok: false, error: 'Password or API key is required' });
   let pwd = password;
   if (password.includes('••••')) {
     const existing = getConfig();
     if (existing.password) pwd = existing.password;
   }
-  const cfg = setConfig({ host: host.replace(/\/+$/, ''), database, username, password: pwd });
+  const cfg = setConfig({
+    host: host.replace(/\/+$/, ''),
+    database,
+    username,
+    password: pwd,
+    authMode: ['auto', 'key', 'password'].includes(authMode) ? authMode : 'auto'
+  });
   _odooSession = null;
-  logger.info('odoo.config.saved', { host: cfg.host });
+  logger.info('odoo.config.saved', { host: cfg.host, authMode: cfg.authMode });
   res.json({ ok: true, config: maskConfig(cfg) });
 });
 
@@ -124,6 +251,20 @@ router.post('/config', requireAdmin, (req, res) => {
 router.post('/test', requireAuth, async (req, res) => {
   try {
     _odooSession = null;
+    const cfg = getConfig();
+    if (_authMode(cfg) === 'key') {
+      /* Odoo 19: the API key identifies the user, so there is no session
+         and no login attempt — nothing that can trip the login cooldown. */
+      const ctx = await odooCall('res.users', 'context_get', {});
+      const uid = ctx && ctx.uid;
+      let label = uid ? ('uid ' + uid) : 'the API key owner';
+      if (uid) {
+        const recs = await odooCall('res.users', 'read', { ids: [uid], fields: ['name'] });
+        if (Array.isArray(recs) && recs[0] && recs[0].name) label = recs[0].name;
+      }
+      res.json({ ok: true, message: 'Connected to Odoo as ' + label + ' (API key)' });
+      return;
+    }
     const session = await odooLogin();
     // Use 'read' instead of 'name_get' as name_get is deprecated in Odoo 17+
     // and can cause "Access Denied" errors in some configurations.
@@ -152,16 +293,16 @@ router.post('/sync/products', requireAuth, async (req, res) => {
           type: 'product',
         };
         if (item.sku) {
-          const existing = await odooFetch('product.template', 'search', [[['default_code', '=', item.sku]]]);
+          const existing = await odooRpc('product.template', 'search', { domain: [['default_code', '=', item.sku]] });
           if (Array.isArray(existing) && existing.length > 0) {
-            await odooFetch('product.template', 'write', [existing, productData]);
+            await odooRpc('product.template', 'write', { ids: existing, vals: productData });
             updated++;
           } else {
-            await odooFetch('product.template', 'create', [productData]);
+            await odooRpc('product.template', 'create', { vals_list: [productData] });
             created++;
           }
         } else {
-          await odooFetch('product.template', 'create', [productData]);
+          await odooRpc('product.template', 'create', { vals_list: [productData] });
           created++;
         }
       } catch (e) {
@@ -196,16 +337,16 @@ router.post('/sync/customers', requireAuth, async (req, res) => {
           city: c.city || undefined,
         };
         if (c.email) {
-          const existing = await odooFetch('res.partner', 'search', [[['email', '=', c.email]]]);
+          const existing = await odooRpc('res.partner', 'search', { domain: [['email', '=', c.email]] });
           if (Array.isArray(existing) && existing.length > 0) {
-            await odooFetch('res.partner', 'write', [existing, partnerData]);
+            await odooRpc('res.partner', 'write', { ids: existing, vals: partnerData });
             updated++;
           } else {
-            await odooFetch('res.partner', 'create', [partnerData]);
+            await odooRpc('res.partner', 'create', { vals_list: [partnerData] });
             created++;
           }
         } else {
-          await odooFetch('res.partner', 'create', [partnerData]);
+          await odooRpc('res.partner', 'create', { vals_list: [partnerData] });
           created++;
         }
       } catch (e) {
@@ -229,14 +370,14 @@ router.post('/sync/customers', requireAuth, async (req, res) => {
 router.post('/sync/products/import', requireAuth, async (req, res) => {
   logger.info('odoo.import.products.start');
   try {
-    const ids = await odooFetch('product.template', 'search', [[]], { limit: 10000 });
-    const products = await odooFetch('product.template', 'read', [ids, ['name', 'default_code', 'list_price', 'standard_price', 'qty_available', 'description_sale', 'categ_id']]);
+    const ids = await odooRpc('product.template', 'search', { domain: [], limit: 10000 });
+    const products = ids.length ? await odooRpc('product.template', 'read', { ids, fields: ['name', 'default_code', 'list_price', 'standard_price', 'qty_available', 'description_sale', 'categ_id'] }) : [];
     let imported = 0, updated = 0, errors = 0;
     const inventory = db.collection('inventory');
     for (const p of products) {
       try {
         const existing = inventory.findIndex(x => x.sku && x.sku.toLowerCase() === (p.default_code || '').toLowerCase());
-        const catName = p.categ_id ? (await odooFetch('product.category', 'read', [[p.categ_id[0]], ['name']])) : null;
+        const catName = p.categ_id ? (await odooRpc('product.category', 'read', { ids: [p.categ_id[0]], fields: ['name'] })) : null;
         const rec = {
           name: p.name || '',
           sku: p.default_code || '',
@@ -283,8 +424,8 @@ router.get('/orders', requireAuth, async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const perPage = Math.min(parseInt(req.query.per_page) || 20, 100);
-    const ids = await odooFetch('sale.order', 'search', [[]], { offset: (page - 1) * perPage, limit: perPage, order: 'id desc' });
-    const orders = ids.length ? await odooFetch('sale.order', 'read', [ids, ['name', 'partner_id', 'amount_total', 'date_order', 'state', 'order_line', 'note']]) : [];
+    const ids = await odooRpc('sale.order', 'search', { domain: [], offset: (page - 1) * perPage, limit: perPage, order: 'id desc' });
+    const orders = ids.length ? await odooRpc('sale.order', 'read', { ids, fields: ['name', 'partner_id', 'amount_total', 'date_order', 'state', 'order_line', 'note'] }) : [];
     res.json({ ok: true, orders: Array.isArray(orders) ? orders : [], page, perPage });
   } catch (e) {
     logger.warn('odoo.orders.list.error', e.message);
@@ -298,8 +439,8 @@ router.get('/orders/check', requireAuth, async (req, res) => {
   try {
     const cfg = getConfig();
     const lastChecked = cfg.lastCheckedOrderId || 0;
-    const ids = await odooFetch('sale.order', 'search', [[['id', '>', lastChecked]]], { limit: 10, order: 'id desc' });
-    const orders = ids.length ? await odooFetch('sale.order', 'read', [ids, ['id', 'name', 'partner_id', 'amount_total', 'date_order', 'state']]) : [];
+    const ids = await odooRpc('sale.order', 'search', { domain: [['id', '>', lastChecked]], limit: 10, order: 'id desc' });
+    const orders = ids.length ? await odooRpc('sale.order', 'read', { ids, fields: ['id', 'name', 'partner_id', 'amount_total', 'date_order', 'state'] }) : [];
     const maxId = ids.reduce((m, id) => Math.max(m, id), 0);
     cfg.lastCheckedOrderId = maxId;
     setConfig(cfg);
@@ -316,15 +457,15 @@ router.get('/orders/check', requireAuth, async (req, res) => {
 
 router.get('/orders/:id', requireAuth, async (req, res) => {
   try {
-    const order = await odooFetch('sale.order', 'read', [[parseInt(req.params.id)], ['name', 'partner_id', 'amount_total', 'date_order', 'state', 'order_line', 'note', 'invoice_ids', 'payment_term_id']]);
+    const order = await odooRpc('sale.order', 'read', { ids: [parseInt(req.params.id)], fields: ['name', 'partner_id', 'amount_total', 'date_order', 'state', 'order_line', 'note', 'invoice_ids', 'payment_term_id'] });
     if (!order || !order.length) return res.status(404).json({ ok: false, error: 'Order not found' });
     const o = order[0];
     if (o.partner_id) {
-      const partner = await odooFetch('res.partner', 'read', [[o.partner_id[0]], ['name', 'email', 'phone', 'street', 'city', 'country_id']]);
+      const partner = await odooRpc('res.partner', 'read', { ids: [o.partner_id[0]], fields: ['name', 'email', 'phone', 'street', 'city', 'country_id'] });
       o.partner = Array.isArray(partner) ? partner[0] : null;
     }
     if (o.order_line && o.order_line.length) {
-      const lines = await odooFetch('sale.order.line', 'read', [o.order_line, ['product_id', 'name', 'product_uom_qty', 'price_unit', 'price_subtotal']]);
+      const lines = await odooRpc('sale.order.line', 'read', { ids: o.order_line, fields: ['product_id', 'name', 'product_uom_qty', 'price_unit', 'price_subtotal'] });
       o.line_items = Array.isArray(lines) ? lines : [];
     }
     res.json({ ok: true, order: o });
@@ -338,17 +479,17 @@ router.get('/orders/:id', requireAuth, async (req, res) => {
 
 router.post('/orders/:id/import', requireAuth, async (req, res) => {
   try {
-    const result = await odooFetch('sale.order', 'read', [[parseInt(req.params.id)], ['name', 'partner_id', 'amount_total', 'date_order', 'order_line', 'note']]);
+    const result = await odooRpc('sale.order', 'read', { ids: [parseInt(req.params.id)], fields: ['name', 'partner_id', 'amount_total', 'date_order', 'order_line', 'note'] });
     if (!result || !result.length) return res.status(404).json({ ok: false, error: 'Order not found' });
     const order = result[0];
     let partnerName = 'Guest';
     if (order.partner_id) {
-      const partner = await odooFetch('res.partner', 'read', [[order.partner_id[0]], ['name', 'email', 'phone', 'street', 'city', 'country_id']]);
+      const partner = await odooRpc('res.partner', 'read', { ids: [order.partner_id[0]], fields: ['name', 'email', 'phone', 'street', 'city', 'country_id'] });
       if (Array.isArray(partner) && partner[0]) partnerName = partner[0].name || 'Guest';
     }
     let lineItems = [];
     if (order.order_line && order.order_line.length) {
-      const lines = await odooFetch('sale.order.line', 'read', [order.order_line, ['name', 'product_uom_qty', 'price_unit']]);
+      const lines = await odooRpc('sale.order.line', 'read', { ids: order.order_line, fields: ['name', 'product_uom_qty', 'price_unit'] });
       lineItems = (Array.isArray(lines) ? lines : []).map(it => ({
         desc: it.name || 'Item',
         qty: it.product_uom_qty || 1,
@@ -387,6 +528,8 @@ router.post('/orders/:id/import', requireAuth, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.odooRpc = odooRpc;
+module.exports.odooCall = odooCall;
 module.exports.odooFetch = odooFetch;
 module.exports.getConfig = getConfig;
 module.exports.setConfig = setConfig;
