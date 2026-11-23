@@ -75,19 +75,24 @@ function _json2Error(model, method, status, data) {
   return new Error(`Odoo API error (${model}.${method}): ${msg}`);
 }
 
-async function odooCall(model, method, params) {
+/* `opts.key` overrides the bearer token (used to verify a freshly minted
+   key before it replaces the stored one). `null` and `false` are kept in the
+   body: Odoo's key API needs an explicit null scope (a global key) and an
+   explicit null expiration date (a key that never expires). */
+async function odooCall(model, method, params, opts = {}) {
   const cfg = getConfig();
-  if (!cfg.host || !cfg.database || !cfg.password) throw new Error('Odoo not configured');
+  const key = opts.key || cfg.password;
+  if (!cfg.host || !cfg.database || !key) throw new Error('Odoo not configured');
   const baseUrl = cfg.host.replace(/\/+$/, '');
   const body = {};
   Object.keys(params || {}).forEach(k => {
-    if (params[k] !== undefined && params[k] !== null) body[k] = params[k];
+    if (params[k] !== undefined) body[k] = params[k];
   });
   const res = await fetch(baseUrl + '/json/2/' + model + '/' + method, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': 'bearer ' + cfg.password,
+      'Authorization': 'bearer ' + key,
       'X-Odoo-Database': cfg.database,
       'User-Agent': 'optech-erp/1.0'
     },
@@ -273,6 +278,132 @@ router.post('/test', requireAuth, async (req, res) => {
     res.json({ ok: true, message: 'Connected to Odoo: ' + label });
   } catch (e) {
     logger.warn('odoo.test.failed', e.message);
+    res.status(400).json({ ok: false, error: 'Odoo: ' + e.message });
+  }
+});
+
+// ── API key lifecycle ───────────────────
+
+/* Odoo API keys expire. A key that expires silently kills the integration
+   (the 2-minute order poll starts failing with 401) — so the ERP watches its
+   own key and mints a replacement before that can happen.
+
+   Odoo 19 supports this officially:
+     POST /json/2/res.users.apikeys/generate  {key, scope, name, expiration_date}
+     POST /json/2/res.users.apikeys/revoke    {key}
+   `expiration_date: null` is stored as NULL → the key never expires (the ERP
+   user is a system user, so Odoo's duration limits do not apply). The order
+   is Odoo's own: generate the new key, store it, then revoke the previous one.
+   Here the new key is additionally verified before the old one is touched. */
+const KEY_ROTATION_WINDOW_DAYS = 14;
+
+function _parseOdooDate(value) {
+  if (!value) return null;
+  const s = String(value).replace(' ', 'T');
+  const d = new Date(/[Z+]/.test(s) ? s : s + 'Z');
+  return isNaN(d.getTime()) ? null : d;
+}
+
+async function odooKeyStatus() {
+  const cfg = getConfig();
+  const mode = _authMode(cfg);
+  const base = { authMode: mode, rotatedAt: cfg.keyRotatedAt || null };
+  if (mode !== 'key') {
+    return { ...base, status: 'unknown', active: null, keys: [] };
+  }
+  const ctx = await odooCall('res.users', 'context_get', {});
+  const uid = ctx && ctx.uid;
+  const ids = uid
+    ? await odooCall('res.users.apikeys', 'search', { domain: [['user_id', '=', uid]] })
+    : [];
+  const recs = (ids && ids.length)
+    ? await odooCall('res.users.apikeys', 'read', { ids, fields: ['name', 'create_date', 'expiration_date'] })
+    : [];
+  const keys = (recs || []).map(r => ({
+    id: r.id,
+    name: r.name,
+    created: r.create_date || null,
+    expires: r.expiration_date || null
+  }));
+  const name = cfg.keyName || 'ERP';
+  const active = keys
+    .filter(k => k.name === name)
+    .sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0] || null;
+
+  let status = 'unknown';
+  if (active) {
+    if (!active.expires) {
+      status = 'never';
+    } else {
+      const expires = _parseOdooDate(active.expires);
+      const daysLeft = expires ? Math.floor((expires.getTime() - Date.now()) / 86400000) : null;
+      active.daysLeft = daysLeft;
+      if (daysLeft === null) status = 'unknown';
+      else if (daysLeft <= 0) status = 'expired';
+      else if (daysLeft <= KEY_ROTATION_WINDOW_DAYS) status = 'expiring';
+      else status = 'ok';
+    }
+  }
+  return { ...base, status, active, keys };
+}
+
+async function odooRotateKey() {
+  const cfg = getConfig();
+  if (_authMode(cfg) !== 'key') {
+    throw new Error('API key rotation needs the Odoo 19 API-key mode (set Authentication to "API key").');
+  }
+  const oldKey = cfg.password;
+  const name = cfg.keyName || 'ERP';
+
+  /* scope: null → a global key (access to any rpc).
+     expiration_date: null → stored as NULL → the key never expires. */
+  const newKey = await odooCall('res.users.apikeys', 'generate', {
+    key: oldKey, scope: null, name, expiration_date: null
+  });
+  if (!newKey || typeof newKey !== 'string') {
+    throw new Error('Odoo did not return a new API key.');
+  }
+
+  /* Verify the new key BEFORE the old one is revoked — otherwise a broken
+     key would take the whole integration down. */
+  await odooCall('res.users', 'context_get', {}, { key: newKey });
+
+  const next = { ...cfg, password: newKey, keyName: name, keyRotatedAt: new Date().toISOString() };
+  setConfig(next);
+  _odooSession = null;
+
+  let warning = '';
+  try {
+    await odooCall('res.users.apikeys', 'revoke', { key: oldKey });
+  } catch (e) {
+    warning = ' (the previous key could not be revoked: ' + e.message + ')';
+    logger.warn('odoo.key.revoke.failed', e.message);
+  }
+  logger.info('odoo.key.rotated', { name, at: next.keyRotatedAt });
+  return {
+    ok: true,
+    message: 'New Odoo API key created (never expires); previous key revoked' + warning,
+    status: 'never',
+    rotatedAt: next.keyRotatedAt
+  };
+}
+
+router.get('/key/status', requireAuth, async (req, res) => {
+  try {
+    const st = await odooKeyStatus();
+    res.json({ ok: true, ...st });
+  } catch (e) {
+    logger.warn('odoo.key.status.failed', e.message);
+    res.status(400).json({ ok: false, error: 'Odoo: ' + e.message });
+  }
+});
+
+router.post('/key/rotate', requireAdmin, async (req, res) => {
+  try {
+    const out = await odooRotateKey();
+    res.json(out);
+  } catch (e) {
+    logger.warn('odoo.key.rotate.failed', e.message);
     res.status(400).json({ ok: false, error: 'Odoo: ' + e.message });
   }
 });
@@ -531,6 +662,8 @@ module.exports = router;
 module.exports.odooRpc = odooRpc;
 module.exports.odooCall = odooCall;
 module.exports.odooFetch = odooFetch;
+module.exports.odooKeyStatus = odooKeyStatus;
+module.exports.odooRotateKey = odooRotateKey;
 module.exports.getConfig = getConfig;
 module.exports.setConfig = setConfig;
 module.exports.logger = logger;
