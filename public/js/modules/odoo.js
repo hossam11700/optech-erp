@@ -87,11 +87,79 @@ async function renderOdooSettings(el) {
             </div>
             <div id="odoo-conn-status" style="margin-top:6px;"></div>
         </div>
-    </div>`;
+    </div>
+    <div id="odoo-key-card" style="margin-top:16px;max-width:600px;"></div>`;
     if (_odooConn) {
         document.getElementById('odoo-conn-status').innerHTML = '<span style="color:' + (_odooConn.ok ? '#2E7D32' : '#c62828') + ';font-size:13px;">' + icon(_odooConn.ok ? 'check' : 'cross') + ' ' + escapeHtml(_odooConn.msg) + '</span>';
     } else if (cfg.host && cfg.username) {
         document.getElementById('odoo-conn-status').innerHTML = '<span style="color:#2E7D32;font-size:13px;">' + icon('check') + ' Configuration saved</span>';
+    }
+    renderOdooKeyCard();
+}
+
+/* ── API key lifecycle card ────────────────────────────────────────────────
+   Odoo API keys expire. This card shows whether the key the ERP uses still
+   works, when it expires, and offers a one-click replacement (a new key that
+   never expires). The server also rotates it on its own before it expires. */
+function _odooKeyBadge(st) {
+    if (st.status === 'never') return { color: '#2E7D32', bg: '#E8F5E9', text: __('Never expires') };
+    if (st.status === 'expiring') return { color: '#e65100', bg: '#FFF3E0', text: __('Expires in {days} days').replace('{days}', (st.active && st.active.daysLeft != null) ? st.active.daysLeft : '?') };
+    if (st.status === 'expired') return { color: '#c62828', bg: '#FFEBEE', text: __('Expired') };
+    if (st.status === 'ok') return { color: '#2E7D32', bg: '#E8F5E9', text: __('Active') };
+    return { color: '#616161', bg: '#EEEEEE', text: __('Expiry unknown') };
+}
+
+async function renderOdooKeyCard() {
+    const card = document.getElementById('odoo-key-card');
+    if (!card) return;
+    card.innerHTML = '<div style="background:var(--card-bg,white);border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);font-size:13px;color:var(--text-muted,#888);">' + __('Loading API key status…') + '</div>';
+    try {
+        const d = await odooFetch('GET', '/key/status');
+        const badge = _odooKeyBadge(d);
+        const a = d.active || {};
+        const rows = [];
+        if (d.authMode === 'password') {
+            rows.push('<div style="margin-top:10px;font-size:12px;">' + __('This Odoo uses the legacy password login — there is no API key to expire.') + '</div>');
+        } else {
+            rows.push('<div style="margin-top:10px;display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-muted,#666);">');
+            rows.push('<div><strong>' + __('Key:') + '</strong> ' + escapeHtml(a.name || 'ERP') + ' &nbsp;·&nbsp; <strong>' + __('Created:') + '</strong> ' + escapeHtml((a.created || '—').slice(0, 10)) + '</div>');
+            if (a.expires) rows.push('<div><strong>' + __('Expires:') + '</strong> ' + escapeHtml(a.expires.slice(0, 16)) + '</div>');
+            if (d.rotatedAt) rows.push('<div><strong>' + __('Last rotation:') + '</strong> ' + escapeHtml(d.rotatedAt.slice(0, 19).replace('T', ' ')) + '</div>');
+            rows.push('</div>');
+        }
+        if (d.status === 'expiring') {
+            rows.push('<div style="margin-top:10px;padding:8px 10px;border-radius:6px;background:#FFF3E0;color:#e65100;font-size:12px;">' + __('This key expires soon — it will be rotated automatically, or rotate it now.') + '</div>');
+        }
+        if (d.status === 'expired') {
+            rows.push('<div style="margin-top:10px;padding:8px 10px;border-radius:6px;background:#FFEBEE;color:#c62828;font-size:12px;">' + __('This key has expired. Rotate it now — the integration cannot work until you do.') + '</div>');
+        }
+        card.innerHTML = `
+        <div style="background:var(--card-bg,white);border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                <h3 style="color:var(--text-color,#1A4325);font-size:14px;margin:0;display:flex;align-items:center;gap:8px;">${icon('gear')} ${__('API Key')}</h3>
+                <span style="display:inline-block;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:700;color:${badge.color};background:${badge.bg};">${escapeHtml(badge.text)}</span>
+            </div>
+            ${rows.join('')}
+            <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+                <button onclick="rotateOdooKey()" style="background:#1A4325;color:white;border:none;padding:9px 18px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;">${icon('refresh')} ${__('Rotate key now')}</button>
+                <button onclick="renderOdooKeyCard()" style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:9px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">${icon('refresh')} ${__('Refresh')}</button>
+            </div>
+        </div>`;
+    } catch (e) {
+        card.innerHTML = '<div style="background:var(--card-bg,white);border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);color:#c62828;font-size:13px;">' + icon('cross') + ' ' + escapeHtml(e.message) + '</div>';
+    }
+}
+
+async function rotateOdooKey() {
+    const card = document.getElementById('odoo-key-card');
+    if (card) card.innerHTML = '<div style="background:var(--card-bg,white);border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);font-size:13px;color:var(--text-muted,#888);">' + __('Rotating the API key…') + '</div>';
+    try {
+        const d = await odooFetch('POST', '/key/rotate');
+        toast(d.message || __('Odoo API key rotated'));
+        await renderOdooKeyCard();
+    } catch (e) {
+        toast(__('Rotation failed: ') + e.message, 'error');
+        if (card) card.innerHTML = '<div style="background:var(--card-bg,white);border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);color:#c62828;font-size:13px;">' + icon('cross') + ' ' + escapeHtml(e.message) + '</div>';
     }
 }
 

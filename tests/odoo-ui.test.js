@@ -21,6 +21,7 @@ const SRC = fs.readFileSync(path.join(ROOT, 'public/js/modules/odoo.js'), 'utf8'
 function boot({ fetchImpl }) {
   const statusEl = { innerHTML: '' };
   const contentEl = { innerHTML: '' };
+  const keyCardEl = { innerHTML: '' };
   const inputs = {
     'odoo-host': { value: 'https://optech.odoo.com' },
     'odoo-db': { value: 'optech' },
@@ -36,6 +37,7 @@ function boot({ fetchImpl }) {
       getElementById(id) {
         if (id === 'odoo-conn-status') return statusEl;
         if (id === 'odoo-content') return contentEl;
+        if (id === 'odoo-key-card') return keyCardEl;
         if (inputs[id]) return inputs[id];
         return null;
       },
@@ -44,13 +46,14 @@ function boot({ fetchImpl }) {
     },
     escapeHtml: s => String(s == null ? '' : s),
     icon: () => '',
+    __: k => k,
     DbClient: { getToken: () => 'test-token' },
     toast: (msg, kind) => toasts.push({ msg, kind }),
     confirm: () => true
   };
   vm.createContext(sandbox);
   vm.runInContext(SRC, sandbox, { filename: 'odoo.js' });
-  return { sandbox, statusEl, contentEl, toasts };
+  return { sandbox, statusEl, contentEl, keyCardEl, toasts };
 }
 
 function jsonReply(body) {
@@ -94,4 +97,84 @@ test('the connection result is kept in module state, not only in the DOM', () =>
   assert.ok(/_odooConn\b/.test(SRC), 'the result is stored on the module');
   assert.ok(/_odooConn\s*=\s*\{\s*ok:\s*true/.test(SRC), 'success is recorded');
   assert.ok(/_odooConn\s*=\s*\{\s*ok:\s*false/.test(SRC), 'failure is recorded');
+});
+
+// ── the API key card ───────────────────────────────────────────────────────
+
+/** Answers the three calls the settings tab makes. */
+function keyStatusFetch(status, extra = {}) {
+  return async (url, opts = {}) => {
+    const u = String(url);
+    if (u.endsWith('/config')) return jsonReply({ ok: true, config: { host: 'https://optech.odoo.com', database: 'optech', username: 'info@optech-eg.com', password: 'aa••bb', authMode: 'auto' } });
+    if (u.endsWith('/key/rotate')) return jsonReply({ ok: true, message: 'New Odoo API key created (never expires); previous key revoked', status: 'never' });
+    if (u.endsWith('/key/status')) {
+      return jsonReply(Object.assign({
+        ok: true,
+        authMode: 'key',
+        status,
+        active: { name: 'ERP', created: '2026-05-14 15:38:31', expires: null, daysLeft: null },
+        keys: [{ id: 1, name: 'ERP', created: '2026-05-14 15:38:31', expires: null }],
+        rotatedAt: null
+      }, extra));
+    }
+    return jsonReply({ ok: true });
+  };
+}
+
+test('the settings tab shows that the key never expires', async () => {
+  const { sandbox, keyCardEl } = boot({ fetchImpl: keyStatusFetch('never') });
+
+  await sandbox.renderOdooSettings(sandbox.document.getElementById('odoo-content'));
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.match(keyCardEl.innerHTML, /Never expires/, 'the badge says the key never expires: ' + keyCardEl.innerHTML);
+  assert.match(keyCardEl.innerHTML, /ERP/, 'the key name is shown');
+  assert.match(keyCardEl.innerHTML, /rotateOdooKey\(\)/, 'the rotate button is there');
+});
+
+test('a key that expires soon is shown with a warning', async () => {
+  const { sandbox, keyCardEl } = boot({
+    fetchImpl: keyStatusFetch('expiring', {
+      active: { name: 'ERP', created: '2026-05-14 15:38:31', expires: '2026-11-28 12:00:00', daysLeft: 5 }
+    })
+  });
+
+  await sandbox.renderOdooSettings(sandbox.document.getElementById('odoo-content'));
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.match(keyCardEl.innerHTML, /Expires in 5 days/, 'the remaining days are shown: ' + keyCardEl.innerHTML);
+  assert.match(keyCardEl.innerHTML, /rotated automatically/i, 'the user is warned that it will be replaced');
+});
+
+test('the rotate button calls the rotate endpoint and refreshes the card', async () => {
+  const calls = [];
+  const { sandbox, keyCardEl, toasts } = boot({
+    fetchImpl: async (url, opts = {}) => {
+      calls.push({ url: String(url), method: opts.method || 'GET' });
+      return keyStatusFetch('never')(url, opts);
+    }
+  });
+
+  await sandbox.rotateOdooKey();
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.ok(calls.some(c => c.url.endsWith('/key/rotate') && c.method === 'POST'), 'the rotate endpoint was called');
+  assert.match(keyCardEl.innerHTML, /Never expires/, 'the card shows the new state');
+  assert.ok(toasts.some(t => /never expires/i.test(t.msg)), 'the user is told what happened: ' + JSON.stringify(toasts));
+});
+
+test('a failed rotation is reported instead of silently ignored', async () => {
+  const { sandbox, keyCardEl, toasts } = boot({
+    fetchImpl: async (url, opts = {}) => {
+      const u = String(url);
+      if (u.endsWith('/key/rotate')) return { ok: false, status: 400, json: async () => ({ ok: false, error: 'Odoo: Programmatic API keys are not enabled' }) };
+      return keyStatusFetch('never')(url, opts);
+    }
+  });
+
+  await sandbox.rotateOdooKey();
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.ok(toasts.some(t => /not enabled/.test(t.msg)), 'the error reaches the user: ' + JSON.stringify(toasts));
+  assert.match(keyCardEl.innerHTML, /not enabled/, 'the card shows the error');
 });

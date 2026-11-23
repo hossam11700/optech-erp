@@ -731,7 +731,23 @@
     "Download PDF": "تحميل PDF",
     "Print Preview": "معاينة الطباعة",
     "No phone number saved for this client": "لا يوجد رقم هاتف لهذا العميل",
-    "Inventory": "المخزون"
+    "Inventory": "المخزون",
+    "Never expires": "لا ينتهي أبداً",
+    "Expires in {days} days": "ينتهي خلال {days} يوم",
+    "Expiry unknown": "تاريخ الانتهاء غير معروف",
+    "Key:": "المفتاح:",
+    "Created:": "تاريخ الإنشاء:",
+    "Expires:": "ينتهي في:",
+    "Last rotation:": "آخر تجديد:",
+    "Rotate key now": "جدّد المفتاح الآن",
+    "Refresh": "تحديث",
+    "Loading API key status…": "جارٍ تحميل حالة المفتاح…",
+    "Rotating the API key…": "جارٍ تجديد مفتاح API…",
+    "Odoo API key rotated": "تم تجديد مفتاح Odoo API",
+    "Rotation failed: ": "فشل التجديد: ",
+    "This key expires soon — it will be rotated automatically, or rotate it now.": "المفتاح ده بينتهي قريب — هيتجدّد تلقائياً، أو جدّده دلوقتي.",
+    "This key has expired. Rotate it now — the integration cannot work until you do.": "المفتاح ده انتهى. جدّده دلوقتي — الانتجريشن مش هيشتغل لحد ما تعمل كده.",
+    "This Odoo uses the legacy password login — there is no API key to expire.": "أودو ده بيستخدم تسجيل الدخول بالباسورد القديم — مفيش مفتاح API بينتهي."
   };
 
   // Translation lookup.
