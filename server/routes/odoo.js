@@ -488,10 +488,18 @@ router.get('/website/products', requireAuth, async (req, res) => {
     const search = String(req.query.search || '').trim();
     const mode = String(req.query.published || 'true');
 
+    /* Odoo 19.3's JSON-2 endpoint takes the domain in the PREFIX notation with
+       the field FIRST: ['name', 'ilike', 'x']. The legacy operator-first form
+       (['ilike', 'name', 'x']) is rejected ("Invalid operator in condition")
+       and a nested ['|', A, B] is rejected too ("cannot use 'list' as a set
+       element") — so the OR is spelled out in the prefix. */
     const domain = [];
     if (mode !== 'all') domain.push(['is_published', '=', mode === 'false' ? false : true]);
-    /* The search covers the name OR the SKU — the shop shows both. */
-    if (search) domain.push(['|', ['ilike', 'name', search], ['ilike', 'default_code', search]]);
+    if (search) {
+      if (domain.length) domain.unshift('&');
+      /* The search covers the name OR the SKU — the shop shows both. */
+      domain.push('|', ['name', 'ilike', search], ['default_code', 'ilike', search]);
+    }
 
     const total = await odooRpc('product.template', 'search_count', { domain });
     const ids = await odooRpc('product.template', 'search', {

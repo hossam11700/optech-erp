@@ -167,6 +167,12 @@ test('the list only asks for published products', async () => {
     'only the published templates are listed');
 });
 
+/* Odoo 19.3's JSON-2 endpoint takes the domain in the PREFIX notation with the
+   field FIRST: ['name', 'ilike', 'x']. The legacy operator-first form
+   (['ilike', 'name', 'x']) is rejected with "Invalid operator in condition",
+   and a nested ['|', A, B] list is rejected with "cannot use 'list' as a set
+   element" — the OR has to be spelled out in the prefix. Both were verified
+   against the live instance. */
 test('a search term filters by name', async () => {
   const { call, calls } = boot({ fetchImpl: odooFetch() });
 
@@ -174,8 +180,11 @@ test('a search term filters by name', async () => {
 
   const search = calls.find(c => c.url.endsWith('/product.template/search'));
   assert.deepStrictEqual(search.body.domain, [
+    '&',
     ['is_published', '=', true],
-    ['|', ['ilike', 'name', 'epson'], ['ilike', 'default_code', 'epson']]
+    '|',
+    ['name', 'ilike', 'epson'],
+    ['default_code', 'ilike', 'epson']
   ]);
 });
 
@@ -186,9 +195,25 @@ test('a search term also matches the SKU', async () => {
 
   const search = calls.find(c => c.url.endsWith('/product.template/search'));
   assert.deepStrictEqual(search.body.domain, [
+    '&',
     ['is_published', '=', true],
-    ['|', ['ilike', 'name', 'EPS-982'], ['ilike', 'default_code', 'EPS-982']]
+    '|',
+    ['name', 'ilike', 'EPS-982'],
+    ['default_code', 'ilike', 'EPS-982']
   ], 'the search covers the name OR the SKU');
+});
+
+test('searching every product needs no published condition', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('GET', '/website/products', { query: { published: 'all', search: 'epson' } });
+
+  const search = calls.find(c => c.url.endsWith('/product.template/search'));
+  assert.deepStrictEqual(search.body.domain, [
+    '|',
+    ['name', 'ilike', 'epson'],
+    ['default_code', 'ilike', 'epson']
+  ]);
 });
 
 test('the published filter can ask for the unpublished products too', async () => {
