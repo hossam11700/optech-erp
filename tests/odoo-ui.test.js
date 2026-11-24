@@ -29,13 +29,14 @@ function boot({ fetchImpl }) {
     get innerHTML() { return contentEl._html + tableEl.innerHTML; },
     set innerHTML(v) { contentEl._html = v; }
   };
-  const els = { 'odoo-conn-status': statusEl, 'odoo-content': contentEl, 'odoo-key-card': keyCardEl, 'odoo-wp-table': tableEl, 'odoo-wp-filter': { value: 'true' }, 'odoo-wp-category': { value: '' } };
+  const els = { 'odoo-conn-status': statusEl, 'odoo-content': contentEl, 'odoo-key-card': keyCardEl, 'odoo-wp-table': tableEl, 'odoo-wp-filter': { value: 'true' }, 'odoo-wp-category': { value: '' }, 'odoo-wp-slug-preview': { textContent: '' } };
   const inputs = {
     'odoo-host': { value: 'https://optech.odoo.com' },
     'odoo-db': { value: 'optech' },
     'odoo-user': { value: 'info@optech-eg.com' },
     'odoo-pass': { value: 'secret' },
-    'odoo-auth-mode': { value: 'auto' }
+    'odoo-auth-mode': { value: 'auto' },
+    'odoo-wp-slug': { value: 'epson-eb-982w' }
   };
   const toasts = [];
   let modalHtml = '';
@@ -202,6 +203,9 @@ const WP_PRODUCT = {
   stock: 3,
   image: 'https://optech.odoo.com/web/image/product.template/453/image_128',
   url: '/shop/epson-eb-982w-453',
+  slug: 'epson-eb-982w',
+  absoluteUrl: 'https://optech-eg.com/shop/epson-eb-982w-453',
+  siteOrigin: 'https://optech-eg.com',
   categories: [17],
   categoryNames: ['Projectors'],
   published: true,
@@ -282,6 +286,50 @@ test('the edit modal opens with the product and saves the edited fields back to 
   assert.strictEqual(put.body.published, false);
   assert.deepStrictEqual(put.body.categoryIds, [21]);
   assert.ok(toasts.some(t => /saved|updated/i.test(t.msg)), 'the user is told it worked: ' + JSON.stringify(toasts));
+});
+
+test('the edit modal shows the product link and saves the edited one', async () => {
+  const calls = [];
+  const { sandbox, contentEl, els, getModal } = boot({
+    fetchImpl: async (url, opts = {}) => {
+      calls.push({ url: String(url), method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
+      return websiteFetch()(url, opts);
+    }
+  });
+
+  await sandbox.renderOdooWebsiteProducts(contentEl);
+  await new Promise(r => setTimeout(r, 20));
+  await sandbox.editOdooWebsiteProduct(453);
+
+  assert.match(getModal(), /odoo-wp-slug/, 'the link field is there');
+  assert.match(getModal(), /epson-eb-982w/, 'the current slug is in the field');
+
+  els['odoo-wp-name'] = { value: 'Epson' };
+  els['odoo-wp-sku'] = { value: '' };
+  els['odoo-wp-price'] = { value: '1' };
+  els['odoo-wp-cost'] = { value: '1' };
+  els['odoo-wp-description'] = { value: '' };
+  els['odoo-wp-published'] = { checked: true };
+  els['odoo-wp-categories'] = { selectedOptions: [] };
+  els['odoo-wp-image'] = { files: [] };
+  els['odoo-wp-slug'] = { value: 'epson-projector-x' };
+
+  await sandbox.saveOdooWebsiteProduct(453);
+
+  const put = calls.find(c => c.method === 'PUT' && c.url.endsWith('/website/products/453'));
+  assert.ok(put, 'the product was saved');
+  assert.strictEqual(put.body.slug, 'epson-projector-x', 'the edited link is saved');
+});
+
+test('the link preview shows the address the slug produces', async () => {
+  const { sandbox, contentEl, els } = boot({ fetchImpl: websiteFetch() });
+
+  await sandbox.renderOdooWebsiteProducts(contentEl);
+  await new Promise(r => setTimeout(r, 20));
+  await sandbox.editOdooWebsiteProduct(453);
+
+  assert.match(els['odoo-wp-slug-preview'].textContent, /optech-eg\.com\/shop\/epson-eb-982w-453/,
+    'the preview shows the public address: ' + els['odoo-wp-slug-preview'].textContent);
 });
 
 test('a failed save is reported', async () => {

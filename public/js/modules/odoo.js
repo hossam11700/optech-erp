@@ -284,6 +284,9 @@ let _odooWebSearchTimer = null;
 /* Set when the user removes the image in the edit modal: the next save clears
    the image on Odoo (image_1920 = false). */
 let _odooWpRemoveImage = false;
+/* The product the card is currently editing — the link preview needs its id
+   and the origin of the public shop. */
+let _odooWpCurrent = null;
 
 /* Thousands separator without depending on the browser locale. */
 function _odooFmtNum(n) {
@@ -460,6 +463,7 @@ async function editOdooWebsiteProduct(id) {
         const d = await odooFetch('GET', '/website/products/' + id);
         const p = d.product;
         if (!p || !p.id) { toast(__('Product not found'), 'error'); return; }
+        _odooWpCurrent = p;
         let cats = [];
         try {
             const cd = await odooFetch('GET', '/website/categories');
@@ -482,6 +486,11 @@ async function editOdooWebsiteProduct(id) {
                     <div>
                         <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${escapeHtml(__('SKU'))}</label>
                         <input id="odoo-wp-sku" type="text" value="${escapeHtml(p.sku || '')}" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;background:var(--card-bg,white);color:var(--text-color,#333);">
+                    </div>
+                    <div style="grid-column:1/-1;">
+                        <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${escapeHtml(__('Product link (URL)'))}</label>
+                        <input id="odoo-wp-slug" type="text" value="${escapeHtml(p.slug || '')}" oninput="previewOdooWebsiteSlug()" style="width:100%;border:1.5px solid var(--border-color,#ddd);padding:9px 12px;border-radius:7px;font-size:14px;outline:none;background:var(--card-bg,white);color:var(--text-color,#333);">
+                        <p id="odoo-wp-slug-preview" style="font-size:11px;color:var(--text-muted,#888);margin:6px 0 0;word-break:break-all;"></p>
                     </div>
                     <div>
                         <label style="font-size:11px;color:var(--text-muted,#666);font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${escapeHtml(__('Status'))}</label>
@@ -529,9 +538,39 @@ async function editOdooWebsiteProduct(id) {
             </div>
         </div>`;
         openModalShell(html);
+        /* Show the address the current slug produces. */
+        previewOdooWebsiteSlug();
     } catch (e) {
         toast(__('Could not open the product') + ': ' + e.message, 'error');
     }
+}
+
+/* The slug Odoo builds the public URL from — the same normalization the server
+   applies, so the preview shows the address the shop will publish. */
+function _odooSlugify(value) {
+    return String(value || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[\s_]+/g, '-')
+        .replace(/[^a-z0-9-]+/g, '')
+        .replace(/-{2,}/g, '-')
+        .replace(/^-+|-+$/g, '');
+}
+
+/* Live preview of the shop address the slug produces. */
+function previewOdooWebsiteSlug() {
+    const el = document.getElementById('odoo-wp-slug');
+    const box = document.getElementById('odoo-wp-slug-preview');
+    if (!el || !box || !_odooWpCurrent) return;
+    const origin = String(_odooWpCurrent.siteOrigin || _odooWpCurrent.siteUrl || '').replace(/\/+$/, '');
+    const slug = _odooSlugify(el.value);
+    if (!slug) {
+        /* No slug: Odoo builds the address from the product name. */
+        box.textContent = __('Leave empty to use the product name in the link') +
+            (_odooWpCurrent.absoluteUrl ? ' — ' + _odooWpCurrent.absoluteUrl : '');
+        return;
+    }
+    box.textContent = origin + '/shop/' + slug + '-' + _odooWpCurrent.id;
 }
 
 /* Preview the picked file before saving it. */
@@ -582,6 +621,10 @@ async function saveOdooWebsiteProduct(id) {
     body.categoryIds = sel && sel.selectedOptions
         ? Array.from(sel.selectedOptions).map(o => Number(o.value)).filter(n => !isNaN(n))
         : [];
+    /* Only send the link when the card has the field — an older card must not
+       wipe the slug of the product. */
+    const slugEl = document.getElementById('odoo-wp-slug');
+    if (slugEl) body.slug = String(slugEl.value || '').trim();
 
     const saveBtn = document.getElementById('odoo-wp-save');
     if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = __('Saving…'); }
