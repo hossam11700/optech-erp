@@ -29,7 +29,7 @@ function boot({ fetchImpl }) {
     get innerHTML() { return contentEl._html + tableEl.innerHTML; },
     set innerHTML(v) { contentEl._html = v; }
   };
-  const els = { 'odoo-conn-status': statusEl, 'odoo-content': contentEl, 'odoo-key-card': keyCardEl, 'odoo-wp-table': tableEl, 'odoo-wp-filter': { value: 'true' } };
+  const els = { 'odoo-conn-status': statusEl, 'odoo-content': contentEl, 'odoo-key-card': keyCardEl, 'odoo-wp-table': tableEl, 'odoo-wp-filter': { value: 'true' }, 'odoo-wp-category': { value: '' } };
   const inputs = {
     'odoo-host': { value: 'https://optech.odoo.com' },
     'odoo-db': { value: 'optech' },
@@ -329,6 +329,29 @@ test('the toolbar can switch between the published products and all of them', as
   await new Promise(r => setTimeout(r, 20));
 
   assert.ok(calls.some(u => u.includes('published=all')), 'the filter reaches the server: ' + JSON.stringify(calls));
+});
+
+test('the toolbar filters the catalogue by category', async () => {
+  const calls = [];
+  const { sandbox, contentEl } = boot({
+    fetchImpl: async (url, opts = {}) => {
+      calls.push(String(url));
+      return websiteFetch()(url, opts);
+    }
+  });
+
+  await sandbox.renderOdooWebsiteProducts(contentEl);
+  await new Promise(r => setTimeout(r, 20));
+
+  const sel = sandbox.document.getElementById('odoo-wp-category');
+  assert.ok(sel, 'the category filter is there');
+  assert.match(sel.innerHTML, /Projectors/, 'the website categories are offered');
+
+  sel.value = '17';
+  await sandbox.filterOdooWebsiteCategory();
+  await new Promise(r => setTimeout(r, 20));
+
+  assert.ok(calls.some(u => u.includes('category=17')), 'the category reaches the server: ' + JSON.stringify(calls));
 });
 
 test('a large catalogue is paged through', async () => {
