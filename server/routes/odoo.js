@@ -500,6 +500,17 @@ router.get('/website/products', requireAuth, async (req, res) => {
       /* The search covers the name OR the SKU — the shop shows both. */
       domain.push('|', ['name', 'ilike', search], ['default_code', 'ilike', search]);
     }
+    const category = String(req.query.category || '').trim();
+    if (category) {
+      const catId = Number(category);
+      if (!Number.isInteger(catId) || catId <= 0) {
+        return res.status(400).json({ ok: false, error: 'Invalid category id' });
+      }
+      if (domain.length) domain.unshift('&');
+      /* Field-first prefix notation — verified live on Odoo 19.3:
+         ['public_categ_ids', 'in', [17]] matches the products of the category. */
+      domain.push(['public_categ_ids', 'in', [catId]]);
+    }
 
     const total = await odooRpc('product.template', 'search_count', { domain });
     const ids = await odooRpc('product.template', 'search', {

@@ -234,6 +234,45 @@ test('the published filter can ask for every product', async () => {
   assert.deepStrictEqual(search.body.domain, [], 'no filter at all');
 });
 
+test('a category filter restricts the list to that website category', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('GET', '/website/products', { query: { category: '17' } });
+
+  const search = calls.find(c => c.url.endsWith('/product.template/search'));
+  assert.deepStrictEqual(search.body.domain, [
+    '&',
+    ['is_published', '=', true],
+    ['public_categ_ids', 'in', [17]]
+  ], 'the category condition is added to the domain');
+});
+
+test('the category filter combines with the published condition and the search', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('GET', '/website/products', { query: { category: '17', search: 'epson' } });
+
+  const search = calls.find(c => c.url.endsWith('/product.template/search'));
+  assert.deepStrictEqual(search.body.domain, [
+    '&', '&',
+    ['is_published', '=', true],
+    '|',
+    ['name', 'ilike', 'epson'],
+    ['default_code', 'ilike', 'epson'],
+    ['public_categ_ids', 'in', [17]]
+  ], 'published AND search AND category');
+});
+
+test('an invalid category is rejected and nothing is searched', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  const res = await call('GET', '/website/products', { query: { category: 'abc' } });
+
+  assert.strictEqual(res.statusCode, 400);
+  assert.ok(!res.body.ok);
+  assert.ok(!calls.some(c => c.url.endsWith('/product.template/search')), 'nothing was searched');
+});
+
 test('the category list returns the website categories', async () => {
   const { call } = boot({ fetchImpl: odooFetch() });
 
