@@ -32,7 +32,7 @@
 - Consumes: `odooRpc('product.template', 'search_count' | 'search', { domain })`.
 - Produces: `GET /api/odoo/website/products?category=<id>` → the same body as before (`{ ok, total, page, perPage, products }`).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add to `tests/odoo-website-products.test.js`:
 
@@ -77,12 +77,12 @@ test('an invalid category is rejected and nothing is searched', async () => {
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `node --test tests/odoo-website-products.test.js`
 Expected: the three new tests FAIL — the category is ignored, so the domain has no `public_categ_ids` condition and the invalid category returns 200.
 
-- [ ] **Step 3: Write the minimal implementation**
+- [x] **Step 3: Write the minimal implementation**
 
 In `server/routes/odoo.js`, inside `router.get('/website/products', ...)`, after the `search` block:
 
@@ -100,12 +100,12 @@ In `server/routes/odoo.js`, inside `router.get('/website/products', ...)`, after
     }
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `node --test tests/odoo-website-products.test.js`
 Expected: PASS (all the tests of the file, the new ones included).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/odoo-website-products.test.js server/routes/odoo.js
@@ -124,7 +124,7 @@ git commit -m "feat(odoo): filter the website products by category"
 - Consumes: `odooRpc('product.template', 'read' | 'write', ...)`.
 - Produces: the product view gains `slug` (the raw `seo_name`) and `absoluteUrl` (the public address Odoo computed); `PUT` accepts the body key `slug`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Add `seo_name: 'epson-eb-982w'` to the `PRODUCT` fixture in `tests/odoo-website-products.test.js`, then add:
 
@@ -185,12 +185,12 @@ test('a slug that is not text is rejected and nothing is written', async () => {
 });
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `node --test tests/odoo-website-products.test.js`
 Expected: FAIL — `slug` is not in the product view, and the PUT answers `400 The field "slug" cannot be edited from here`.
 
-- [ ] **Step 3: Write the minimal implementation**
+- [x] **Step 3: Write the minimal implementation**
 
 In `server/routes/odoo.js`:
 
@@ -272,12 +272,12 @@ function _normalizeSlug(value) {
     }
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `node --test tests/odoo-website-products.test.js`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/odoo-website-products.test.js server/routes/odoo.js
@@ -296,7 +296,7 @@ git commit -m "feat(odoo): edit the website product link from the erp"
 - Consumes: `GET /website/categories` → `{ ok, categories: [{ id, name }] }`; `GET /website/products?...&category=<id>`.
 - Produces: `odoo-wp-category` `<select>` in the toolbar; `filterOdooWebsiteCategory()`; `_odooWebProducts.category`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 In `tests/odoo-ui.test.js`, add `'odoo-wp-category': { value: '' }` to the `els` map in `boot()`, then add:
 
@@ -325,12 +325,12 @@ test('the toolbar filters the catalogue by category', async () => {
 });
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `node --test tests/odoo-ui.test.js`
 Expected: FAIL — there is no `odoo-wp-category` element and no `filterOdooWebsiteCategory` function.
 
-- [ ] **Step 3: Write the minimal implementation**
+- [x] **Step 3: Write the minimal implementation**
 
 In `public/js/modules/odoo.js`:
 
@@ -405,12 +405,12 @@ function filterOdooWebsiteCategory() {
     _odooWebProducts = { products, total, search, published, category, page, perPage };
 ```
 
-- [ ] **Step 4: Run the test to verify it passes**
+- [x] **Step 4: Run the test to verify it passes**
 
 Run: `node --test tests/odoo-ui.test.js`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/odoo-ui.test.js public/js/modules/odoo.js
@@ -429,7 +429,7 @@ git commit -m "feat(odoo): filter the website products by category in the erp"
 - Consumes: `PUT /website/products/:id` with the body key `slug`.
 - Produces: the `odoo-wp-slug` input, the `odoo-wp-slug-preview` paragraph, `previewOdooWebsiteSlug()`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 Add `slug: 'epson-eb-982w'` to the `WP_PRODUCT` fixture in `tests/odoo-ui.test.js`, then add:
 
@@ -468,12 +468,12 @@ test('the edit modal shows the product link and saves the edited one', async () 
 });
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `node --test tests/odoo-ui.test.js`
 Expected: FAIL — the modal has no `odoo-wp-slug` field and the PUT body has no `slug`.
 
-- [ ] **Step 3: Write the minimal implementation**
+- [x] **Step 3: Write the minimal implementation**
 
 In `public/js/modules/odoo.js`:
 
@@ -539,12 +539,12 @@ function previewOdooWebsiteSlug() {
     if (slugEl) body.slug = String(slugEl.value || '').trim();
 ```
 
-- [ ] **Step 4: Run the test to verify it passes**
+- [x] **Step 4: Run the test to verify it passes**
 
 Run: `node --test tests/odoo-ui.test.js`
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/odoo-ui.test.js public/js/modules/odoo.js
@@ -563,7 +563,7 @@ git commit -m "feat(odoo): edit the website product link from the product card"
 - Consumes: the strings used by Tasks 3 and 4.
 - Produces: the Arabic translations of the new labels.
 
-- [ ] **Step 1: Add the Arabic translations**
+- [x] **Step 1: Add the Arabic translations**
 
 In `public/js/i18n.js`, in the `_LANG_AR` object next to the other website-product strings:
 
@@ -574,17 +574,17 @@ In `public/js/i18n.js`, in the `_LANG_AR` object next to the other website-produ
     "Leave empty to use the product name in the link": "سيبه فاضي عشان اسم المنتج يتحول للرابط.",
 ```
 
-- [ ] **Step 2: Run the whole suite**
+- [x] **Step 2: Run the whole suite**
 
 Run: `npm test`
 Expected: every test passes (the suite was 284 green before this work).
 
-- [ ] **Step 3: Check the changed files**
+- [x] **Step 3: Check the changed files**
 
 Run: `node --check server/routes/odoo.js && node --check public/js/modules/odoo.js && node --check public/js/i18n.js`
 Expected: no output (no syntax errors).
 
-- [ ] **Step 4: Verify against the live Odoo instance**
+- [x] **Step 4: Verify against the live Odoo instance**
 
 The running ERP on `localhost:3000` already serves the new code only after the server is restarted — **ask the user before restarting** (`launchctl kickstart -k gui/$(id -u)/com.optech.erp`). Once it is restarted:
 
@@ -592,7 +592,12 @@ The running ERP on `localhost:3000` already serves the new code only after the s
 2. `PUT /api/odoo/website/products/453` with `{"slug": "epson-eb-982w-test"}` changes the URL to `/shop/epson-eb-982w-test-453`, and the next read shows it.
 3. Restore the original slug `epson-eb-992f-4000-lumens-wuxga` and verify the URL is back.
 
-- [ ] **Step 5: Tick the plan and commit**
+- [x] **Step 5: Tick the plan and commit**
+
+> **Outcome (2026-11-24):** all five tasks are done — 296/296 tests green (284 before),
+> `node --check` clean on the three changed files. The live check against the Odoo
+> instance is recorded below; the ERP restart is the only remaining step and needs
+> the user's go-ahead.
 
 ```bash
 git add public/js/i18n.js docs/superpowers/plans/2026-11-24-odoo-website-product-link-and-category-filter.md

@@ -768,6 +768,8 @@
     "The image will be removed when you save.": "الصورة هتتحذف لما تحفظ.",
     "Published only": "المنشورة فقط",
     "All products": "كل المنتجات",
+    "Product link (URL)": "لينك المنتج (الرابط)",
+    "Leave empty to use the product name in the link": "سيبه فاضي عشان اسم المنتج يتحوّل للرابط.",
     "Previous": "السابق",
     "Page {page} of {pages}": "صفحة {page} من {pages}",
     "Saving…": "جارٍ الحفظ…",
