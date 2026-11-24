@@ -435,7 +435,8 @@ router.post('/key/rotate', requireAdmin, async (req, res) => {
    products and let the ERP edit them. */
 const WEBSITE_PRODUCT_FIELDS = [
   'name', 'default_code', 'list_price', 'standard_price', 'qty_available',
-  'description_sale', 'is_published', 'public_categ_ids', 'website_url', 'published_date'
+  'description_sale', 'is_published', 'public_categ_ids', 'website_url', 'published_date',
+  'seo_name', 'website_absolute_url'
 ];
 
 /* The ONLY fields an update may touch. Everything else is rejected, so a
@@ -449,10 +450,29 @@ const WEBSITE_PRODUCT_WRITABLE = {
   description: 'description_sale',
   published: 'is_published',
   image: 'image_1920',
-  categoryIds: 'public_categ_ids'
+  categoryIds: 'public_categ_ids',
+  slug: 'seo_name'
 };
 
+/* The slug Odoo builds the public URL from. `website_url` itself is readonly
+   and computed (ir.http._slug → _slugify), so the editable field is
+   `seo_name` — Odoo lower-cases it and turns the spaces into dashes, and the
+   ERP normalizes it the same way before writing it: what the user sees is
+   what the shop publishes. */
+function _normalizeSlug(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^a-z0-9-]+/g, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 120)
+    .replace(/-+$/g, '');
+}
+
 function _websiteProductView(p, categoryNames, host) {
+  const absolute = p.website_absolute_url || '';
   return {
     id: p.id,
     name: p.name || '',
@@ -463,7 +483,12 @@ function _websiteProductView(p, categoryNames, host) {
     image: host + '/web/image/product.template/' + p.id + '/image_128',
     imageLarge: host + '/web/image/product.template/' + p.id + '/image_1024',
     siteUrl: host,
+    /* The public shop can live on another domain than the Odoo host. */
+    siteOrigin: absolute ? absolute.replace(/\/shop\/.*$/, '') : host,
     url: p.website_url || '',
+    absoluteUrl: absolute || (host + (p.website_url || '')),
+    /* The editable part of the link (empty → Odoo builds it from the name). */
+    slug: p.seo_name || '',
     categories: Array.isArray(p.public_categ_ids) ? p.public_categ_ids : [],
     categoryNames: categoryNames || [],
     published: !!p.is_published,
@@ -636,6 +661,18 @@ router.put('/website/products/:id', requireAuth, async (req, res) => {
         return res.status(400).json({ ok: false, error: 'The categories must be a list of ids' });
       }
       vals.public_categ_ids = body.categoryIds.map(Number);
+    }
+    if (body.slug !== undefined) {
+      if (typeof body.slug !== 'string') {
+        return res.status(400).json({ ok: false, error: 'The product link must be text' });
+      }
+      const slug = _normalizeSlug(body.slug);
+      if (!slug && body.slug.trim()) {
+        return res.status(400).json({ ok: false, error: 'The product link must contain letters or digits' });
+      }
+      /* An empty slug clears the field: Odoo then rebuilds the URL from the
+         product name. */
+      vals.seo_name = slug || false;
     }
 
     const existing = await odooRpc('product.template', 'read', { ids: [id], fields: ['name'] });

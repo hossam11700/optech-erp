@@ -118,6 +118,8 @@ const PRODUCT = {
   is_published: true,
   public_categ_ids: [17],
   website_url: '/shop/epson-eb-982w-453',
+  seo_name: 'epson-eb-982w',
+  website_absolute_url: 'https://optech-eg.com/shop/epson-eb-982w-453',
   published_date: '2026-11-23 09:50:03'
 };
 
@@ -339,6 +341,64 @@ test('website categories are written as ids', async () => {
 
   const write = calls.find(c => c.url.endsWith('/product.template/write'));
   assert.deepStrictEqual(write.body.vals.public_categ_ids, [17, 21]);
+});
+
+test('the product view exposes the editable slug', async () => {
+  const { call } = boot({ fetchImpl: odooFetch() });
+
+  const res = await call('GET', '/website/products');
+
+  assert.strictEqual(res.body.products[0].slug, 'epson-eb-982w');
+});
+
+test('a slug is written to the seo_name field', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('PUT', '/website/products/453', { body: { slug: 'epson-projector' } });
+
+  const write = calls.find(c => c.url.endsWith('/product.template/write'));
+  assert.strictEqual(write.body.vals.seo_name, 'epson-projector');
+});
+
+test('the slug is normalized the way Odoo normalizes it', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('PUT', '/website/products/453', { body: { slug: 'Epson EB 982W_Projector!' } });
+
+  const write = calls.find(c => c.url.endsWith('/product.template/write'));
+  assert.strictEqual(write.body.vals.seo_name, 'epson-eb-982w-projector',
+    'lower case, spaces and underscores become dashes, the rest is dropped');
+});
+
+test('an empty slug clears seo_name so Odoo rebuilds the url from the name', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  await call('PUT', '/website/products/453', { body: { slug: '' } });
+
+  const write = calls.find(c => c.url.endsWith('/product.template/write'));
+  assert.strictEqual(write.body.vals.seo_name, false);
+});
+
+test('a slug without letters or digits is rejected and nothing is written', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  const res = await call('PUT', '/website/products/453', { body: { slug: '!!!' } });
+
+  assert.strictEqual(res.statusCode, 400);
+  assert.ok(!res.body.ok);
+  assert.match(res.body.error, /must contain letters or digits/, 'the reason is explained: ' + res.body.error);
+  assert.ok(!calls.some(c => c.url.endsWith('/product.template/write')), 'nothing was written');
+});
+
+test('a slug that is not text is rejected and nothing is written', async () => {
+  const { call, calls } = boot({ fetchImpl: odooFetch() });
+
+  const res = await call('PUT', '/website/products/453', { body: { slug: 42 } });
+
+  assert.strictEqual(res.statusCode, 400);
+  assert.ok(!res.body.ok);
+  assert.match(res.body.error, /must be text/, 'the reason is explained: ' + res.body.error);
+  assert.ok(!calls.some(c => c.url.endsWith('/product.template/write')), 'nothing was written');
 });
 
 test('an unknown product returns 404', async () => {
