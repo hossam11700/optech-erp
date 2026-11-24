@@ -595,9 +595,19 @@ The running ERP on `localhost:3000` already serves the new code only after the s
 - [x] **Step 5: Tick the plan and commit**
 
 > **Outcome (2026-11-24):** all five tasks are done — 296/296 tests green (284 before),
-> `node --check` clean on the three changed files. The live check against the Odoo
-> instance is recorded below; the ERP restart is the only remaining step and needs
-> the user's go-ahead.
+> `node --check` clean on the three changed files. The ERP was restarted with the
+> user's approval (PID 22582) and the live check passed:
+>
+> - `GET /api/odoo/website/products?category=17` → 32 products, all in "Projectors";
+>   an invalid category → `400 Invalid category id`.
+> - `PUT /api/odoo/website/products/453` with a slug → the URL follows
+>   (`/shop/<slug>-453`); the slug is normalized; an empty slug clears it and Odoo
+>   rebuilds the URL from the product name; `!!!` is rejected. The original slug of
+>   product 453 was restored and re-verified.
+> - In the browser: the category dropdown lists the 15 shop categories, picking
+>   "Projectors" narrows 100 rows to 32, the product card shows **لينك المنتج (الرابط)**
+>   with the live preview `https://optech-eg.com/shop/<slug>-453`, and saving the
+>   unchanged slug keeps the shop identical.
 
 ```bash
 git add public/js/i18n.js docs/superpowers/plans/2026-11-24-odoo-website-product-link-and-category-filter.md
