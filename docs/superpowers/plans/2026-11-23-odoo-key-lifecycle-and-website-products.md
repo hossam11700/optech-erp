@@ -37,7 +37,7 @@
   - `odooRotateKey()` → `{ ok, message, status, rotatedAt }`
   - HTTP: `GET /api/odoo/key/status`, `POST /api/odoo/key/rotate`
 
-- [ ] **Step 1: Write the failing tests** in `tests/odoo-key.test.js`, using the sandbox
+- [x] **Step 1: Write the failing tests** in `tests/odoo-key.test.js`, using the sandbox
       pattern of `tests/odoo-json2.test.js` (stubbed `express`, `../lib/db`, `../lib/logger`,
       `../middleware/requireAuth`, and a recording `fetch`):
 
@@ -71,12 +71,12 @@ test('the key status maps a null expiration to never, a near date to expiring an
 });
 ```
 
-- [ ] **Step 2: Run the tests and watch them fail**
+- [x] **Step 2: Run the tests and watch them fail**
 
 Run: `node --test tests/odoo-key.test.js`
 Expected: FAIL — `exports.odooRotateKey is not a function` / `exports.odooKeyStatus is not a function`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `server/routes/odoo.js`:
 
@@ -158,11 +158,11 @@ async function odooRotateKey() {
 plus the two routes (`GET /key/status`, `POST /key/rotate`) that call them and return
 `res.json(...)` / `res.status(400).json({ ok: false, error: 'Odoo: ' + e.message })`.
 
-- [ ] **Step 4: Run the tests and watch them pass**
+- [x] **Step 4: Run the tests and watch them pass**
 
 Run: `node --test tests/odoo-key.test.js` → Expected: all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/odoo-key.test.js server/routes/odoo.js
@@ -182,7 +182,7 @@ git commit -m "feat(odoo): rotate the API key to a never-expiring one"
 - Produces: `maybeRotateOdooKey()` exported from `server/routes/odoo.js`; a 6-hourly
   `setInterval` + a 60 s boot delay in `server/index.js`.
 
-- [ ] **Step 1: Write the failing tests** in `tests/odoo-watchdog.test.js`:
+- [x] **Step 1: Write the failing tests** in `tests/odoo-watchdog.test.js`:
 
 ```js
 test('the watchdog rotates a key that expires within the window', async () => {
@@ -203,10 +203,10 @@ test('a failed rotation is logged and never retried in a loop', async () => {
 });
 ```
 
-- [ ] **Step 2: Run and watch it fail**: `node --test tests/odoo-watchdog.test.js` → FAIL
+- [x] **Step 2: Run and watch it fail**: `node --test tests/odoo-watchdog.test.js` → FAIL
       (`exports.maybeRotateOdooKey is not a function`).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```js
 async function maybeRotateOdooKey() {
@@ -234,9 +234,9 @@ setTimeout(() => { odooRoutes.maybeRotateOdooKey(); }, 60000);
 setInterval(() => { odooRoutes.maybeRotateOdooKey(); }, 6 * 60 * 60 * 1000);
 ```
 
-- [ ] **Step 4: Run and watch it pass**: `node --test tests/odoo-watchdog.test.js` → all pass.
+- [x] **Step 4: Run and watch it pass**: `node --test tests/odoo-watchdog.test.js` → all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/odoo-watchdog.test.js server/routes/odoo.js server/index.js
@@ -255,7 +255,7 @@ git commit -m "feat(odoo): rotate the API key automatically before it expires"
 - Produces: `renderOdooKeyCard()` + the markup inside `#odoo-key-card`, and the
   `rotateOdooKey()` action.
 
-- [ ] **Step 1: Write the failing tests** (extend the existing vm sandbox in
+- [x] **Step 1: Write the failing tests** (extend the existing vm sandbox in
       `tests/odoo-ui.test.js`):
 
 ```js
@@ -274,10 +274,10 @@ test('the rotate button calls the rotate endpoint and refreshes the card', async
 });
 ```
 
-- [ ] **Step 2: Run and watch it fail**: `node --test tests/odoo-ui.test.js` → FAIL
+- [x] **Step 2: Run and watch it fail**: `node --test tests/odoo-ui.test.js` → FAIL
       (no key card in the DOM).
 
-- [ ] **Step 3: Implement** in `public/js/modules/odoo.js`:
+- [x] **Step 3: Implement** in `public/js/modules/odoo.js`:
 
   - `renderOdooKeyCard(el)` fetches `/key/status` and renders a card with the badge
     (green "Never expires" / amber "Expires in N days" / red "Expired" / grey
@@ -287,9 +287,9 @@ test('the rotate button calls the rotate endpoint and refreshes the card', async
   - `renderOdooSettings()` calls `renderOdooKeyCard()` after the credentials form.
   - Add the Arabic translation of the new strings to `public/js/i18n.js`.
 
-- [ ] **Step 4: Run and watch it pass**: `node --test tests/odoo-ui.test.js` → all pass.
+- [x] **Step 4: Run and watch it pass**: `node --test tests/odoo-ui.test.js` → all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/odoo-ui.test.js public/js/modules/odoo.js public/js/i18n.js
@@ -311,7 +311,7 @@ git commit -m "feat(odoo): show the API key lifecycle in the settings tab"
   - `GET /api/odoo/website/categories` → `{ ok, categories: [{id,name}] }`
   - `PUT /api/odoo/website/products/:id` → `{ ok, product }`
 
-- [ ] **Step 1: Write the failing tests** in `tests/odoo-website-products.test.js`:
+- [x] **Step 1: Write the failing tests** in `tests/odoo-website-products.test.js`:
 
 ```js
 test('the products list returns the published templates with an image URL and the website URL', async () => {
@@ -346,10 +346,10 @@ test('an unknown product returns 404', async () => {
 });
 ```
 
-- [ ] **Step 2: Run and watch it fail**: `node --test tests/odoo-website-products.test.js`
+- [x] **Step 2: Run and watch it fail**: `node --test tests/odoo-website-products.test.js`
       → FAIL (route missing).
 
-- [ ] **Step 3: Implement** the three routes in `server/routes/odoo.js`:
+- [x] **Step 3: Implement** the three routes in `server/routes/odoo.js`:
 
 ```js
 const WEBSITE_PRODUCT_FIELDS = {
@@ -367,10 +367,10 @@ const WEBSITE_PRODUCT_FIELDS = {
     numbers/strings, strip the `data:` prefix from the image, `read` the product first
     (404 when missing), then `write`.
 
-- [ ] **Step 4: Run and watch it pass**: `node --test tests/odoo-website-products.test.js`
+- [x] **Step 4: Run and watch it pass**: `node --test tests/odoo-website-products.test.js`
       → all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/odoo-website-products.test.js server/routes/odoo.js
@@ -389,7 +389,7 @@ git commit -m "feat(odoo): list and edit the products published on the website"
 - Produces: a new tab `website` in the Odoo module, `renderOdooWebsiteProducts(el)`,
   `loadOdooWebsiteProducts()`, `editOdooWebsiteProduct(id)`, `saveOdooWebsiteProduct(id)`.
 
-- [ ] **Step 1: Write the failing tests** (extend `tests/odoo-ui.test.js`):
+- [x] **Step 1: Write the failing tests** (extend `tests/odoo-ui.test.js`):
 
 ```js
 test('the website products tab lists the published products', async () => {
@@ -407,9 +407,9 @@ test('an empty list shows a friendly empty state', async () => {
 });
 ```
 
-- [ ] **Step 2: Run and watch it fail**: `node --test tests/odoo-ui.test.js` → FAIL.
+- [x] **Step 2: Run and watch it fail**: `node --test tests/odoo-ui.test.js` → FAIL.
 
-- [ ] **Step 3: Implement** in `public/js/modules/odoo.js`:
+- [x] **Step 3: Implement** in `public/js/modules/odoo.js`:
 
   - add the tab button `website` to `renderOdoo()` and the branch in `switchOdooTab()`;
   - `renderOdooWebsiteProducts(el)` renders the toolbar + table shell;
@@ -420,9 +420,9 @@ test('an empty list shows a friendly empty state', async () => {
   - `saveOdooWebsiteProduct(id)` sends the PUT and refreshes the row;
   - translate the new strings in `public/js/i18n.js`.
 
-- [ ] **Step 4: Run and watch it pass**: `node --test tests/odoo-ui.test.js` → all pass.
+- [x] **Step 4: Run and watch it pass**: `node --test tests/odoo-ui.test.js` → all pass.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add tests/odoo-ui.test.js public/js/modules/odoo.js public/js/i18n.js
@@ -435,15 +435,15 @@ git commit -m "feat(odoo): website products tab in the integration page"
 
 **Files:** none (verification only).
 
-- [ ] **Step 1: Full suite**
+- [x] **Step 1: Full suite**
 
 Run: `npm test` → Expected: every test passes (the suite was 243 before this plan).
 
-- [ ] **Step 2: Syntax check**
+- [x] **Step 2: Syntax check**
 
 Run: `node --check server/routes/odoo.js && node --check server/index.js && node --check public/js/modules/odoo.js`
 
-- [ ] **Step 3: Live check against the real Odoo** (isolated instance on :3100 with a copy
+- [x] **Step 3: Live check against the real Odoo** (isolated instance on :3100 with a copy
       of `data/optech.json`, so the running server on :3000 is untouched):
 
 ```bash
@@ -457,17 +457,44 @@ Expected: the connection test succeeds, the key status is `never`, the rotation
 returns a new never-expiring key, and the website products endpoint returns real
 published products.
 
-- [ ] **Step 4: Browser verification** with the Playwright MCP against the running ERP:
+- [x] **Step 4: Browser verification** with the Playwright MCP against the running ERP:
   the Odoo → Settings tab shows "Never expires" and the Rotate button; the new
   "Website Products" tab lists real published products and editing one writes to Odoo.
 
-- [ ] **Step 5: Restart the ERP server** (only with the user's approval):
+- [x] **Step 5: Restart the ERP server** (only with the user's approval):
   `launchctl kickstart -k gui/$(id -u)/com.optech.erp` — the WhatsApp worker is not touched.
 
-- [ ] **Step 6: Final commit** (if anything is still uncommitted):
+- [x] **Step 6: Final commit** (if anything is still uncommitted):
 
 ```bash
 git status --short -- public server tests data
 git add <explicit paths>
 git commit -m "chore: odoo key lifecycle and website products — final checks"
 ```
+
+---
+
+## Outcome (verified on the live instance, 2026-11-24)
+
+The suite grew from 243 to **284 tests, all green**. Beyond the plan, the live
+run surfaced three things the unit tests could not, all fixed and covered:
+
+1. `GET /website/products/:id` was missing — the edit modal had nothing to
+   open (commit `503ab59`).
+2. The client read `per_page=200`, so a catalogue of 208 truncated silently —
+   the list now pages 100 at a time (`b05ab68`).
+3. **Odoo 19.3's JSON-2 endpoint rejects the legacy domain notation.** It wants
+   the prefix form with the field first — `['&', cond, '|', ['name','ilike',x],
+   ['default_code','ilike',x]]`. The operator-first form
+   (`['ilike','name',x]`) fails with *"Invalid operator in condition"* and a
+   nested `['|', A, B]` fails with *"cannot use 'list' as a set element"*
+   (commit `df11a00`).
+
+Live state after the restart:
+
+- The ERP's Odoo key is `ERP` id 5, `expiration_date = NULL` → **never expires**;
+  the previous key returns HTTP 401 *"Invalid apikey"* on Odoo.
+- The key card reads "Never expires", `rotatedAt` is recorded.
+- 185 published products, 15 website categories, 208 templates in total.
+- The watchdog is armed (60 s after boot, then every 6 h) and correctly does
+  nothing while the key never expires.
