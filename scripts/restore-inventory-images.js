@@ -34,6 +34,9 @@ let backupFile = arg('--backup', null);
 if (!backupFile) {
   const candidates = fs.readdirSync(dataDir).filter(f => /^optech\.backup-.*\.json$/.test(f)).sort();
   backupFile = candidates.length ? path.join(dataDir, candidates[candidates.length - 1]) : null;
+} else if (!fs.existsSync(backupFile)) {
+  console.error('Backup file not found: ' + backupFile);
+  process.exit(1);
 }
 
 const data = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
