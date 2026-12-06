@@ -317,7 +317,8 @@ function pickInventoryItem(id,mode){
             spec:specText,
             imgBase64:it.imgBase64||'',
             qty:1,
-            price:it.salePrice||0
+            price:it.salePrice||0,
+            invId:it.id
         }));
         qCalc();
     }
