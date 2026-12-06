@@ -190,7 +190,7 @@ function qPrintPreview(){
     _openPrintPreview('print/Quotation.html', rec.id || 'PREVIEW');
 }
 
-function duplicateQuotation(id){const orig=db.quotations.find(x=>x.id===id);if(!orig)return;qNum++;_lss('lastQuotationNum',qNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openQuotationModal(copy);}
+function duplicateQuotation(id){const orig=db.quotations.find(x=>x.id===id);if(!orig)return;qNum++;_lss('lastQuotationNum',qNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);delete copy.validUntil;openQuotationModal(copy);}
 
 async function downloadQuotationPDF(id){await _downloadDocPDF('quotation', id, 'quotation.pdf');}
 
