@@ -31,6 +31,7 @@ function boot(user) {
     __: k => k,
     esc: s => String(s == null ? '' : s),
     icon: () => '',
+    imgOrPlaceholder: (src, style, ph) => src ? `<img src="${src}" style="${style}">` : `<div style="${style}">${ph || ''}</div>`,
     B: () => '', FLD: () => '', TH: () => '', TD: () => '', DRAG_HANDLE: () => '',
     tRow: () => '', tRowCb: () => '',
     metaRow: (id, val, label) => `<input id="${id}" type="text" value="${val}">`,

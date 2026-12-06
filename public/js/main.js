@@ -100,6 +100,28 @@ function _ls(k,d){try{const v=localStorage.getItem(k);return v!==null?v:d;}catch
 function _lss(k,v){try{localStorage.setItem(k,v);}catch{}}
 function _lsr(k){try{localStorage.removeItem(k);}catch{}}
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');}
+/* ── Broken-image guard (spec §3.4) ───────────────────────────────────
+   Render any product thumbnail with imgOrPlaceholder(src, style, ph):
+   if the file behind src disappears, onerror swaps the <img> for the
+   dashed placeholder instead of the browser's broken-image icon. The
+   placeholder HTML travels URI-encoded in data-ph (quotes included), so
+   it can never break out of the attribute. `style` is shared by both
+   branches and must end with a semicolon; it may carry font-size (the
+   placeholder icons scale with it, exactly like the old inline divs). */
+function _placeholderHTML(style,ph){
+    const s=String(style||'').replace(/;?$/,';');
+    return `<div style="${s}border:2px dashed var(--border-color,#ddd);display:flex;align-items:center;justify-content:center;color:var(--text-muted,#aaa);overflow:hidden;text-align:center;">${ph||''}</div>`;
+}
+function imgOrPlaceholder(src,style,ph){
+    if(!src)return _placeholderHTML(style,ph);
+    return `<img src="${src}" style="${String(style||'').replace(/;?$/,';')}" onerror="_imgFail(this)" data-ph="${encodeURIComponent(_placeholderHTML(style,ph))}">`;
+}
+function _imgFail(img){
+    try{
+        const ph=img&&img.getAttribute&&img.getAttribute('data-ph');
+        if(ph&&img.parentNode)img.outerHTML=decodeURIComponent(ph);
+    }catch(e){/* degrade to the broken img rather than throw mid-render */}
+}
 function csvSafe(v){
   if (v === null || v === undefined) return '""';
   let s = String(v);

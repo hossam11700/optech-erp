@@ -55,7 +55,7 @@ function showCategoryAddPicker(cat){
     const candidates=db.inventory.filter(i=>i.category!==cat);
     if(!candidates.length){alert(__('All items already belong to "{cat}"').replace('{cat}', cat));return;}
     const cards=candidates.map(it=>{
-        const thumb=it.imgBase64?`<img src="${it.imgBase64}" style="width:100%;height:70px;object-fit:cover;border-radius:6px;display:block;">`:`<div style="width:100%;height:70px;border:1.5px dashed var(--border-color,#ddd);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:24px;">${icon('p')}</div>`;
+        const thumb=imgOrPlaceholder(it.imgBase64,'width:100%;height:70px;object-fit:cover;border-radius:6px;display:block;font-size:24px;',icon('p'));
         return `<label style="cursor:pointer;border:1.5px solid var(--border-color,#e0e0e0);border-radius:10px;padding:12px;background:var(--card-bg,white);transition:.15s;display:block;" onmouseover="this.style.borderColor='#2E7D32';this.style.background='#f0faf4'" onmouseout="this.style.borderColor='var(--border-color)';this.style.background='var(--card-bg)'">
             <div style="display:flex;align-items:center;gap:10px;">
                 <input type="checkbox" class="cat-pick-cb" value="${it.id}" style="width:18px;height:18px;accent-color:#2E7D32;">
@@ -108,8 +108,7 @@ function renderItemsTable(){
    column left the moment a search term was typed. */
 function _invItemRow(it){
     const stockColor=(it.currentStock||0)<=(it.minStock||0)&&it.minStock>0?'#c62828':(it.currentStock||0)<=it.minStock*1.5?'#e65100':'#2E7D32';
-    const thumb=it.imgBase64?`<img src="${it.imgBase64}" style="width:44px;height:36px;object-fit:cover;border-radius:4px;display:block;">`:
-        `<div style="width:44px;height:36px;border:1px dashed #ddd;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:16px;">${icon('p')}</div>`;
+    const thumb=imgOrPlaceholder(it.imgBase64,'width:44px;height:36px;object-fit:cover;border-radius:4px;display:block;font-size:16px;',icon('p'));
     return `<tr ondblclick="openItemModal('${it.id}')">
         <td>${thumb}</td>
         <td><strong>${esc(it.sku)||'—'}</strong></td>
@@ -140,7 +139,7 @@ function renderItemsCards(){
     if(!items.length)return catBar+`<div style="text-align:center;padding:30px;background:var(--card-bg,white);border-radius:8px;color:var(--text-muted,#aaa);">${__('No items in this category')}</div>`;
     const cards=items.map(it=>{
         const stockColor=(it.currentStock||0)<=(it.minStock||0)&&it.minStock>0?'#c62828':(it.currentStock||0)<=it.minStock*1.5?'#e65100':'#2E7D32';
-        const thumb=it.imgBase64?`<img src="${it.imgBase64}" style="width:100%;height:100px;object-fit:cover;border-radius:8px;display:block;">`:`<div style="width:100%;height:100px;border:1.5px dashed var(--border-color,#ddd);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:32px;">${icon('p')}</div>`;
+        const thumb=imgOrPlaceholder(it.imgBase64,'width:100%;height:100px;object-fit:cover;border-radius:8px;display:block;font-size:32px;',icon('p'));
         return `<div ondblclick="openItemModal('${it.id}')" style="cursor:pointer;border:1.5px solid var(--border-color,#e0e0e0);border-radius:10px;background:var(--card-bg,white);overflow:hidden;transition:.15s;display:flex;flex-direction:column;" onmouseover="this.style.borderColor='#2E7D32';this.style.boxShadow='0 2px 8px rgba(0,0,0,.08)'" onmouseout="this.style.borderColor='var(--border-color)';this.style.boxShadow='none'">
             <div style="padding:10px;">${thumb}</div>
             <div style="padding:0 10px 8px;">
@@ -177,9 +176,7 @@ function renderLowStockTable(){
 
 function openItemModal(id, prefill){
     const it=prefill||(id?db.inventory.find(x=>x.id===id):{});
-    const imgPreview = it.imgBase64
-        ? `<img src="${it.imgBase64}" style="width:120px;height:100px;object-fit:cover;border-radius:6px;display:block;margin-bottom:6px;">`
-        : `<div style="width:120px;height:100px;border:2px dashed #ddd;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:28px;margin-bottom:6px;">${icon('p')}</div>`;
+    const imgPreview=imgOrPlaceholder(it.imgBase64,'width:120px;height:100px;object-fit:cover;border-radius:6px;display:block;margin-bottom:6px;font-size:28px;',icon('p'));
     openModalShell(`<div style="background:var(--card-bg,white);border-radius:12px;padding:28px;max-width:600px;width:100%;margin:auto;box-shadow:0 20px 60px rgba(0,0,0,.2);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;"><h3 style="font-size:17px;color:var(--text-color,#1A4325);">${id?__('Edit Item'):__('New Inventory Item')}</h3><button onclick="closeModalShell()" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--text-muted,#aaa);">×</button></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
@@ -269,9 +266,7 @@ function openInventoryPicker(mode){
     const items=db.inventory||[];
     if(!items.length){alert(__('No inventory items found. Please add items in Inventory first.'));return;}
     const cards=items.map(it=>{
-        const thumb=it.imgBase64
-            ?`<img src="${it.imgBase64}" style="width:100%;height:80px;object-fit:cover;border-radius:6px;margin-bottom:6px;display:block;">`
-            :`<div style="width:100%;height:80px;border:1.5px dashed var(--border-color,#ddd);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:28px;margin-bottom:6px;">${icon('p')}</div>`;
+        const thumb=imgOrPlaceholder(it.imgBase64,'width:100%;height:80px;object-fit:cover;border-radius:6px;margin-bottom:6px;display:block;font-size:28px;',icon('p'));
         return `<div onclick="pickInventoryItem('${it.id}','${mode}')" style="cursor:pointer;border:1.5px solid var(--border-color,#e0e0e0);border-radius:10px;padding:12px;background:var(--card-bg,white);transition:.15s;" onmouseover="this.style.borderColor='#2E7D32';this.style.background='#f0faf4'" onmouseout="this.style.borderColor='var(--border-color)';this.style.background='var(--card-bg)'">
             ${thumb}
             <div style="font-size:12px;font-weight:700;color:var(--text-color,#1A4325);margin-bottom:2px;">${esc(it.name)}</div>
@@ -298,8 +293,7 @@ function openInventoryPicker(mode){
 function filterPickerItems(q,mode){
     const items=(db.inventory||[]).filter(it=>(it.name+(it.sku||'')+(it.category||'')).toLowerCase().includes(q.toLowerCase()));
     document.getElementById('picker-grid').innerHTML=items.map(it=>{
-        const thumb=it.imgBase64?`<img src="${it.imgBase64}" style="width:100%;height:80px;object-fit:cover;border-radius:6px;margin-bottom:6px;display:block;">`:
-            `<div style="width:100%;height:80px;border:1.5px dashed var(--border-color,#ddd);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:28px;margin-bottom:6px;">${icon('p')}</div>`;
+        const thumb=imgOrPlaceholder(it.imgBase64,'width:100%;height:80px;object-fit:cover;border-radius:6px;margin-bottom:6px;display:block;font-size:28px;',icon('p'));
         return `<div onclick="pickInventoryItem('${it.id}','${mode}')" style="cursor:pointer;border:1.5px solid var(--border-color,#e0e0e0);border-radius:10px;padding:12px;background:var(--card-bg,white);transition:.15s;" onmouseover="this.style.borderColor='#2E7D32';this.style.background='#f0faf4'" onmouseout="this.style.borderColor='var(--border-color)';this.style.background='var(--card-bg)'">
             ${thumb}
             <div style="font-size:12px;font-weight:700;color:var(--text-color,#1A4325);margin-bottom:2px;">${esc(it.name)}</div>
