@@ -107,6 +107,25 @@ const DbClient = (() => {
         }
     }
 
+    /* Fetch a single collection from GET /api/db/:col (bare array) and adopt
+       the caller-supplied rev via setRev, so a subsequent saveDB() posts with
+       the server's current rev instead of a stale one (409). */
+    async function loadCollection(name) {
+        const t = getToken();
+        const r = await fetch('/api/db/' + encodeURIComponent(name), { headers: t ? { 'x-auth-token': t } : {} });
+        if (r.status === 401) { clearToken(); return []; }
+        if (!r.ok) return null;
+        const data = await r.json();
+        return Array.isArray(data) ? data : (data && data.items) || [];
+    }
+
+    /* The rev cache is the closure `revs` that loadAll()/saveCollection()
+       already use — setRev writes THAT store (not sessionStorage), so the
+       adopted rev is the one saveCollection sends as ?rev= and the next
+       save cannot 409. */
+    function getRev(name) { return revs[name]; }
+    function setRev(name, rev) { revs[name] = Number(rev) || 0; }
+
     // ── Users (admin only) ───────────────────────────────────────────────
     async function getUsers() {
         if (!IS_SERVER) return [];
@@ -157,7 +176,8 @@ const DbClient = (() => {
         IS_SERVER,
         login, logout, ping,
         getToken, setToken, clearToken, getCurrentUser,
-        loadAll, saveCollection,
+        loadAll, saveCollection, loadCollection,
+        getRev, setRev,
         getUsers, createUser, updateUser, deleteUser,
         fetch: apiFetch
     };

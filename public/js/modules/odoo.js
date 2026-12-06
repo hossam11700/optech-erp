@@ -341,7 +341,43 @@ function filterOdooWebsiteCategory() {
     loadOdooWebsiteProducts();
 }
 
+/* Push published website products into Inventory (spec §3.5). Used by the
+   toolbar button, the Inventory top bar and the once-per-session auto-sync
+   (quiet: true → no success toast). */
+async function syncWebsiteToInventory(btn, opts) {
+    opts = opts || {};
+    if (btn) showBtnSpinner(btn, __('Syncing…'));
+    try {
+        const t = DbClient.getToken();
+        const r = await fetch('/api/odoo/sync/products/import', {
+            method: 'POST',
+            headers: Object.assign({ 'Content-Type': 'application/json' }, t ? { 'x-auth-token': t } : {})
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
+        /* Adopt the server's inventory rows + rev before anything can save. */
+        const rows = await DbClient.loadCollection('inventory');
+        if (Array.isArray(rows)) db.inventory = rows;
+        if (typeof d.rev === 'number') DbClient.setRev('inventory', d.rev);
+        if (_currentSection === 'inventory') renderInventory();
+        else if (_currentSection === 'odoo') renderOdooWebsiteProducts(document.getElementById('odoo-content'));
+        if (!opts.quiet) {
+            toast(__('Synced: {created} created, {updated} updated, {kept} kept local, {images} images, {errors} errors')
+                .replace('{created}', d.created || 0).replace('{updated}', d.updated || 0)
+                .replace('{kept}', d.keptLocal || 0).replace('{images}', d.images || 0)
+                .replace('{errors}', d.errors || 0), 'success');
+        }
+        return d;
+    } catch (e) {
+        toast(__('Sync failed. Check your API credentials.') + ' ' + e.message, 'warn');
+        return null;
+    } finally {
+        if (btn) hideBtnSpinner(btn, __('Sync website products'));
+    }
+}
+
 async function renderOdooWebsiteProducts(el) {
+    if (!el) return;
     el.innerHTML = `
     <div style="background:var(--card-bg,white);border-radius:12px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05);">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:16px;">
@@ -361,6 +397,7 @@ async function renderOdooWebsiteProducts(el) {
                 </select>
                 <button onclick="searchOdooWebsiteProducts()" style="background:#1A4325;color:white;border:none;padding:8px 16px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;">${icon('search')} ${__('Search')}</button>
                 <button onclick="loadOdooWebsiteProducts()" style="background:var(--card-bg,white);color:var(--text-color,#333);border:1.5px solid var(--border-color,#ddd);padding:8px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;">${icon('refresh')} ${__('Refresh')}</button>
+                <button class="btn btn-primary" onclick="syncWebsiteToInventory(this)">${icon('refresh')} ${__('Sync website products')}</button>
             </div>
         </div>
         <div id="odoo-wp-table"></div>
