@@ -786,55 +786,153 @@ router.post('/sync/customers', requireAuth, async (req, res) => {
   }
 });
 
-// ── Sync products (Odoo → ERP) ─────
+// ── Sync website products (Odoo → Inventory) ─────────────────────────────
+// Published shop products only, matched odooId → non-empty sku → normalized
+// name (an empty SKU never matches — that was the old duplicate bug).
+// Per-field local-edit locks (spec §3.5): a field the user changed after its
+// last sync keeps its value; everything else flows in and re-stamps _synced.
+// NOTE: fs/path/config are required lazily — the existing route tests boot
+// this module with a require stub that only knows express/db/logger/auth.
+
+const SYNC_PRODUCT_FIELDS = ['name', 'default_code', 'list_price', 'standard_price', 'qty_available', 'description_sale', 'public_categ_ids', 'image_512'];
+const SYNC_LOCKED_FIELDS = ['name', 'sku', 'salePrice', 'costPrice', 'description', 'category'];
+const SYNC_CHUNK = 50;
+
+function _syncNorm(s) { return String(s || '').trim().toLowerCase(); }
+function _syncStripHtml(s) { return String(s || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); }
+function _syncSafeId(id) { return String(id == null ? '' : id).replace(/[^A-Za-z0-9_-]/g, '_'); }
 
 router.post('/sync/products/import', requireAuth, async (req, res) => {
-  logger.info('odoo.import.products.start');
+  logger.info('odoo.sync.products.start');
   try {
-    const ids = await odooRpc('product.template', 'search', { domain: [], limit: 10000 });
-    const products = ids.length ? await odooRpc('product.template', 'read', { ids, fields: ['name', 'default_code', 'list_price', 'standard_price', 'qty_available', 'description_sale', 'categ_id'] }) : [];
-    let imported = 0, updated = 0, errors = 0;
+    const fs = require('fs');
+    const path = require('path');
+    const config = require('../config');
+    const host = String(getConfig().host || '').replace(/\/+$/, '');
+
+    /* Published products only, read in chunks of 50 (spec §3.5 scope). */
+    const ids = await odooRpc('product.template', 'search', { domain: [['is_published', '=', true]], limit: 10000 });
+    const products = [];
+    for (let i = 0; i < (ids || []).length; i += SYNC_CHUNK) {
+      const chunk = ids.slice(i, i + SYNC_CHUNK);
+      const rows = chunk.length ? await odooRpc('product.template', 'read', { ids: chunk, fields: SYNC_PRODUCT_FIELDS }) : [];
+      products.push(...(rows || []));
+    }
+
+    /* One category read for every public category any product references. */
+    const catIds = [];
+    products.forEach(p => (Array.isArray(p.public_categ_ids) ? p.public_categ_ids : []).forEach(x => { if (Number.isInteger(x)) catIds.push(x); }));
+    const catMap = await _websiteCategoryMap(catIds);
+
     const inventory = db.collection('inventory');
+    const now = Date.now();
+    let created = 0, updated = 0, keptLocal = 0, images = 0, errors = 0, dirty = false;
+
+    const imageFileOk = ref => {
+      if (typeof ref !== 'string' || !ref.startsWith('/api/images/file/')) return false;
+      try { return fs.statSync(path.join(config.IMAGES_DIR, ref.slice('/api/images/file/'.length))).size > 0; } catch { return false; }
+    };
+
     for (const p of products) {
       try {
-        const existing = inventory.findIndex(x => x.sku && x.sku.toLowerCase() === (p.default_code || '').toLowerCase());
-        const catName = p.categ_id ? (await odooRpc('product.category', 'read', { ids: [p.categ_id[0]], fields: ['name'] })) : null;
-        const rec = {
+        /* ── match: odooId → non-empty sku → normalized name ── */
+        let idx = inventory.findIndex(x => x.odooId === p.id);
+        if (idx < 0 && p.default_code) {
+          const sku = String(p.default_code).toLowerCase();
+          idx = inventory.findIndex(x => x.sku && String(x.sku).toLowerCase() === sku);
+        }
+        if (idx < 0 && p.name) {
+          const n = _syncNorm(p.name);
+          idx = inventory.findIndex(x => _syncNorm(x.name) === n);
+        }
+
+        const isNew = idx < 0;
+        const rec = isNew
+          ? { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+              created: new Date().toLocaleDateString(),
+              unit: 'pcs', minStock: 0, location: '', supplier: '',
+              currentStock: typeof p.qty_available === 'number' ? p.qty_available : 0 }
+          : inventory[idx];
+        if (!rec._synced) rec._synced = {};
+
+        const vals = {
           name: p.name || '',
           sku: p.default_code || '',
-          category: (Array.isArray(catName) && catName[0]) ? catName[0].name : '',
-          unit: 'pcs',
-          costPrice: p.standard_price || 0,
-          salePrice: p.list_price || 0,
-          currentStock: p.qty_available || 0,
-          minStock: 0,
-          location: '',
-          supplier: '',
-          description: p.description_sale ? p.description_sale.replace(/<[^>]*>/g, '') : '',
+          salePrice: typeof p.list_price === 'number' ? p.list_price : 0,
+          costPrice: typeof p.standard_price === 'number' ? p.standard_price : 0,
+          description: _syncStripHtml(p.description_sale),
+          category: (catMap[Array.isArray(p.public_categ_ids) ? p.public_categ_ids[0] : undefined] || '')
         };
-        if (existing >= 0) {
-          inventory[existing] = { ...inventory[existing], ...rec, id: inventory[existing].id, created: inventory[existing].created };
-          updated++;
-        } else {
-          const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-          rec.id = id;
-          rec.created = new Date().toLocaleDateString();
-          inventory.push(rec);
-          imported++;
+
+        /* ── per-field lock (spec §3.5, verbatim rule) ── */
+        for (const f of SYNC_LOCKED_FIELDS) {
+          const local = (rec._local && rec._local[f]) || 0;
+          const synced = rec._synced[f] || 0;
+          if (local > synced) { keptLocal++; continue; }
+          rec[f] = vals[f];
+          rec._synced[f] = now;
+          dirty = true;
         }
+        if (rec.odooId !== p.id) { rec.odooId = p.id; dirty = true; }   // never lockable
+
+        /* ── image: only when Odoo has one and the record has no working
+           image (its own ref resolves on disk, or it carries a data:/http(s):
+           URL). Failed downloads are logged and skipped, never fatal. ── */
+        if (p.image_512) {
+          const imgLocked = ((rec._local && rec._local.imgBase64) || 0) > (rec._synced.imgBase64 || 0);
+          const cur = rec.imgBase64 || '';
+          const curOk = cur.startsWith('data:') || /^https?:/.test(cur) || imageFileOk(cur);
+          if (imgLocked) {
+            keptLocal++;
+          } else if (!curOk) {
+            const fileName = 'inv_' + _syncSafeId(rec.id) + '.jpg';
+            const ref = '/api/images/file/' + fileName;
+            if (imageFileOk(ref)) {
+              if (rec.imgBase64 !== ref) { rec.imgBase64 = ref; dirty = true; }
+            } else {
+              try {
+                const r = await fetch(host + '/web/image/product.template/' + p.id + '/image_512');
+                if (r.ok) {
+                  const buf = Buffer.from(await r.arrayBuffer());
+                  if (buf.length) {
+                    fs.mkdirSync(config.IMAGES_DIR, { recursive: true });
+                    fs.writeFileSync(path.join(config.IMAGES_DIR, fileName), buf);
+                    rec.imgBase64 = ref;
+                    rec._synced.imgBase64 = now;
+                    images++;
+                    dirty = true;
+                  }
+                } else {
+                  logger.warn('odoo.sync.product.image.http', { product: p.name, status: r.status });
+                }
+              } catch (e) {
+                logger.warn('odoo.sync.product.image.failed', { product: p.name, error: e.message });
+              }
+            }
+          } else {
+            rec._synced.imgBase64 = now;
+            dirty = true;
+          }
+        }
+
+        if (isNew) { inventory.push(rec); created++; dirty = true; }
+        else updated++;
       } catch (e) {
-        logger.warn('odoo.import.product.error', { product: p.name, error: e.message });
+        logger.warn('odoo.sync.product.error', { product: p.name, error: e.message });
         errors++;
       }
     }
+
+    const c = getConfig();
+    c.lastSyncProductsImport = new Date().toISOString();
+    setConfig(c);
+    if (dirty) db.bumpRev('inventory');
     await db.write();
-    const cfg = getConfig();
-    cfg.lastSyncProductsImport = new Date().toISOString();
-    setConfig(cfg);
-    logger.info('odoo.sync.products.import', { imported, updated, errors });
-    res.json({ ok: true, message: `Products imported: ${imported} created, ${updated} updated, ${errors} errors` });
+    const message = `Website products synced: ${created} created, ${updated} updated, ${keptLocal} kept local, ${images} images, ${errors} errors`;
+    logger.info('odoo.sync.products', { created, updated, keptLocal, images, errors, total: products.length });
+    res.json({ ok: true, created, updated, keptLocal, images, errors, total: products.length, rev: db.getRev('inventory'), message });
   } catch (e) {
-    logger.error('odoo.sync.products.import.failed', e.message);
+    logger.error('odoo.sync.products.failed', e.message);
     res.status(500).json({ ok: false, error: e.message });
   }
 });
