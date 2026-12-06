@@ -118,9 +118,45 @@ function qRemoveRow(){const r=document.querySelectorAll('#q-items tbody tr');if(
 function qAddTerm(){document.getElementById('q-terms').insertAdjacentHTML('beforeend',qTermLine(''));}
 function qCalc(){let sub=0;document.querySelectorAll('#q-items tbody tr').forEach(r=>{const q=parseFloat(r.querySelector('.q-qty')?.value)||0,p=parseFloat(r.querySelector('.q-price')?.value)||0,v=q*p;const c=r.querySelector('.q-total-cell');if(c)c.textContent=v.toLocaleString(undefined,{minimumFractionDigits:2});sub+=v;});const g=id=>document.getElementById(id),disc=g('q-disc-cb')?.checked?(parseFloat(g('q-disc')?.value)||0):0,tax=g('q-tax-cb')?.checked?Math.max(0,sub-disc)*TAX_RATE:0,inst=g('q-inst-cb')?.checked?(parseFloat(g('q-inst')?.value)||0):0,ship=parseFloat(g('q-ship')?.value)||0,tot=sub-disc+tax+ship+inst,f=n=>n.toLocaleString(undefined,{minimumFractionDigits:2});if(g('q-sub'))g('q-sub').textContent=f(sub);if(g('q-tax'))g('q-tax').textContent=f(tax);if(g('q-grand'))g('q-grand').textContent='EGP '+f(tot);}
 function qCollect(){const raw=document.getElementById('q-grand')?.textContent||'0';const items=[];document.querySelectorAll('#q-items tbody tr').forEach(r=>{items.push({desc:r.querySelector('.q-desc')?.value||'',spec:r.querySelector('.q-spec')?.value||'',imgBase64:r.querySelector('.q-img-data')?.value||'',qty:parseFloat(r.querySelector('.q-qty')?.value)||0,price:parseFloat(r.querySelector('.q-price')?.value)||0,invId:r.querySelector('.q-invid')?.value||''});});const terms=[];document.querySelectorAll('#q-terms input[type=text]').forEach(i=>{if(i.value.trim())terms.push(i.value.trim());});const g=id=>document.getElementById(id);return{id:g('q-no')?.value||'QUO-'+String(qNum).padStart(6,'0'),client:g('q-client')?.value||__('Unknown'),phone:g('q-phone')?.value||'',email:g('q-email')?.value||'',date:g('q-date')?.value||'',validUntil:g('q-valid')?.value||'',preparedBy:g('q-by')?.value||'',total:parseFloat(raw.replace('EGP ','').replace(/,/g,''))||0,status:'pending',_items:items,_tax:g('q-tax-cb')?.checked!==false,_ship:parseFloat(g('q-ship')?.value)||0,_inst:g('q-inst-cb')?.checked!==false,_instVal:parseFloat(g('q-inst')?.value)||0,_disc:g('q-disc-cb')?.checked===true,_discVal:parseFloat(g('q-disc')?.value)||0,_terms:terms};}
+function _qNormName(s){return String(s||'').trim().toLowerCase();}
+function _qStripGenLines(s){
+    return String(s||'').split('\n').filter(l=>{
+        const t=l.trim();
+        return t && !(t.startsWith('Category:')||t.startsWith('Unit:')||t.startsWith('التصنيف:')||t.startsWith('الوحدة:'));
+    }).join('\n').trim();
+}
+/* Spec §3.3: each line writes back to the inventory record it came from
+   (invId → normalized name → create). Only real changes are written, and
+   each changed field is stamped in _local so a later website sync (§3.5)
+   keeps the local value. */
+async function qWriteBackInventory(qrec){
+    if(!qrec||!qrec._items||!qrec._items.length)return;
+    if(!db.inventory)db.inventory=[];
+    let changed=false;
+    for(const it of qrec._items){
+        if(!it.desc||!it.desc.trim())continue;
+        let idx=-1;
+        if(it.invId)idx=db.inventory.findIndex(x=>x.id===it.invId);
+        if(idx<0)idx=db.inventory.findIndex(x=>_qNormName(x.name)===_qNormName(it.desc));
+        if(idx<0){
+            db.inventory.push({id:Date.now().toString()+'_'+Math.random().toString(36).slice(2,6),name:it.desc,sku:'',category:'',unit:'pcs',costPrice:0,salePrice:it.price||0,currentStock:it.qty||0,minStock:0,location:'',supplier:'',description:it.spec||'',imgBase64:it.imgBase64||'',created:_isoToday()});
+            changed=true;
+            continue;
+        }
+        const inv=db.inventory[idx];
+        const now=Date.now();
+        const set=(f,v)=>{if(inv[f]===v)return;if(!inv._local)inv._local={};inv[f]=v;inv._local[f]=now;changed=true;};
+        set('name',it.desc);
+        const spec=_qStripGenLines(it.spec);
+        if(spec)set('description',spec);
+        if(Number.isFinite(it.price))set('salePrice',it.price);
+        if(it.imgBase64)set('imgBase64',it.imgBase64);
+    }
+    if(changed){await saveDB('inventory');logActivity('update',`${qrec.id} → inventory updated`);}
+}
 async function _pushQuotation(rec){
     const i=db.quotations.findIndex(x=>x.id===rec.id);if(i>=0)db.quotations[i]=rec;else db.quotations.push(rec);await saveDB('quotations');
-    if(rec._items&&rec._items.length){let added=0;for(const it of rec._items){if(!it.desc)continue;const exists=db.inventory.find(inv=>inv.name.toLowerCase()===it.desc.toLowerCase());if(!exists){db.inventory.push({id:Date.now().toString()+'_'+Math.random().toString(36).slice(2,6),name:it.desc,sku:'',category:'',unit:'pcs',costPrice:0,salePrice:it.price||0,currentStock:it.qty||0,minStock:0,location:'',supplier:'',description:it.spec||'',imgBase64:it.imgBase64||'',created:_isoToday()});added++;}}if(added){await saveDB('inventory');logActivity('add',`${added} item(s) auto-added to inventory from quotation ${rec.id}`);}}
+    await qWriteBackInventory(rec);
     addNotification(i>=0?'update':'add',(i>=0?__('Quotation Updated'):__('Quotation Created')),`#${rec.id} — ${rec.client}, EGP ${(rec.total||0).toLocaleString()}`);autoRegisterCustomer(rec.client, rec.phone, rec.email||'');_refreshView();
 }
 async function qSaveOnly(btn){if(qSaveOnly._busy)return;qSaveOnly._busy=true;try{showBtnSpinner(btn,__('Saving...'));const rec=qCollect();await _pushQuotation(rec);toast(__('Quotation saved'));downloadQuotationPDF(rec.id);if(btn){btn.textContent=__('Saved!');btn.style.background='#2E7D32';btn.disabled=false;setTimeout(()=>{btn.textContent=__('Save Only');btn.style.background='#e65100';},2000);}}finally{qSaveOnly._busy=false;}}

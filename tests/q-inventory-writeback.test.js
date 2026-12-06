@@ -126,3 +126,155 @@ test('pickInventoryItem stamps the inventory id into the new quotation row', () 
   assert.ok(inserted, 'a row was appended');
   assert.ok(inserted.includes('class="q-invid" value="inv-7"'), 'the row carries invId');
 });
+
+// ── Part B: write-back on save ────────────────────────────────────────
+
+test('id match wins over a colliding name', async () => {
+  const { ctx, calls } = boot();
+  ctx.db.inventory = [
+    { id: 'inv-1', name: 'Widget', salePrice: 10, description: 'first' },
+    { id: 'inv-2', name: 'Widget', salePrice: 99, description: 'second' }
+  ];
+  await ctx._pushQuotation({
+    id: 'QUO-260005', client: 'ACME', total: 1,
+    _items: [{ desc: 'Widget', spec: 'fresh', price: 55, qty: 2, imgBase64: '', invId: 'inv-2' }]
+  });
+  assert.equal(ctx.db.inventory[1].salePrice, 55, 'the id-matched record is updated');
+  assert.equal(ctx.db.inventory[1].description, 'fresh');
+  assert.equal(ctx.db.inventory[0].salePrice, 10, 'the name-colliding record is untouched');
+  assert.equal(ctx.db.inventory[0]._local, undefined, 'untouched records get no stamps');
+  assert.equal(typeof ctx.db.inventory[1]._local.salePrice, 'number', 'changed field is stamped');
+  assert.ok(calls.saved.includes('inventory'), 'inventory persisted');
+});
+
+test('falls back to normalized name when the row has no id', async () => {
+  const { ctx } = boot();
+  ctx.db.inventory = [{ id: 'inv-1', name: '  Widget ', salePrice: 10 }];
+  await ctx._pushQuotation({
+    id: 'QUO-260006', client: 'X', total: 1,
+    _items: [{ desc: 'widget', spec: '', price: 20, qty: 1, imgBase64: '' }]
+  });
+  assert.equal(ctx.db.inventory[0].salePrice, 20, 'trim + case-insensitive name match');
+  assert.equal(typeof ctx.db.inventory[0]._local.salePrice, 'number');
+});
+
+test('an unmatched line creates a new inventory record without stamps', async () => {
+  const { ctx, calls } = boot();
+  ctx.db.inventory = [];
+  await ctx._pushQuotation({
+    id: 'QUO-260007', client: 'X', total: 1,
+    _items: [{ desc: 'Brand New Gadget', spec: 'nice', price: 42, qty: 3, imgBase64: 'data:image/png;base64,AA' }]
+  });
+  assert.equal(ctx.db.inventory.length, 1);
+  const rec = ctx.db.inventory[0];
+  assert.equal(rec.name, 'Brand New Gadget');
+  assert.equal(rec.salePrice, 42);
+  assert.equal(rec.currentStock, 3);
+  assert.equal(rec.description, 'nice');
+  assert.equal(rec.imgBase64, 'data:image/png;base64,AA');
+  assert.equal(rec.created, today);
+  assert.equal(rec._local, undefined, 'new records carry no local stamps');
+  assert.ok(calls.saved.includes('inventory'));
+});
+
+test('generated Category/Unit lines are stripped before writing the description', async () => {
+  const { ctx } = boot();
+  ctx.db.inventory = [{ id: 'inv-1', name: 'Widget', salePrice: 10, description: 'keep me' }];
+  await ctx._pushQuotation({
+    id: 'QUO-260008', client: 'X', total: 1,
+    _items: [{ desc: 'Widget',
+      spec: 'Great screen\nCategory: AV\nUnit: pcs\nالتصنيف: شاشات\nالوحدة: حبة',
+      price: 10, qty: 1, imgBase64: '' }]
+  });
+  assert.equal(ctx.db.inventory[0].description, 'Great screen');
+  assert.equal(typeof ctx.db.inventory[0]._local.description, 'number');
+});
+
+test('a row with only generated lines never clobbers the stored description', async () => {
+  const { ctx } = boot();
+  ctx.db.inventory = [{ id: 'inv-1', name: 'Widget', salePrice: 10, description: 'keep me' }];
+  await ctx._pushQuotation({
+    id: 'QUO-260009', client: 'X', total: 1,
+    _items: [{ desc: 'Widget', spec: 'Category: AV\nUnit: pcs', price: 10, qty: 1, imgBase64: '' }]
+  });
+  assert.equal(ctx.db.inventory[0].description, 'keep me');
+  assert.equal(ctx.db.inventory[0]._local, undefined, 'nothing changed → no stamps');
+});
+
+test('clearing a row image never deletes the product image; setting one updates it', async () => {
+  const { ctx } = boot();
+  const img = 'data:image/png;base64,BB';
+  ctx.db.inventory = [
+    { id: 'inv-1', name: 'Alpha', salePrice: 1, imgBase64: img },
+    { id: 'inv-2', name: 'Beta', salePrice: 1, imgBase64: img }
+  ];
+  await ctx._pushQuotation({
+    id: 'QUO-260010', client: 'X', total: 1,
+    _items: [
+      { desc: 'Alpha', spec: '', price: 1, qty: 1, imgBase64: '' },
+      { desc: 'Beta', spec: '', price: 1, qty: 1, imgBase64: 'data:image/png;base64,CC' }
+    ]
+  });
+  assert.equal(ctx.db.inventory[0].imgBase64, img, 'empty row image leaves the product image alone');
+  assert.equal(ctx.db.inventory[0]._local, undefined);
+  assert.equal(ctx.db.inventory[1].imgBase64, 'data:image/png;base64,CC');
+  assert.equal(typeof ctx.db.inventory[1]._local.imgBase64, 'number');
+});
+
+// ── Part B2: the Inventory modal stamps the same way ──────────────────
+
+function bootInventory({ fields, records }) {
+  const calls = { saved: [] };
+  const ctx = {
+    console,
+    window: { addEventListener() {} },
+    document: {
+      addEventListener() {},
+      getElementById: id => (id in fields ? { value: fields[id] == null ? '' : fields[id], style: {} } : null),
+      querySelectorAll: () => [],
+      querySelector: () => null,
+      createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+      body: { appendChild() {} }
+    },
+    __: k => k,
+    esc: s => String(s == null ? '' : s),
+    escapeHtml: s => String(s == null ? '' : s),
+    icon: () => '',
+    db: { inventory: records, inventory_movements: [], quotations: [] },
+    _isoDate: iso, _isoToday: () => today,
+    saveDB: async k => calls.saved.push(k),
+    closeModalShell() {}, renderInvTab() {}, updateInvTopActions() {}, _refreshView() {},
+    toast() {}, alert() {}, logActivity() {},
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    setTimeout, clearTimeout
+  };
+  vm.createContext(ctx);
+  vm.runInContext(read('inventory.js'), ctx, { filename: 'inventory.js' });
+  return { ctx, calls };
+}
+
+test('saveItem stamps only changed fields and keeps sync metadata', async () => {
+  const fields = {
+    'it-name': 'Widget', 'it-sku': 'SK-1', 'it-category': 'AV', 'it-cat-new': null,
+    'it-unit': 'pcs', 'it-cost': '10', 'it-sale': '77', 'it-current': '5',
+    'it-min': '2', 'it-location': 'A1', 'it-supplier': 'S', 'it-desc': 'desc',
+    'it-img': 'data:image/png;base64,DD'
+  };
+  const { ctx, calls } = bootInventory({
+    fields,
+    records: [{ id: 'inv-1', name: 'Widget', sku: 'SK-1', category: 'AV', unit: 'pcs',
+      costPrice: 10, salePrice: 10, currentStock: 5, minStock: 2, location: 'A1',
+      supplier: 'S', description: 'desc', imgBase64: 'data:image/png;base64,DD',
+      created: '2026-01-01', odooId: 453, _synced: { salePrice: 123 }, _local: { name: 111 } }]
+  });
+  await ctx.saveItem('inv-1');
+  const rec = ctx.db.inventory[0];
+  assert.equal(rec.odooId, 453, 'odooId survives the modal save');
+  assert.deepEqual(rec._synced, { salePrice: 123 }, '_synced survives');
+  assert.equal(rec.salePrice, 77, 'the new price is written');
+  assert.equal(typeof rec._local.salePrice, 'number', 'the changed price is stamped');
+  assert.equal(rec._local.name, 111, 'pre-existing stamps are kept');
+  assert.equal(rec._local.currentStock, undefined, 'unchanged fields are not stamped');
+  assert.equal(rec.created, '2026-01-01', 'created is preserved');
+  assert.ok(calls.saved.includes('inventory'));
+});

@@ -249,7 +249,18 @@ async function saveItem(id){
     const g=x=>document.getElementById(x)?.value;
     const _cn=document.getElementById('it-cat-new')?.value?.trim();const rec={id:id||Date.now().toString(),sku:g('it-sku'),name,category:_cn||(g('it-category')==='__add__'?'':g('it-category')),unit:g('it-unit')||'pcs',costPrice:parseFloat(g('it-cost'))||0,salePrice:parseFloat(g('it-sale'))||0,currentStock:parseFloat(g('it-current'))||0,minStock:parseFloat(g('it-min'))||0,location:g('it-location'),supplier:g('it-supplier'),description:g('it-desc'),imgBase64:g('it-img')||'',created:id?(db.inventory.find(x=>x.id===id)?.created||_isoToday()):_isoToday()};
     if(!db.inventory)db.inventory=[];
-    if(id){const i=db.inventory.findIndex(x=>x.id===id);if(i>=0)db.inventory[i]=rec;}else db.inventory.push(rec);
+    if(id){
+        const i=db.inventory.findIndex(x=>x.id===id);
+        if(i>=0){
+            /* Keep the sync metadata `rec` doesn't carry (odooId/_synced/_local)
+               and stamp every field the modal actually changed. */
+            const prev=db.inventory[i],now=Date.now(),next={...prev,...rec};
+            for(const k of ['name','sku','category','unit','costPrice','salePrice','currentStock','minStock','location','supplier','description','imgBase64']){
+                if(prev[k]!==next[k]){if(!next._local)next._local={};next._local[k]=now;}
+            }
+            db.inventory[i]=next;
+        }
+    }else db.inventory.push(rec);
     await saveDB('inventory');closeModalShell();renderInvTab();updateInvTopActions();_refreshView();
 }
 
