@@ -123,12 +123,18 @@ test('woocommerce.js contenteditable descriptions are escaped and decoded on sav
   assert.ok(src.includes('_wcDecodeEntities(document.getElementById(\'wcp-short-desc\')'));
 });
 
-test('whatsapp.js media src/href/onclick are routed through safe-url + esc', () => {
+test('whatsapp.js launcher keeps phone/message out of HTML sinks', () => {
+  // The launcher renders only static markup + __() literals; the phone and
+  // message values are never interpolated into HTML — they go into the chat
+  // URL via encodeURIComponent, so there is no XSS sink left in the module.
   const src = read(path.join('modules', 'whatsapp.js'));
-  assert.match(src, /function _waSafeMediaUrl\(u\)/);
-  assert.ok(src.includes('esc(_waSafeMediaUrl('), 'media URLs must pass through _waSafeMediaUrl');
-  assert.ok(src.includes('window.open(\'${esc(path)}\','), 'media preview onclick must be escaped');
-  assert.ok(src.includes('esc(_waSafeMediaUrl(c.contactProfilePic))'));
+  assert.match(src, /encodeURIComponent/, 'chat URL must be built with encodeURIComponent');
+  for (const line of src.split('\n')) {
+    if (!line.includes('innerHTML')) continue;
+    for (const raw of ['${phone', '${message', '${num', '${url']) {
+      assert.ok(!line.includes(raw), 'user input must never reach innerHTML: ' + line.trim().slice(0, 90));
+    }
+  }
 });
 
 test('print templates escape raw fields into innerHTML sinks', () => {

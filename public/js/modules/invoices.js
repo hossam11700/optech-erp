@@ -3,8 +3,7 @@
 let invNum=parseInt(_ls('lastInvoiceNum'))||1502268;
 function openInvoiceModal(existing){
     if(!existing){invNum++;_lss('lastInvoiceNum',invNum);}
-    const waRef=!existing?_popWaCustomerRef():null;
-    const rec=existing||(waRef?{client:waRef.name||'',phone:waRef.phone||''}:{}), t=new Date();
+    const rec=existing||{}, t=new Date();
     const items=rec._items||[{desc:'',qty:1,price:0}];
     openModalShell(`<div style="position:relative;width:100%;max-width:900px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>

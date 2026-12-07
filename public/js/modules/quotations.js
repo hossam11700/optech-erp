@@ -231,58 +231,35 @@ function duplicateQuotation(id){const orig=db.quotations.find(x=>x.id===id);if(!
 
 async function downloadQuotationPDF(id){await _downloadDocPDF('quotation', id, 'quotation.pdf');}
 
-// ═══ Send the quotation to the client through the system WhatsApp module ═══
-// Saves (so the PDF matches what's on screen), then POSTs the PDF as a real
-// WhatsApp document to the client's number via the linked device, and opens
-// the synced conversation in the WhatsApp inbox. Falls back to the download+
-// navigator.share path when the worker isn't connected.
+// ═══ Send the quotation to the client on WhatsApp ═══
+// Saves the quotation first (so nothing on screen is lost), then opens
+// WhatsApp Web with the quotation details pre-filled. The message itself
+// is sent from WhatsApp Web — the ERP no longer delivers messages itself.
 async function qSendWhatsApp(btn){
     if(qSendWhatsApp._busy)return; qSendWhatsApp._busy=true;
     const old=btn?btn.innerHTML:null;
-    if(btn){showBtnSpinner(btn,__('Sending...'));}
+    if(btn){showBtnSpinner(btn,__('Opening...'));}
     try{
         const rec=qCollect();
         await _pushQuotation(rec);
         const phone=(rec.phone||'').replace(/[^0-9]/g,'');
         if(!phone){toast(__('No phone number for this client — add it first'),'warn');return;}
         const num=phone.startsWith('01')?'2'+phone:phone;
-        // 1. fetch the freshly built server-side PDF
-        const t=DbClient.getToken();
-        const r=await fetch('/api/pdf/quotation/'+encodeURIComponent(rec.id),{headers:{'x-auth-token':t}});
-        if(!r.ok){toast(__('Failed to generate PDF'),'error');return;}
-        const b=await r.blob();
-        const buf=await b.arrayBuffer();
-        let b64='';const bytes=new Uint8Array(buf);const chunk=0x8000;
-        for(let i=0;i<bytes.length;i+=chunk){b64+=String.fromCharCode.apply(null,bytes.subarray(i,i+chunk));}
-        b64=btoa(b64);
-        // 2. send as a document through the linked device
+        const lines=[__('Quotation')+' #'+rec.id];
+        if(rec.client)lines.push(String(rec.client));
+        if(rec.total!=null&&rec.total!=='')lines.push(__('Total')+': '+parseFloat(rec.total).toLocaleString()+' EGP');
+        const url='https://web.whatsapp.com/send?phone='+encodeURIComponent(num)+'&text='+encodeURIComponent(lines.join('\n'));
+        // Official WhatsApp Business API first when connected; WhatsApp Web
+        // launcher stays as the free fallback.
         let sent=false;
         try{
-            const sr=await DbClient.fetch('/api/whatsapp/linked-device/send-media',{method:'POST',body:JSON.stringify({
-                to:num,
-                media:b64,
-                mimetype:'application/pdf',
-                filename:`Quotation-${rec.id}.pdf`
-            })});
-            sent=!!(sr&&sr.ok);
-            if(!sent&&sr&&sr.error)console.warn('[QUO] wa send-media:',sr.error);
-        }catch(e){console.warn('[QUO] wa send-media failed',e);}
-        if(sent){
-            toast(__('Quotation PDF sent via WhatsApp'));
-            // 3. open the conversation in the WhatsApp module
-            if(typeof showSection==='function'){showSection('whatsapp');
-                setTimeout(()=>{try{if(typeof _waSelectConv==='function')_waSelectConv(num);}catch(_){}}
-                ,1200);}
-        }else{
-            // Worker down or not connected: still deliver something useful.
-            const f=new File([b],`Quotation-${rec.id}.pdf`,{type:'application/pdf'});
-            if(navigator.share&&navigator.canShare&&navigator.canShare({files:[f]})){
-                try{await navigator.share({files:[f],title:`Quotation ${rec.id}`});}catch(_){}
-            }else{
-                const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`Quotation-${rec.id}.pdf`;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(a.href);
-                toast(__('WhatsApp not connected — PDF downloaded instead'),'warn');
+            const st=await DbClient.fetch('/api/wa-business/status');
+            if(st&&st.configured){
+                const r=await DbClient.fetch('/api/wa-business/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text:lines.join('\n')})});
+                if(r&&r.ok){sent=true;toast(__('Message sent via WhatsApp Business API.'),'success');}
             }
-        }
+        }catch(e){}
+        if(!sent){window.open(url,'_blank');toast(__('WhatsApp Web opened with the quotation details pre-filled.'),'info');}
     }catch(e){toast(__('Error: ')+e.message,'error');}
     finally{qSendWhatsApp._busy=false;if(btn&&old){btn.innerHTML=old;}}
 }

@@ -118,7 +118,11 @@ const proxyLimiter = rateLimit({
   message: { ok: false, error: 'Too many proxy requests. Try again in 60 seconds.' }
 });
 
-app.use(express.json({ limit: config.DATA_LIMIT }));
+// verify: keep the raw body — Meta's webhook signs it (X-Hub-Signature-256).
+app.use(express.json({
+  limit: config.DATA_LIMIT,
+  verify: (req, res, buf) => { req.rawBody = buf.toString('utf8'); }
+}));
 app.use('/api/images', express.json({ limit: '50mb' }));
 app.use(guardBody);
 
@@ -166,12 +170,10 @@ setTimeout(() => { odooRoutes.maybeRotateOdooKey(); }, 60000);
 setInterval(() => { odooRoutes.maybeRotateOdooKey(); }, 6 * 60 * 60 * 1000);
 app.use('/api/images', require('./routes/images'));
 
-// ── WhatsApp Linked Device ──
-const LinkedDeviceManager = require('./lib/linked-device-manager');
-const waManager = new LinkedDeviceManager(`http://localhost:${config.PORT}`);
-const whatsappRouter = require('./routes/whatsapp')(waManager);
-app.use('/api/whatsapp', whatsappRouter);
-// Serve WhatsApp media files (signed URLs in production)
+// ── WhatsApp Business Cloud API (official Meta API + public webhook) ──
+app.use('/api/wa-business', require('./routes/wa-business'));
+
+// ── WhatsApp media (historical attachments; signed URLs in production) ──
 app.use('/media/wa', mediaAuth.createMediaGuard(), express.static(path.join(__dirname, '..', 'data', 'wa_media')));
 
 // Inline handlers take priority over the router for these specific paths
