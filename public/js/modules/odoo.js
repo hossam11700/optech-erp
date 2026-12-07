@@ -355,11 +355,17 @@ async function syncWebsiteToInventory(btn, opts) {
         });
         const d = await r.json().catch(() => ({}));
         if (!r.ok || d.ok === false) throw new Error(d.error || ('HTTP ' + r.status));
-        /* Adopt the server's inventory rows + rev before anything can save. */
+        /* Adopt the server's inventory rows + rev before anything can save.
+           A null from loadCollection (non-ok, non-401) adopts NEITHER: a
+           silent stale-rows overwrite is not the designed protection — the
+           409 on the next save is, and that needs the rev that matches the
+           rows we actually hold. */
         const rows = await DbClient.loadCollection('inventory');
-        if (Array.isArray(rows)) db.inventory = rows;
-        if (typeof d.rev === 'number') DbClient.setRev('inventory', d.rev);
-        if (_currentSection === 'inventory') renderInventory();
+        if (Array.isArray(rows)) {
+            db.inventory = rows;
+            if (typeof d.rev === 'number') DbClient.setRev('inventory', d.rev);
+        }
+        if (_currentSection === 'inventory') renderInventory(document.getElementById('view-container'));
         else if (_currentSection === 'odoo') renderOdooWebsiteProducts(document.getElementById('odoo-content'));
         if (!opts.quiet) {
             toast(__('Synced: {created} created, {updated} updated, {kept} kept local, {images} images, {errors} errors')

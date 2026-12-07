@@ -63,12 +63,17 @@ test('DbClient.loadCollection fetches one collection and clears the token on 401
 
 function bootOdoo({ postResult } = {}) {
   const calls = { posts: [], toasts: [], spins: [], renders: [] };
+  /* The section routers (showSection/_refreshView in main.js) resolve
+     `document.getElementById('view-container')` and pass it to
+     renderInventory(c) — mirror that exact element so the inventory branch
+     can be checked for the right container, not just any truthy value. */
+  const viewContainer = { id: 'view-container', innerHTML: '' };
   const sandbox = {
     console, setTimeout, clearTimeout, JSON, Date, Promise,
     window: { addEventListener() {} },
     document: {
       addEventListener() {},
-      getElementById: () => null,
+      getElementById: id => (id === 'view-container' ? viewContainer : null),
       querySelectorAll: () => [],
       querySelector: () => null,
       createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
@@ -95,7 +100,15 @@ function bootOdoo({ postResult } = {}) {
     db: { inventory: [{ id: 'old' }], product_categories: [] },
     _currentSection: 'odoo',
     _refreshView() { calls.renders.push('refresh'); },
-    renderInventory() { calls.renders.push('inventory'); },
+    /* Strict on purpose: the pre-fix code called renderInventory() with no
+       argument, which makes the real renderInventory(container) die on
+       container.innerHTML — this stub must surface that, not swallow it. */
+    renderInventory(container) {
+      if (!container || container.id !== 'view-container') {
+        throw new TypeError('renderInventory must receive #view-container, got: ' + (container && container.id));
+      }
+      calls.renders.push('inventory');
+    },
     renderOdooWebsiteProducts() { calls.renders.push('website'); },
     logActivity() {}, saveDB: async () => {},
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
@@ -146,6 +159,21 @@ test('a failed sync always warns and never adopts a rev', async () => {
   assert.equal((calls.loads || []).length, 0, 'no reload on failure');
   assert.equal((calls.revs || []).length, 0, 'no rev change');
   assert.ok(calls.toasts.some(t => t[1] === 'warn' || t[1] === 'error'), 'failure toast shown');
+});
+
+test('a sync while Inventory is on screen re-renders it with the view container', async () => {
+  const { sandbox, calls } = bootOdoo({
+    postResult: { ok: true, body: { ok: true, created: 4, updated: 1, keptLocal: 0, images: 2, errors: 0, rev: 7 } }
+  });
+  sandbox._currentSection = 'inventory';
+  const d = await sandbox.syncWebsiteToInventory(null, {});
+
+  assert.ok(calls.renders.includes('inventory'), 'the inventory section re-rendered');
+  assert.deepEqual(calls.loads, ['inventory'], 'inventory reloaded from the server');
+  assert.deepEqual(calls.revs, ['inventory', 7], 'server rev adopted');
+  assert.ok(d, 'a successful sync must not be reported as a failure');
+  assert.ok(!calls.toasts.some(t => t[1] === 'warn' || t[1] === 'error'),
+    'no false failure toast on a successful sync: ' + JSON.stringify(calls.toasts));
 });
 
 // ── inventory.js: once-per-session auto-sync + button ──────────────────

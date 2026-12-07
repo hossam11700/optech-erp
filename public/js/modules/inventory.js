@@ -1,4 +1,9 @@
 function renderInventory(container){
+    /* Nothing to paint without a container; returning here also keeps a
+       missing element from surfacing as a false "Sync failed" toast through
+       syncWebsiteToInventory's catch-all (the routers always pass
+       #view-container — this is the same guard the odoo renderer has). */
+    if(!container)return;
     /* One quiet website→inventory sync per browser session (spec §3.5):
        fire-and-forget; the reload it triggers re-enters renderInventory,
        but both guards (module flag + sessionStorage) stop the loop. */
