@@ -663,6 +663,18 @@ body.dark-mode .pill-lost { background: rgba(198,40,40,.15); color: #EF9A9A; bor
 .fg textarea { resize: vertical; min-height: 80px; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 
+/* ── Admin: user add/edit modal (theme tokens only — no hardcoded colors,
+      so it follows body.dark-mode like every other dialog) ── */
+.user-modal .cm-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+.user-modal .cm-field > label { font-size: 11px; color: var(--text-muted,#888); font-weight: 700; text-transform: uppercase; letter-spacing: .5px; }
+.user-modal .cm-field input:not([type="checkbox"]), .user-modal .cm-field select { width: 100%; border: 1.5px solid var(--border-color,#ddd); border-radius: var(--radius-md); padding: 10px 12px; font-size: 14px; outline: none; font-family: inherit; background: var(--card-bg,#fff); color: var(--text-main,#333); transition: var(--transition); }
+.user-modal .cm-field input:not([type="checkbox"]):focus, .user-modal .cm-field select:focus { border-color: var(--accent-green,#2E7D32); box-shadow: 0 0 0 3px rgba(46,125,50,.1); }
+.user-modal .cm-field input[readonly]:not([type="checkbox"]) { background: var(--bg-gray,#f8faf9); color: var(--text-muted,#6b7c71); cursor: not-allowed; }
+.user-modal .perm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; padding: 10px 12px; border: 1.5px solid var(--border-color,#eee); border-radius: var(--radius-md); background: var(--bg-gray,#fafafa); }
+.user-modal .perm-grid label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-main,#333); padding: 3px 0; }
+.user-modal .cm-eye { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; padding: 0; cursor: pointer; font-size: 15px; color: var(--text-muted,#888); }
+.user-modal .cm-eye:hover { color: var(--text-main,#333); }
+
 /* ── Button styles used by CRM (shared with main) ── */
 .btn { padding: 9px 18px; border: none; border-radius: 7px; cursor: pointer; font-size: 13px; font-weight: 600; transition: .15s; }
 .btn-primary { background: var(--primary-green,#1A4325); color: white; }
