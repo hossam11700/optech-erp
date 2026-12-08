@@ -1,0 +1,135 @@
+'use strict';
+// ═══════════════════════════════════════════════════════════════
+// Local WhatsApp (embedded Baileys) — authenticated routes
+// ═══════════════════════════════════════════════════════════════
+// Every route sits behind requireAuth (there is no public webhook:
+// events happen in-process and are pushed over the SSE stream).
+// Inbound messages and status changes land in the shared
+// whatsapp_messages log that the Business API panel also reads.
+const express = require('express');
+const router = express.Router();
+const db = require('../lib/db');
+const logger = require('../lib/logger');
+const { requireAuth, requireModule } = require('../middleware/requireAuth');
+const waLocal = require('../lib/wa-local');
+
+router.use(requireAuth);
+const requireWa = requireModule('whatsapp');
+
+const MAX_MESSAGES = 500;
+
+// ── SSE stream: state + inbound + delivery statuses, no polling ──
+const sseClients = new Set();
+
+function sseSend(event, data) {
+  const chunk = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
+  for (const res of sseClients) {
+    try { res.write(chunk); } catch (_) { sseClients.delete(res); }
+  }
+}
+
+// Persist an inbound message (shared log shape with the Business API).
+async function _persistInbound(ev) {
+  try {
+    await db.insert('whatsapp_messages', {
+      direction: 'in',
+      type: 'text',
+      from: ev.from,
+      to: '',
+      text: ev.text,
+      waMessageId: ev.waId,
+      timestamp: ev.timestamp,
+      status: 'received',
+      engine: 'local'
+    });
+    const col = db.collection('whatsapp_messages');
+    if (col.length > MAX_MESSAGES) {
+      col.splice(0, col.length - MAX_MESSAGES);
+      await db.write();
+    }
+  } catch (e) { logger.error('wa-local.inbound.persist', e.message); }
+}
+
+async function _persistStatus(ev) {
+  try {
+    const col = db.collection('whatsapp_messages');
+    const rec = col.slice().reverse().find(m => m.waMessageId === ev.waId && m.direction === 'out');
+    if (rec) await db.update('whatsapp_messages', rec.id, { status: ev.status });
+  } catch (e) { logger.error('wa-local.status.persist', e.message); }
+}
+
+waLocal.onState((st) => sseSend('state', st));
+waLocal.onMessage((ev) => { _persistInbound(ev); sseSend('message', ev); });
+waLocal.onStatus((ev) => { _persistStatus(ev); sseSend('status', ev); });
+
+router.get('/stream', (req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive'
+  });
+  res.write('event: state\ndata: ' + JSON.stringify(waLocal.status()) + '\n\n');
+  sseClients.add(res);
+  const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch (_) {} }, 25000);
+  req.on('close', () => { clearInterval(ping); sseClients.delete(res); });
+});
+
+router.get('/status', (req, res) => {
+  res.json({ ok: true, ...waLocal.status() });
+});
+
+router.post('/start', requireWa, async (req, res) => {
+  try {
+    const st = await waLocal.start();
+    res.json({ ok: true, ...st });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+router.post('/stop', requireWa, (req, res) => {
+  waLocal.stop();
+  res.json({ ok: true, ...waLocal.status() });
+});
+
+router.post('/send', requireWa, async (req, res) => {
+  const { to, text } = req.body || {};
+  if (!String(to || '').replace(/[^0-9]/g, '')) {
+    return res.status(400).json({ ok: false, error: 'A valid phone number is required' });
+  }
+  if (!String(text || '').trim()) {
+    return res.status(400).json({ ok: false, error: 'Message text is required' });
+  }
+  try {
+    const r = await waLocal.sendText(to, text);
+    try {
+      await db.insert('whatsapp_messages', {
+        direction: 'out',
+        type: 'text',
+        from: '',
+        to: waLocal.normalizePhone(to),
+        text: String(text),
+        waMessageId: r.waMessageId,
+        timestamp: new Date().toISOString(),
+        status: 'sent',
+        engine: 'local'
+      });
+      const col = db.collection('whatsapp_messages');
+      if (col.length > MAX_MESSAGES) {
+        col.splice(0, col.length - MAX_MESSAGES);
+        await db.write();
+      }
+    } catch (e) { logger.error('wa-local.outbound.persist', e.message); }
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+router.get('/messages', (req, res) => {
+  const limit = Math.min(parseInt(req.query.limit, 10) || 30, 200);
+  const col = db.collection('whatsapp_messages');
+  res.json({ ok: true, messages: col.slice(-limit).reverse() });
+});
+
+module.exports = router;

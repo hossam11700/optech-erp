@@ -1622,9 +1622,12 @@ function sendWhatsApp(phone,type,id){
   }
   const text=lines.join('\n');
   const url='https://web.whatsapp.com/send?phone='+encodeURIComponent(num)+'&text='+encodeURIComponent(text);
-  // Official WhatsApp Business API first when connected; the WhatsApp Web
-  // launcher stays as the free fallback (until the account is connected).
+  // Order: embedded local engine → official Cloud API → WhatsApp Web fallback.
   (async()=>{
+    try{
+      const loc=await DbClient.fetch('/api/wa-local/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text})});
+      if(loc&&loc.ok){toast(__('Message sent via WhatsApp local engine.'),'success');return;}
+    }catch(e){}
     try{
       const st=await DbClient.fetch('/api/wa-business/status');
       if(st&&st.configured){

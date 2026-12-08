@@ -249,16 +249,21 @@ async function qSendWhatsApp(btn){
         if(rec.client)lines.push(String(rec.client));
         if(rec.total!=null&&rec.total!=='')lines.push(__('Total')+': '+parseFloat(rec.total).toLocaleString()+' EGP');
         const url='https://web.whatsapp.com/send?phone='+encodeURIComponent(num)+'&text='+encodeURIComponent(lines.join('\n'));
-        // Official WhatsApp Business API first when connected; WhatsApp Web
-        // launcher stays as the free fallback.
+        // Order: embedded local engine → official Cloud API → WhatsApp Web fallback.
         let sent=false;
         try{
-            const st=await DbClient.fetch('/api/wa-business/status');
-            if(st&&st.configured){
-                const r=await DbClient.fetch('/api/wa-business/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text:lines.join('\n')})});
-                if(r&&r.ok){sent=true;toast(__('Message sent via WhatsApp Business API.'),'success');}
-            }
+            const loc=await DbClient.fetch('/api/wa-local/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text:lines.join('\n')})});
+            if(loc&&loc.ok){sent=true;toast(__('Message sent via WhatsApp local engine.'),'success');}
         }catch(e){}
+        if(!sent){
+            try{
+                const st=await DbClient.fetch('/api/wa-business/status');
+                if(st&&st.configured){
+                    const r=await DbClient.fetch('/api/wa-business/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text:lines.join('\n')})});
+                    if(r&&r.ok){sent=true;toast(__('Message sent via WhatsApp Business API.'),'success');}
+                }
+            }catch(e){}
+        }
         if(!sent){window.open(url,'_blank');toast(__('WhatsApp Web opened with the quotation details pre-filled.'),'info');}
     }catch(e){toast(__('Error: ')+e.message,'error');}
     finally{qSendWhatsApp._busy=false;if(btn&&old){btn.innerHTML=old;}}

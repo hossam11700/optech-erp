@@ -47,6 +47,152 @@ function waOpenChat() {
   _waOpen(_waChatUrl(phone, message));
 }
 
+// ── Local engine (embedded Baileys — "Evolution inside the system") ──
+const _waLocalState = { state: 'stopped', message: '', qr: '', since: 0, reconnects: 0 };
+let _waLocalStreamOpen = false;
+
+function _waLocal(path, opts) {
+  return DbClient.fetch('/api/wa-local' + path, opts);
+}
+
+function _waLocalPost(path, body) {
+  return _waLocal(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {})
+  });
+}
+
+const _WA_LOCAL_STATES = {
+  stopped: 'Stopped',
+  connecting: 'Connecting…',
+  qr: 'QR ready — scan it with your phone',
+  connected: 'WhatsApp connected locally.',
+  error: 'Local engine disconnected.'
+};
+
+function _waLocalPill() {
+  const s = _waLocalState.state;
+  const bg = s === 'connected' ? '#e8f7ee' : s === 'qr' ? '#e8f0fe' : s === 'error' ? '#fdecea' : '#f1f3f2';
+  const fg = s === 'connected' ? '#1b7a3d' : s === 'qr' ? '#1a4fa0' : s === 'error' ? '#b3261e' : '#6b7c71';
+  const label = _WA_LOCAL_STATES[s] || s;
+  return `<span style="display:inline-block;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;background:${bg};color:${fg};">${esc(__(label))}</span>`;
+}
+
+function _waLocalBody() {
+  const s = _waLocalState.state;
+  const qrBlock = s === 'qr' && _waLocalState.qr
+    ? `<div style="margin:12px 0;text-align:center;\">
+        <img src=\"${_waLocalState.qr}\" alt=\"WhatsApp QR\" style=\"width:220px;height:220px;border:1px solid var(--border-color,#e2e8e4);border-radius:10px;background:#fff;padding:8px;\">
+        <div style=\"margin-top:8px;font-size:12.5px;color:var(--text-muted,#6b7c71);\">${__('Scan the QR with your phone')}</div>
+      </div>`
+    : '';
+  const busy = s === 'connecting' || s === 'qr';
+  const controls = s === 'connected'
+    ? `<button style=\"padding:9px 16px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:#b3261e;font-size:13px;font-weight:700;cursor:pointer;\" onclick=\"waLocalStop()\">${__('Stop connection')}</button>`
+    : `<button class=\"btn-primary\" style=\"padding:9px 18px;border-radius:8px;font-size:13.5px;cursor:pointer;${busy ? 'opacity:.6;pointer-events:none;' : ''}\" onclick=\"waLocalStart()\">${__('Start connection')}</button>`;
+  const sendBox = s === 'connected'
+    ? `<div style=\"display:flex;gap:8px;margin-top:12px;\">
+        <input id=\"wa-local-to\" type=\"tel\" dir=\"auto\" placeholder=\"${__('Phone number')}\"
+          style=\"flex:0 0 170px;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;\">
+        <input id=\"wa-local-text\" type=\"text\" dir=\"auto\" placeholder=\"${__('Message')}\"
+          style=\"flex:1;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;\">
+        <button class=\"btn-primary\" style=\"padding:9px 18px;border-radius:8px;font-size:13.5px;cursor:pointer;\" onclick=\"waLocalSend()\">${__('Send')}</button>
+      </div>`
+    : '';
+  return `<div style=\"display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;\">
+      <div style=\"width:44px;height:44px;border-radius:50%;background:#075E54;display:flex;align-items:center;justify-content:center;flex:0 0 44px;\">
+        <svg width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"#fff\"><path d=\"M16.6 14c-.2-.1-1.2-.6-1.4-.7-.2-.1-.3-.1-.5.1-.1.2-.5.7-.6.8-.1.1-.2.1-.4 0-.2-.1-.8-.3-1.5-.9-.6-.5-1-1.2-1.1-1.4-.1-.2 0-.3.1-.4l.3-.4c.1-.1.1-.2.2-.3.1-.1 0-.2 0-.3 0-.1-.5-1.2-.7-1.6-.2-.4-.3-.3-.5-.3h-.4c-.1 0-.3.1-.5.3-.2.2-.6.6-.6 1.5s.7 1.7.8 1.8c.1.1 1.3 2 3.1 2.8.4.2.8.3 1.1.4.4.1.8.1 1.1.1.3-.1 1.2-.5 1.4-1 .2-.5.2-.9.1-1-.1-.1-.2-.1-.4-.2zM12 2C6.5 2 2 6.5 2 12c0 1.8.5 3.5 1.3 4.9L2 22l5.3-1.4C8.7 21.5 10.3 22 12 22c5.5 0 10-4.5 10-10S17.5 2 12 2z\"/></svg>
+      </div>
+      <div style=\"flex:1;min-width:200px;text-align:start;\">
+        <div style=\"font-size:13.5px;font-weight:700;color:var(--text-main,#1a241d);\">${__('Local (QR)')}</div>
+        <div style=\"margin-top:5px;\">${_waLocalPill()}</div>
+      </div>
+      ${controls}
+    </div>
+    ${qrBlock}
+    ${sendBox}`;
+}
+
+async function waLocalLoad() {
+  const st = await _waLocal('/status');
+  if (st && st.ok) {
+    Object.assign(_waLocalState, { state: st.state, message: st.message || '', qr: st.qr || '', since: st.since, reconnects: st.reconnects });
+  }
+}
+
+function _waLocalPaint() {
+  const el = document.getElementById('wa-local-body');
+  if (el) el.innerHTML = _waLocalBody();
+}
+
+function _waLocalEvent(ev, data) {
+  if (ev === 'state') {
+    Object.assign(_waLocalState, { state: data.state, message: data.message || '', qr: data.qr || '' });
+    if (data.state === 'connected' && !_waLocalState.wasConnected) _waLocalState.wasConnected = true;
+    _waLocalPaint();
+    if (data.state === 'connected') toast(__('WhatsApp connected locally.'), 'success');
+    if (data.state === 'stopped' && _waLocalState.wasConnected) { _waLocalState.wasConnected = false; toast(__('Local engine disconnected.'), 'info'); }
+  } else if (ev === 'message' || ev === 'status') {
+    waBizReload();
+  }
+}
+
+// One SSE connection (auth header → fetch + reader, not EventSource).
+// The server pushes state/message/status events — the UI never polls.
+async function waLocalStream() {
+  if (_waLocalStreamOpen) return;
+  _waLocalStreamOpen = true;
+  try {
+    const r = await fetch('/api/wa-local' + '/stream', { headers: { 'x-auth-token': DbClient.getToken() } });
+    if (!r.ok || !r.body) { _waLocalStreamOpen = false; return; }
+    const ct = r.headers.get('content-type') || '';
+    if (!ct.includes('text/event-stream')) { _waLocalStreamOpen = false; return; }
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        const evLine = chunk.split('\n').find(l => l.startsWith('event: '));
+        const dataLine = chunk.split('\n').find(l => l.startsWith('data: '));
+        if (!evLine || !dataLine) continue;
+        try { _waLocalEvent(evLine.slice(7).trim(), JSON.parse(dataLine.slice(6))); } catch (_) {}
+      }
+    }
+  } catch (_) { /* stream dropped — next render reconnects */ }
+  _waLocalStreamOpen = false;
+}
+
+async function waLocalStart() {
+  const r = await _waLocalPost('/start');
+  if (r && r.ok) { Object.assign(_waLocalState, { state: r.state, qr: r.qr || '' }); _waLocalPaint(); }
+  else toast((r && r.error) || __('Local engine disconnected.'), 'error');
+}
+
+async function waLocalStop() {
+  const r = await _waLocalPost('/stop');
+  if (r && r.ok) { Object.assign(_waLocalState, { state: r.state, qr: '' }); _waLocalPaint(); }
+}
+
+async function waLocalSend() {
+  const to = ((document.getElementById('wa-local-to') || {}).value || '').trim();
+  const text = ((document.getElementById('wa-local-text') || {}).value || '').trim();
+  if (!to) { toast(__('Enter the phone number'), 'warn'); return; }
+  if (!text) { toast(__('Enter the message'), 'warn'); return; }
+  const r = await _waLocalPost('/send', { to, text });
+  if (r && r.ok) {
+    toast(__('Message sent via WhatsApp local engine.'), 'success');
+    const t = document.getElementById('wa-local-text'); if (t) t.value = '';
+    waBizReload();
+  } else toast((r && r.error) || __('Error sending message'), 'error');
+}
+
 // ── Business API panel ──────────────────────────────────────────
 const _waBizState = { status: null, messages: [], templates: [] };
 
@@ -231,6 +377,9 @@ async function waBizSync() {
 function renderWhatsApp(container) {
   container.innerHTML = `
     <div style="max-width:720px;margin:30px auto;padding:0 16px;">
+      <div id="wa-local-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:26px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
+        <div id="wa-local-body">${_waLocalBody()}</div>
+      </div>
       <div id="wa-biz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:26px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-biz-body">${_waBizBody()}</div>
       </div>
@@ -250,4 +399,6 @@ function renderWhatsApp(container) {
       </div>
     </div>`;
   waBizReload();
+  waLocalLoad().then(_waLocalPaint);
+  waLocalStream();
 }

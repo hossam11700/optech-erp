@@ -172,6 +172,7 @@ app.use('/api/images', require('./routes/images'));
 
 // ── WhatsApp Business Cloud API (official Meta API + public webhook) ──
 app.use('/api/wa-business', require('./routes/wa-business'));
+app.use('/api/wa-local', require('./routes/wa-local'));
 
 // ── WhatsApp media (historical attachments; signed URLs in production) ──
 app.use('/media/wa', mediaAuth.createMediaGuard(), express.static(path.join(__dirname, '..', 'data', 'wa_media')));
