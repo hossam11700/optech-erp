@@ -26,6 +26,15 @@ const lidMap = require('./lid-map');
 const AUTH_DIR = path.join(__dirname, '..', '..', 'data', 'wa_baileys');
 const RECONNECT_DELAY_MS = 5000;
 const MAX_RECONNECTS = 20;
+// A conversation waits for its picture before answering, so both halves
+// of the lookup are bounded: the socket query (Baileys otherwise holds
+// the default 60s) and the download (which has no timeout at all).
+const AVATAR_QUERY_TIMEOUT_MS = 8000;
+// A failed lookup expires in minutes — a single network hiccup must not
+// hide pictures for the whole picture TTL.
+const AVATAR_ERR_TTL_MS = 5 * 60 * 1000;
+// The scheduled reconnect, kept in a handle so stop() can cancel it.
+let reconnectTimer = null;
 
 const S = {
   state: 'stopped',
@@ -188,6 +197,11 @@ function loadInbox() {
     if (T.chats.size) logger.info('wa-local.inbox.restored', { chats: T.chats.size, threads: T.threads.size });
   } catch (e) {
     logger.warn('wa-local.inbox.load.failed', e.message);
+    // Never let the first save replace a file we could not read: move it
+    // aside so the bytes survive, then start from an empty store.
+    try {
+      if (fs.existsSync(INBOX_FILE)) fs.renameSync(INBOX_FILE, INBOX_FILE + '.corrupt');
+    } catch (_) {}
   }
 }
 loadInbox();
@@ -392,8 +406,13 @@ function addThreadMessage(m) {
   // Every message a person sends carries their own display name. A
   // re-link never re-sends the contact list, so this is the only place
   // most names in the list can come from — recorded as a contact, and
-  // never overwriting a name saved in WhatsApp.
-  if (!m.key.fromMe && m.pushName) upsertContact({ id: jid, notify: String(m.pushName) });
+  // never overwriting a name saved in WhatsApp. Inside a group the
+  // remote jid is the group itself, so the name belongs to whoever
+  // actually sent it.
+  if (!m.key.fromMe && m.pushName) {
+    const sender = (isGroupJid(jid) && m.key.participant) || jid;
+    upsertContact({ id: sender, notify: String(m.pushName) });
+  }
   const text = extractText(m.message);
   const label = mediaLabel(m.message);
   if (!text && !label) return null;
@@ -419,6 +438,41 @@ function addThreadMessage(m) {
   if (!chat.last || rec.ts >= chat.last.ts) { chat.last = rec; chat.ts = rec.ts; }
   saveInbox();
   return rec;
+}
+
+// One stored message, from the key WhatsApp hands back.
+function messageRec(key) {
+  const t = key && key.remoteJid && T.threads.get(key.remoteJid);
+  return (t && key.id && t.get(key.id)) || null;
+}
+
+// "Delete for everyone" and delete-for-me both land here: drop the
+// message, and when it was the last one move the chat's preview back to
+// whatever is left instead of keeping a message that no longer exists.
+function removeMessage(key) {
+  const rec = messageRec(key);
+  if (!rec) return false;
+  const t = T.threads.get(key.remoteJid);
+  if (t) t.delete(rec.id);
+  const chat = T.chats.get(key.remoteJid);
+  if (chat && chat.last && chat.last.id === rec.id) {
+    const rest = t ? [...t.values()].sort((a, b) => a.ts - b.ts) : [];
+    chat.last = rest.length ? rest[rest.length - 1] : null;
+  }
+  saveInbox();
+  return true;
+}
+
+// An edit keeps the message id and replaces its text — the open thread
+// repaints, the list preview follows the refreshed chat.
+function editMessage(key, text) {
+  const rec = messageRec(key);
+  if (!rec) return false;
+  rec.text = String(text || '');
+  const chat = T.chats.get(key.remoteJid);
+  if (chat && chat.last && chat.last.id === rec.id) chat.last = rec;
+  saveInbox();
+  return true;
 }
 
 function chatEvent(jid, rec) {
@@ -447,18 +501,24 @@ function emitChat(ev) {
 
 function onChat(cb) { S.chatSubs.add(cb); return () => S.chatSubs.delete(cb); }
 
+// A cached picture (or a cached "this one has no picture") is good only
+// for as long as its own TTL says.
+function avatarFresh(hit) {
+  return !!(hit && hit.at && Date.now() - hit.at < (hit.ttl || AVATAR_TTL_MS));
+}
+
 // Avatar → data URL, cached (6h) with in-flight dedupe. Privacy-hidden
 // or missing pictures are negatively cached so we never hammer the WS.
 async function avatarFor(jid) {
   const hit = T.avatars.get(jid);
-  if (hit && hit.at && Date.now() - hit.at < AVATAR_TTL_MS) return hit.data || null;
+  if (avatarFresh(hit)) return hit.data || null;
   if (avPending.has(jid)) return avPending.get(jid);
   const p = (async () => {
     try {
       if (!S.sock || S.state !== 'connected') return (hit && hit.data) || null;
-      const url = await S.sock.profilePictureUrl(jid, 'preview');
+      const url = await S.sock.profilePictureUrl(jid, 'preview', AVATAR_QUERY_TIMEOUT_MS);
       if (!url) { T.avatars.set(jid, { data: null, at: Date.now() }); return null; }
-      const res = await fetch(url);
+      const res = await fetch(url, { signal: AbortSignal.timeout(AVATAR_QUERY_TIMEOUT_MS) });
       if (!res.ok) throw new Error('avatar http ' + res.status);
       const buf = Buffer.from(await res.arrayBuffer());
       const ct = (res.headers.get('content-type') || '').split(';')[0];
@@ -467,7 +527,8 @@ async function avatarFor(jid) {
       T.avatars.set(jid, { data, at: Date.now() });
       return data;
     } catch (e) {
-      T.avatars.set(jid, { data: (hit && hit.data) || null, at: Date.now() });
+      // Timeout / network: keep any picture we already had and retry soon.
+      T.avatars.set(jid, { data: (hit && hit.data) || null, at: Date.now(), ttl: AVATAR_ERR_TTL_MS });
       return (hit && hit.data) || null;
     } finally {
       avPending.delete(jid);
@@ -480,7 +541,7 @@ async function avatarFor(jid) {
 // Cached avatar without hitting the socket — the list must paint fast.
 function cachedAvatar(jid) {
   const hit = T.avatars.get(jid);
-  if (hit && hit.at && Date.now() - hit.at < AVATAR_TTL_MS) return { done: true, data: hit.data || null };
+  if (avatarFresh(hit)) return { done: true, data: hit.data || null };
   return { done: false, data: null };
 }
 
@@ -716,7 +777,13 @@ async function start() {
         } else if (S.reconnects < MAX_RECONNECTS) {
           S.reconnects++;
           _setState('connecting', 'reconnect #' + S.reconnects);
-          setTimeout(() => { start().catch(() => {}); }, RECONNECT_DELAY_MS);
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
+            if (S.stopping) return;
+            start().catch(() => {});
+          }, RECONNECT_DELAY_MS);
+          if (reconnectTimer.unref) reconnectTimer.unref();
         } else {
           _setState('error', 'reconnect limit reached');
         }
@@ -741,8 +808,28 @@ async function start() {
 
     sock.ev.on('messages.update', (updates) => {
       for (const u of updates || []) {
-        const st = u.update && STATUS_NAMES[u.update.status];
-        if (!st || !u.key) continue;
+        if (!u || !u.key) continue;
+        const upd = u.update || {};
+        // "Delete for everyone": WhatsApp revokes the message (this is
+        // the only `message: null` emit in the whole library).
+        if ('message' in upd && upd.message === null) {
+          if (removeMessage(u.key)) {
+            emitChat({ refresh: true });
+            emitChat({ jid: u.key.remoteJid, removed: u.key.id });
+          }
+          continue;
+        }
+        // An edit arrives on the same id with the new content inside.
+        if (upd.message && upd.message.editedMessage) {
+          const text = extractText(upd.message.editedMessage.message);
+          if (editMessage(u.key, text)) {
+            emitChat({ refresh: true });
+            emitChat({ jid: u.key.remoteJid, edit: { id: u.key.id, text } });
+          }
+          continue;
+        }
+        const st = STATUS_NAMES[upd.status];
+        if (!st) continue;
         const t = u.key.remoteJid && T.threads.get(u.key.remoteJid);
         const rec = t && u.key.id && t.get(u.key.id);
         if (rec) {
@@ -752,6 +839,16 @@ async function start() {
         const ev = { waId: u.key.id, status: st };
         for (const cb of S.statusSubs) { try { cb(ev); } catch (_) {} }
       }
+    });
+
+    // Delete-for-me comes from the app-state sync as a list of keys.
+    sock.ev.on('messages.delete', (del) => {
+      const keys = (del && del.keys) || [];
+      let n = 0;
+      for (const k of keys) if (removeMessage(k)) n++;
+      if (!n) return;
+      emitChat({ refresh: true });
+      for (const k of keys) emitChat({ jid: k.remoteJid, removed: k.id });
     });
 
     return status();
@@ -780,6 +877,9 @@ function autoStart() {
 
 function stop() {
   S.stopping = true;
+  // A reconnect may already be scheduled — without this the engine
+  // ignores the Stop button and comes back a few seconds later.
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
   const sock = S.sock;
   S.sock = null;
   S.qr = '';
@@ -793,6 +893,13 @@ function stop() {
   try { if (sock && sock.ws) sock.ws.close(); } catch (_) {}
   flushInbox();
   _setState('stopped', '');
+}
+
+// A restart (launchctl) kills the process with a signal, and `exit` only
+// runs for process.exit() or a drained event loop — flush the debounced
+// store first or the last second of updates is lost.
+function shutdown() {
+  try { flushInbox(); } catch (_) {}
 }
 
 // Accepts a raw JID (thread target, e.g. `...@s.whatsapp.net` or a
@@ -818,5 +925,6 @@ module.exports = {
   onState, onMessage, onStatus, onChat,
   pickName, getChats, getThread, getChatInfo,
   customerContacts, normalizeJid,
-  phoneJidOf, displayPhone, contactFor, resolveName, autoStart
+  phoneJidOf, displayPhone, contactFor, resolveName, autoStart,
+  removeMessage, shutdown
 };

@@ -176,6 +176,15 @@ app.use('/api/wa-local', require('./routes/wa-local'));
 // Resume the linked device on boot: without this a restart silently
 // stops incoming messages until someone presses Start again.
 setTimeout(() => { try { require('./lib/wa-local').autoStart(); } catch (_) {} }, 2000);
+// A restart (launchctl) delivers SIGTERM. `process.on('exit')` never runs
+// for a signal, so flush the chat store first — a debounced second of
+// updates would otherwise be lost on every restart.
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    try { require('./lib/wa-local').shutdown(); } catch (_) {}
+    process.exit(0);
+  });
+}
 
 // ── WhatsApp media (historical attachments; signed URLs in production) ──
 app.use('/media/wa', mediaAuth.createMediaGuard(), express.static(path.join(__dirname, '..', 'data', 'wa_media')));

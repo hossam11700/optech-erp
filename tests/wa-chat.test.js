@@ -22,6 +22,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
@@ -201,6 +202,135 @@ test('lib: a restart must not leave WhatsApp disconnected', () => {
   assert.match(libSrc, /creds\.json/, 'auto-start only when this device is already linked');
   assert.match(libSrc, /module\.exports\s*=\s*\{[^}]*\bautoStart\b/s, 'autoStart must be exported');
   assert.match(indexSrc, /wa-local['"]\)\.autoStart|autoStart\(\)/, 'index.js resumes it on boot');
+});
+
+test('sync: the stream reconnects itself — a dropped connection must not freeze the inbox', () => {
+  // The stream is the only thing that moves the list. If it dies (server
+  // restart, network blip) and nothing re-opens it, the inbox silently
+  // stops updating while the user keeps staring at it.
+  const i = waSrc.indexOf('async function waLocalStream');
+  const j = waSrc.indexOf('async function waLocalStart');
+  assert.ok(i >= 0 && j > i, 'the stream function must exist');
+  const streamSrc = waSrc.slice(i, j);
+  assert.match(streamSrc, /_waStreamTimer/, 'a retry must be scheduled when the stream ends');
+  assert.match(streamSrc, /clearTimeout\(_waStreamTimer\)/, 'one stream at a time — a retry never doubles up');
+  assert.match(streamSrc, /_waStreamRetry/, 'retries back off instead of hammering the server');
+  assert.match(streamSrc, /30000/, 'the backoff is capped');
+  assert.match(streamSrc, /401|403/, 'a rejected token is never retried in a loop');
+  // The reconnect must not be a polling timer.
+  assert.ok(!/\bsetInterval\s*\(/.test(streamSrc), 'reconnecting SSE is not polling');
+});
+
+test('sync: Stop really stops — a pending reconnect is cancelled', () => {
+  // The close handler schedules `start()` a few seconds out. Without a
+  // stored handle the Stop button is ignored: the engine comes back on
+  // its own right after the user asked it to stay down.
+  assert.match(libSrc, /reconnectTimer\s*=/, 'the scheduled reconnect is kept in a handle');
+  assert.match(libSrc, /clearTimeout\(reconnectTimer\)/, 'stop() cancels the pending reconnect');
+  assert.match(libSrc, /if \(S\.stopping\) return;/, 'the scheduled reconnect checks it was not stopped');
+});
+
+test('sync: a restart flushes the store — SIGTERM must not lose the last second', () => {
+  // Writes are debounced by a second. `process.on('exit')` only runs for
+  // process.exit() and a drained loop — a launchctl restart kills the
+  // process with a signal, so the pending write has to be flushed first.
+  assert.match(libSrc, /function\s+shutdown\s*\(/, 'a synchronous shutdown flush exists');
+  assert.match(libSrc, /module\.exports\s*=\s*\{[^}]*\bshutdown\b/s, 'shutdown must be exported');
+  assert.match(indexSrc, /SIGTERM/, 'the restart signal is handled');
+  assert.match(indexSrc, /shutdown/, 'the handler flushes the store before dying');
+});
+
+test('sync: opening a chat never hangs on an uncached avatar', () => {
+  // /thread waits for the picture before answering. The picture query
+  // defaults to a 60s socket timeout and the download has none at all,
+  // so one stalled CDN stalls the whole conversation.
+  assert.match(libSrc, /profilePictureUrl\(jid, 'preview', [^)]+\)/, 'the picture query carries its own timeout');
+  assert.match(libSrc, /AbortSignal\.timeout/, 'the picture download is bounded');
+  // A transient failure must be retried soon — caching it for hours is
+  // exactly the "pictures never show up" complaint.
+  assert.match(libSrc, /AVATAR_ERR_TTL/, 'transient failures expire quickly, not with the picture TTL');
+});
+
+test("sync: a group member's push name belongs to them, not to the group", () => {
+  // pushName is recorded against `remoteJid`. In a group that is the
+  // group itself, so every member's display name would overwrite one
+  // contact record — and could surface as the group's own name.
+  assert.match(libSrc, /isGroupJid\(jid\) && m\.key\.participant/, 'the sender is the participant inside a group');
+});
+
+test('sync: an unreadable inbox is preserved, never overwritten', () => {
+  // If inbox.json cannot be parsed the store loads empty, and the very
+  // first save would replace the file with that empty snapshot — the
+  // chat history would be gone for good.
+  assert.match(libSrc, /\.corrupt/, 'an unreadable store is moved aside before any write');
+});
+
+test('sync: deleted and edited messages follow WhatsApp', () => {
+  // WhatsApp revokes a message as `messages.update` with `message: null`
+  // (the only such emit in Baileys), edits arrive as `editedMessage`, and
+  // a delete-for-me comes as `messages.delete`. None of them were handled,
+  // so the ERP kept showing messages that no longer exist.
+  assert.match(libSrc, /messages\.delete/, 'delete-for-me is handled');
+  assert.match(libSrc, /editedMessage/, 'an edit replaces the message text');
+  assert.match(libSrc, /update\.message === null|upd\.message === null/, 'a revoked message is recognised');
+  assert.match(libSrc, /function\s+removeMessage\s*\(/, 'removal is a function');
+  assert.match(libSrc, /function\s+editMessage\s*\(/, 'an edit is a function');
+  assert.match(libSrc, /module\.exports\s*=\s*\{[^}]*\bremoveMessage\b/s, 'removable for tests');
+  // Both notify the open conversation, not just the list.
+  assert.match(routes, /sseSend\('chat'/, 'the change still travels on the chat stream');
+  const i = waSrc.indexOf('function _waInboxEvent');
+  const evSrc = waSrc.slice(i, i + 4000);
+  assert.match(evSrc, /d\.removed/, 'the open thread drops a deleted message');
+  assert.match(evSrc, /d\.edit/, 'the open thread re-renders an edited message');
+  const paintSrc = waSrc.slice(waSrc.indexOf('function _waInboxMsgHtml'), waSrc.indexOf('function _waInboxMsgs'));
+  assert.match(paintSrc, /esc\(String\(m\.text/, 'an edited body is escaped when painted');
+});
+
+test('sync: the stream re-opens itself — behaviour, not just wiring', () => {
+  // The regex pins above prove the retry exists. This runs the real
+  // function in a sandbox to prove it actually reconnects: a stream that
+  // ends schedules a retry, a second entry never doubles up, and a
+  // rejected token stops the loop instead of hammering the server.
+  const i = waSrc.indexOf('async function waLocalStream');
+  const j = waSrc.indexOf('async function waLocalStart');
+  const code = waSrc.slice(i, j);
+  const scheduled = [];
+  const cleared = [];
+  let mode = 'ok';
+  const sandbox = {
+    _waLocalStreamOpen: false,
+    _waStreamTimer: null,
+    _waStreamRetry: 0,
+    DbClient: { getToken: () => 'tok' },
+    _waLocalEvent: () => {},
+    TextDecoder: class { decode() { return ''; } },
+    fetch: async () => (mode === 'ok'
+      ? {
+          ok: true, status: 200,
+          headers: { get: () => 'text/event-stream' },
+          body: { getReader: () => ({ read: async () => ({ done: true, value: undefined }) }) }
+        }
+      : { ok: false, status: 401, headers: { get: () => '' } }),
+    setTimeout: (fn, ms) => { const h = { fn, ms }; scheduled.push(h); return h; },
+    clearTimeout: (h) => { cleared.push(h); }
+  };
+  vm.runInNewContext(code, sandbox);
+
+  return (async () => {
+    await sandbox.waLocalStream();
+    assert.equal(scheduled.length, 1, 'a dropped stream schedules a reconnect');
+    assert.equal(scheduled[0].ms, 1000, 'the first retry waits a second');
+
+    await sandbox.waLocalStream();
+    assert.equal(cleared.length, 1, 'a pending retry is cancelled, not doubled');
+    assert.equal(scheduled[1].ms, 2000, 'the retry backs off');
+
+    mode = '401';
+    await sandbox.waLocalStream();
+    assert.equal(cleared.length, 2, 'the stale timer is cleared again');
+    assert.equal(scheduled.length, 2, 'a rejected token is never retried');
+    assert.equal(sandbox._waLocalStreamOpen, false, 'the stream flag is released on every path');
+  })();
 });
 
 test('i18n: Arabic copy for the chat inbox', () => {

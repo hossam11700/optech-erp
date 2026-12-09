@@ -50,6 +50,8 @@ function waOpenChat() {
 // ── Local engine (embedded Baileys — "Evolution inside the system") ──
 const _waLocalState = { state: 'stopped', message: '', qr: '', since: 0, reconnects: 0 };
 let _waLocalStreamOpen = false;
+let _waStreamTimer = null;
+let _waStreamRetry = 0;
 
 function _waLocal(path, opts) {
   return DbClient.fetch('/api/wa-local' + path, opts);
@@ -141,14 +143,24 @@ function _waLocalEvent(ev, data) {
 
 // One SSE connection (auth header → fetch + reader, not EventSource).
 // The server pushes state/message/status events — the UI never polls.
+// When the stream dies (server restart, network blip) it re-opens itself
+// with a capped backoff: an inbox that silently stops updating looks
+// exactly like a broken one.
 async function waLocalStream() {
   if (_waLocalStreamOpen) return;
+  if (_waStreamTimer) { clearTimeout(_waStreamTimer); _waStreamTimer = null; }
+  const token = DbClient.getToken();
+  if (!token) return; // signed out — nothing to stream
   _waLocalStreamOpen = true;
+  const openedAt = Date.now();
+  let retryable = true;
   try {
-    const r = await fetch('/api/wa-local' + '/stream', { headers: { 'x-auth-token': DbClient.getToken() } });
-    if (!r.ok || !r.body) { _waLocalStreamOpen = false; return; }
+    const r = await fetch('/api/wa-local' + '/stream', { headers: { 'x-auth-token': token } });
+    // A rejected token would fail forever — never spin on it.
+    if (r.status === 401 || r.status === 403) { retryable = false; throw new Error('stream ' + r.status); }
+    if (!r.ok || !r.body) throw new Error('stream ' + r.status);
     const ct = r.headers.get('content-type') || '';
-    if (!ct.includes('text/event-stream')) { _waLocalStreamOpen = false; return; }
+    if (!ct.includes('text/event-stream')) throw new Error('not an event stream');
     const reader = r.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
@@ -166,8 +178,15 @@ async function waLocalStream() {
         try { _waLocalEvent(evLine.slice(7).trim(), JSON.parse(dataLine.slice(6))); } catch (_) {}
       }
     }
-  } catch (_) { /* stream dropped — next render reconnects */ }
+  } catch (_) { /* stream dropped — reconnect below */ }
   _waLocalStreamOpen = false;
+  if (!retryable) return;
+  // A long-lived stream that drops starts over at the short delay; a
+  // server that keeps refusing backs off up to 30s.
+  if (Date.now() - openedAt > 5000) _waStreamRetry = 0;
+  const delay = Math.min(1000 * Math.pow(2, _waStreamRetry), 30000);
+  _waStreamRetry += 1;
+  _waStreamTimer = setTimeout(() => { _waStreamTimer = null; waLocalStream(); }, delay);
 }
 
 async function waLocalStart() {
@@ -426,6 +445,16 @@ function _waInboxEvent(d) {
   _waInbox.chats.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
   _waInboxPaintList();
   const open = d.jid === _waInbox.jid || (!!alt && alt === _waInbox.jid);
+  // WhatsApp removed or re-wrote a message while this chat is on screen.
+  if (d.removed) {
+    if (open) { _waInbox.msgs = _waInbox.msgs.filter((x) => x.id !== d.removed); _waInboxPaintMsgs(); }
+    return;
+  }
+  if (d.edit && d.edit.id) {
+    const edited = _waInbox.msgs.find((x) => x.id === d.edit.id);
+    if (edited && open) { edited.text = d.edit.text || ''; _waInboxPaintMsgs(); }
+    return;
+  }
   if (!open) return;
   if (d.status && d.status.id) {
     const m = _waInbox.msgs.find((x) => x.id === d.status.id);
