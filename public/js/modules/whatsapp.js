@@ -91,14 +91,8 @@ function _waLocalBody() {
   const controls = s === 'connected'
     ? `<button style=\"padding:9px 16px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:#b3261e;font-size:13px;font-weight:700;cursor:pointer;\" onclick=\"waLocalStop()\">${__('Stop connection')}</button>`
     : `<button class=\"btn-primary\" style=\"padding:9px 18px;border-radius:8px;font-size:13.5px;cursor:pointer;${busy ? 'opacity:.6;pointer-events:none;' : ''}\" onclick=\"waLocalStart()\">${__('Start connection')}</button>`;
-  const sendBox = s === 'connected'
-    ? `<div style=\"display:flex;gap:8px;margin-top:12px;\">
-        <input id=\"wa-local-to\" type=\"tel\" dir=\"auto\" placeholder=\"${__('Phone number')}\"
-          style=\"flex:0 0 170px;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;\">
-        <input id=\"wa-local-text\" type=\"text\" dir=\"auto\" placeholder=\"${__('Message')}\"
-          style=\"flex:1;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;\">
-        <button class=\"btn-primary\" style=\"padding:9px 18px;border-radius:8px;font-size:13.5px;cursor:pointer;\" onclick=\"waLocalSend()\">${__('Send')}</button>
-      </div>`
+  const inbox = s === 'connected'
+    ? _waInboxHtml()
     : '';
   return `<div style=\"display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;\">
       <div style=\"width:44px;height:44px;border-radius:50%;background:#075E54;display:flex;align-items:center;justify-content:center;flex:0 0 44px;\">
@@ -111,13 +105,15 @@ function _waLocalBody() {
       ${controls}
     </div>
     ${qrBlock}
-    ${sendBox}`;
+    ${inbox}`;
 }
 
 async function waLocalLoad() {
   const st = await _waLocal('/status');
   if (st && st.ok) {
     Object.assign(_waLocalState, { state: st.state, message: st.message || '', qr: st.qr || '', since: st.since, reconnects: st.reconnects });
+    // Already connected (session persisted) → the inbox has data to show.
+    if (st.state === 'connected') await waInboxLoad();
   }
 }
 
@@ -131,8 +127,13 @@ function _waLocalEvent(ev, data) {
     Object.assign(_waLocalState, { state: data.state, message: data.message || '', qr: data.qr || '' });
     if (data.state === 'connected' && !_waLocalState.wasConnected) _waLocalState.wasConnected = true;
     _waLocalPaint();
-    if (data.state === 'connected') toast(__('WhatsApp connected locally.'), 'success');
+    if (data.state === 'connected') {
+      toast(__('WhatsApp connected locally.'), 'success');
+      waInboxLoad();
+    }
     if (data.state === 'stopped' && _waLocalState.wasConnected) { _waLocalState.wasConnected = false; toast(__('Local engine disconnected.'), 'info'); }
+  } else if (ev === 'chat') {
+    _waInboxEvent(data);
   } else if (ev === 'message' || ev === 'status') {
     waBizReload();
   }
@@ -180,17 +181,263 @@ async function waLocalStop() {
   if (r && r.ok) { Object.assign(_waLocalState, { state: r.state, qr: '' }); _waLocalPaint(); }
 }
 
-async function waLocalSend() {
-  const to = ((document.getElementById('wa-local-to') || {}).value || '').trim();
-  const text = ((document.getElementById('wa-local-text') || {}).value || '').trim();
-  if (!to) { toast(__('Enter the phone number'), 'warn'); return; }
-  if (!text) { toast(__('Enter the message'), 'warn'); return; }
-  const r = await _waLocalPost('/send', { to, text });
+// ── Inbox: every chat with name + picture, open and talk ─────────
+// State only; all painting goes through the small _waInboxPaint* helpers
+// so a new message never rebuilds the composer under the user's fingers.
+const _waInbox = { chats: [], jid: '', name: '', phone: '', avatar: '', msgs: [] };
+
+function _waInboxFind(jid) {
+  return _waInbox.chats.find((c) => c.jid === jid);
+}
+
+function _waInboxTime(ts) {
+  const n = Number(ts) || 0;
+  if (!n) return '';
+  const d = new Date(n > 1e12 ? n : n * 1000);
+  if (isNaN(d.getTime())) return '';
+  const pad = (x) => String(x).padStart(2, '0');
+  const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+  const now = new Date();
+  return d.toDateString() === now.toDateString() ? hm : pad(d.getDate()) + '/' + pad(d.getMonth() + 1);
+}
+
+// Avatar as an <img> when we have the data URL, else an initials circle.
+function _waInboxAvatar(name, avatar, size) {
+  const s = size || 36;
+  if (avatar) {
+    return `<img src="${esc(avatar)}" alt="" style="width:${s}px;height:${s}px;border-radius:50%;object-fit:cover;flex:0 0 ${s}px;background:var(--bg-gray,#eef2ef);">`;
+  }
+  const initial = esc(String(name || '?').trim().charAt(0) || '?');
+  return `<div style="width:${s}px;height:${s}px;border-radius:50%;background:#075E54;color:#fff;display:flex;align-items:center;justify-content:center;font-size:${Math.round(s * 0.42)}px;font-weight:700;flex:0 0 ${s}px;">${initial}</div>`;
+}
+
+function _waInboxRow(c) {
+  const active = c.jid === _waInbox.jid;
+  // A chat WhatsApp still keys by an internal serial shows its real
+  // number instead — a serial is not something to read.
+  const label = c.name || (c.phone ? '+' + c.phone : __('Unknown contact'));
+  const sub = c.preview || (c.phone ? '+' + c.phone : (c.source === 'contacts' ? '+' + String(c.jid || '').split('@')[0] : ''));
+  return `<div data-jid="${esc(c.jid)}" onclick="waInboxOpen(this.dataset.jid)"
+      style="display:flex;gap:9px;align-items:center;padding:8px 9px;border-radius:9px;cursor:pointer;background:${active ? '#e8f7ee' : 'transparent'};">
+    ${_waInboxAvatar(label, c.avatar, 36)}
+    <div style="flex:1;min-width:0;text-align:start;">
+      <div style="display:flex;gap:6px;align-items:baseline;">
+        <span style="flex:1;font-size:13.5px;font-weight:700;color:var(--text-main,#1a241d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(label)}</span>
+        <span style="font-size:10.5px;color:var(--text-muted,#6b7c71);flex:0 0 auto;">${esc(_waInboxTime(c.ts))}</span>
+      </div>
+      <div style="font-size:12.5px;color:var(--text-muted,#6b7c71);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">${esc(sub)}</div>
+    </div>
+    ${c.isGroup ? `<span style="font-size:10px;font-weight:700;background:#e8f0fe;color:#1a4fa0;padding:2px 6px;border-radius:999px;flex:0 0 auto;">${__('Group')}</span>` : ''}
+  </div>`;
+}
+
+function _waInboxListRows() {
+  if (!_waInbox.chats.length) {
+    return `<p style="margin:16px 4px;font-size:13px;color:var(--text-muted,#6b7c71);text-align:center;">${__('No chats yet')}</p>`;
+  }
+  return _waInbox.chats.map(_waInboxRow).join('');
+}
+
+function _waInboxMsgHtml(m) {
+  const mine = !!m.fromMe;
+  const body = esc(String(m.text || m.label || ''));
+  const when = esc(_waInboxTime(m.ts));
+  const read = m.status === 'read';
+  const tick = mine ? (m.status === 'delivered' || read ? '✓✓' : '✓') : '';
+  return `<div style="display:flex;justify-content:${mine ? 'flex-end' : 'flex-start'};margin:5px 0;">
+    <div style="max-width:80%;padding:7px 11px 5px;border-radius:${mine ? '10px 10px 3px 10px' : '10px 10px 10px 3px'};background:${mine ? '#dcf8c6' : 'var(--bg-gray,#f1f3f2)'};color:var(--text-main,#1a241d);font-size:13.5px;line-height:1.65;text-align:start;white-space:pre-wrap;word-break:break-word;box-shadow:0 1px 1px rgba(0,0,0,.06);">
+      ${body}
+      <div style="margin-top:1px;font-size:10px;color:var(--text-muted,#6b7c71);text-align:end;">${when}${tick ? `<span style="color:${read ? '#34B7F1' : 'rgba(0,0,0,.35)'};font-weight:700;">${tick}</span>` : ''}</div>
+    </div>
+  </div>`;
+}
+
+function _waInboxMsgs() {
+  if (!_waInbox.msgs.length) {
+    return `<p style="margin:24px 0;font-size:13px;color:var(--text-muted,#6b7c71);text-align:center;">${__('No messages in this chat yet')}</p>`;
+  }
+  return _waInbox.msgs.map(_waInboxMsgHtml).join('');
+}
+
+function _waInboxHead() {
+  const row = _waInboxFind(_waInbox.jid) || {};
+  // A LID serial is never shown — fall back to the number, else a label.
+  const isPn = /@s\.whatsapp\.net$/.test(_waInbox.jid);
+  const sub = _waInbox.phone || row.phone || (isPn ? _waInbox.jid.split('@')[0] : '');
+  const name = _waInbox.name || row.name || (sub ? '+' + sub : __('Unknown contact'));
+  const avatar = _waInbox.avatar || row.avatar || '';
+  return `${_waInboxAvatar(name, avatar, 36)}
+    <div style="flex:1;min-width:0;text-align:start;">
+      <div style="font-size:14px;font-weight:700;color:var(--text-main,#1a241d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(name)}</div>
+      <div style="font-size:11.5px;color:var(--text-muted,#6b7c71);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(sub)}</div>
+    </div>`;
+}
+
+function _waInboxThread() {
+  if (!_waInbox.jid) {
+    return `<div style="min-height:300px;display:flex;align-items:center;justify-content:center;font-size:13.5px;color:var(--text-muted,#6b7c71);text-align:center;padding:24px;">${__('Open a chat with any number')}</div>`;
+  }
+  return `<div id="wa-inbox-head" style="display:flex;gap:9px;align-items:center;padding-bottom:9px;border-bottom:1px solid var(--border-color,#e2e8e4);">${_waInboxHead()}</div>
+    <div id="wa-inbox-msgs" style="flex:1;min-height:180px;max-height:330px;overflow-y:auto;padding:8px 2px;">${_waInboxMsgs()}</div>
+    <div style="display:flex;gap:8px;padding-top:9px;border-top:1px solid var(--border-color,#e2e8e4);">
+      <input id="wa-inbox-text" type="text" dir="auto" autocomplete="off" placeholder="${__('Type a message')}"
+        onkeydown="if(event.key==='Enter'){waInboxSend();}"
+        style="flex:1;min-width:0;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;">
+      <button class="btn-primary" onclick="waInboxSend()" style="padding:9px 18px;border-radius:8px;font-size:13.5px;cursor:pointer;">${__('Send')}</button>
+    </div>`;
+}
+
+function _waInboxHtml() {
+  return `<div style="display:flex;gap:14px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border-color,#e2e8e4);flex-wrap:wrap;">
+    <div style="flex:0 0 250px;min-width:210px;display:flex;flex-direction:column;border:1px solid var(--border-color,#e2e8e4);border-radius:10px;padding:8px;background:var(--bg-gray,#f8faf9);">
+      <div style="display:flex;gap:7px;margin-bottom:8px;">
+        <input id="wa-inbox-new" type="tel" dir="ltr" autocomplete="off" placeholder="${__('Phone number')}"
+          onkeydown="if(event.key==='Enter'){waInboxNew();}"
+          style="flex:1;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:13px;outline:none;">
+        <button class="btn-primary" onclick="waInboxNew()" title="${__('New chat')}"
+          style="padding:8px 12px;border-radius:8px;font-size:13px;cursor:pointer;white-space:nowrap;">${__('New chat')}</button>
+      </div>
+      <div id="wa-inbox-list" style="max-height:370px;overflow-y:auto;">${_waInboxListRows()}</div>
+    </div>
+    <div id="wa-inbox-thread" style="flex:1;min-width:260px;display:flex;flex-direction:column;border:1px solid var(--border-color,#e2e8e4);border-radius:10px;padding:10px;background:var(--card-bg,#fff);">
+      ${_waInboxThread()}
+    </div>
+  </div>`;
+}
+
+function _waInboxPaintList() {
+  const el = document.getElementById('wa-inbox-list');
+  if (el) el.innerHTML = _waInboxListRows();
+}
+
+function _waInboxPaintMsgs() {
+  const el = document.getElementById('wa-inbox-msgs');
+  if (el) { el.innerHTML = _waInboxMsgs(); el.scrollTop = el.scrollHeight; }
+}
+
+function _waInboxPaintHead() {
+  const el = document.getElementById('wa-inbox-head');
+  if (el) el.innerHTML = _waInboxHead();
+}
+
+// Rebuild head + messages + composer — only used when the open chat
+// changes, so the composer is recreated on purpose there.
+function _waInboxPaintThread() {
+  const el = document.getElementById('wa-inbox-thread');
+  if (el) el.innerHTML = _waInboxThread();
+  const msgs = document.getElementById('wa-inbox-msgs');
+  if (msgs) msgs.scrollTop = msgs.scrollHeight;
+}
+
+async function waInboxLoad() {
+  const r = await _waLocal('/chats');
   if (r && r.ok) {
-    toast(__('Message sent via WhatsApp local engine.'), 'success');
-    const t = document.getElementById('wa-local-text'); if (t) t.value = '';
-    waBizReload();
-  } else toast((r && r.error) || __('Error sending message'), 'error');
+    _waInbox.chats = r.chats || [];
+    _waInboxPaintList();
+  }
+}
+
+async function waInboxOpen(jid) {
+  if (!jid) return;
+  const row = _waInboxFind(jid);
+  _waInbox.jid = jid;
+  _waInbox.name = (row && row.name) || '';
+  _waInbox.phone = (row && row.phone) || '';
+  _waInbox.avatar = (row && row.avatar) || '';
+  _waInbox.msgs = [];
+  _waInboxPaintThread();
+  _waInboxPaintList();
+  const r = await _waLocal('/thread' + '?' + 'jid=' + encodeURIComponent(jid));
+  // The user may have switched chats while the thread was loading.
+  if (r && r.ok && _waInbox.jid === jid) {
+    _waInbox.msgs = r.messages || [];
+    if (r.chat) {
+      _waInbox.name = r.chat.name || _waInbox.name;
+      _waInbox.phone = r.chat.phone || _waInbox.phone;
+      _waInbox.avatar = r.chat.avatar || _waInbox.avatar;
+    }
+    _waInboxPaintThread();
+  }
+  const input = document.getElementById('wa-inbox-text');
+  if (input) input.focus();
+}
+
+// Start a chat with any number: 01… → 201… (same rule as the launcher).
+function waInboxNew() {
+  const el = document.getElementById('wa-inbox-new');
+  const num = String((el && el.value) || '').replace(/[^0-9]/g, '');
+  if (!num) { toast(__('Enter a phone number first'), 'warn'); return; }
+  if (el) el.value = '';
+  const intl = num.startsWith('01') ? '2' + num : num;
+  waInboxOpen(intl + '@s.whatsapp.net');
+}
+
+async function waInboxSend() {
+  const input = document.getElementById('wa-inbox-text');
+  const text = String((input && input.value) || '').trim();
+  if (!_waInbox.jid) { toast(__('Open a chat with any number'), 'warn'); return; }
+  if (!text) { toast(__('Type a message'), 'warn'); return; }
+  const r = await _waLocalPost('/send', { jid: _waInbox.jid, text });
+  if (!r || !r.ok) { toast((r && r.error) || __('Error sending message'), 'error'); return; }
+  if (input) input.value = '';
+  if (r.waMessageId) {
+    // Optimistic bubble keyed by the server's message id — the SSE `chat`
+    // event carries the same id, so it de-dupes instead of doubling.
+    if (!_waInbox.msgs.some((m) => m.id === r.waMessageId)) {
+      _waInbox.msgs.push({ id: r.waMessageId, fromMe: true, text, ts: Math.floor(Date.now() / 1000), status: 'sent' });
+      _waInboxPaintMsgs();
+    }
+  } else {
+    const t = await _waLocal('/thread' + '?' + 'jid=' + encodeURIComponent(_waInbox.jid));
+    if (t && t.ok && _waInbox.jid) { _waInbox.msgs = t.messages || []; _waInboxPaintMsgs(); }
+  }
+  waInboxLoad();
+  waBizReload();
+}
+
+// Everything the `chat` stream pushes: history refresh, a new message in
+// some thread, a delivery tick, or hydrated avatars.
+function _waInboxEvent(d) {
+  if (!d) return;
+  if (Array.isArray(d.avatars)) {
+    for (const p of d.avatars) {
+      const row = _waInboxFind(p.jid);
+      if (row) row.avatar = p.avatar;
+      if (p.jid === _waInbox.jid) { _waInbox.avatar = p.avatar || ''; _waInboxPaintHead(); }
+    }
+    _waInboxPaintList();
+    return;
+  }
+  if (d.refresh) { waInboxLoad(); return; }
+  if (!d.jid) return;
+  // The same person may be keyed by a LID in the list and arrive as a
+  // phone jid in the event (or the other way round) — never two rows.
+  const alt = d.alt || '';
+  let row = _waInboxFind(d.jid) || (alt && _waInboxFind(alt)) || null;
+  if (!row && d.phone) row = _waInbox.chats.find((c) => c.phone === d.phone) || null;
+  if (!row) {
+    row = { jid: d.jid, name: '', phone: d.phone || '', preview: '', ts: 0, avatar: null, isGroup: /@(g\.us|broadcast|newsletter)$/.test(d.jid) };
+    _waInbox.chats.push(row);
+  }
+  if (d.name) row.name = d.name;
+  if (d.phone) row.phone = d.phone;
+  if (d.preview) row.preview = d.preview;
+  if (d.ts) row.ts = Math.max(Number(row.ts) || 0, Number(d.ts) || 0);
+  _waInbox.chats.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
+  _waInboxPaintList();
+  const open = d.jid === _waInbox.jid || (!!alt && alt === _waInbox.jid);
+  if (!open) return;
+  if (d.status && d.status.id) {
+    const m = _waInbox.msgs.find((x) => x.id === d.status.id);
+    if (m) { m.status = d.status.status; _waInboxPaintMsgs(); }
+    return;
+  }
+  if (d.msg && d.msg.id && !_waInbox.msgs.some((x) => x.id === d.msg.id)) {
+    _waInbox.msgs.push(d.msg);
+    _waInboxPaintMsgs();
+    if (d.name) { _waInbox.name = d.name; _waInboxPaintHead(); }
+    if (d.phone) { _waInbox.phone = d.phone; _waInboxPaintHead(); }
+  }
 }
 
 // ── Business API panel ──────────────────────────────────────────

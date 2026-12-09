@@ -52,3 +52,5 @@ data/.webhook_secret
 data/wa_media/
 data/wa_sessions/
 data/whatsapp_media/
+# Local WhatsApp engine — auth state, keys and the mirrored inbox
+data/wa_baileys*

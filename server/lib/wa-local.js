@@ -15,8 +15,13 @@
 // NOTE: Baileys is an unofficial client — bulk/marketing sends risk
 // WhatsApp restrictions (same category Evolution API operates in).
 // The official Cloud API and the WhatsApp Web launcher stay available.
+const fs = require('fs');
 const path = require('path');
 const logger = require('./logger');
+const db = require('./db');
+// Durable LID → phone mapping this system already maintains for the
+// official Cloud API pipeline; the local engine reads and extends it.
+const lidMap = require('./lid-map');
 
 const AUTH_DIR = path.join(__dirname, '..', '..', 'data', 'wa_baileys');
 const RECONNECT_DELAY_MS = 5000;
@@ -31,9 +36,11 @@ const S = {
   sock: null,
   starting: false,
   stopping: false,
+  backfilling: false,
   stateSubs: new Set(),
   msgSubs: new Set(),
-  statusSubs: new Set()
+  statusSubs: new Set(),
+  chatSubs: new Set()
 };
 
 function status() {
@@ -80,6 +87,562 @@ async function _qrDataUrl(qr) {
   return toDataURL(qr);
 }
 
+// ── Thread store ────────────────────────────────────────────────
+// The inbox reads from here: chats (name + preview + avatar) and one
+// thread at a time. WhatsApp seeds it through `messaging-history.set`
+// on a *fresh link only* — it never re-sends history to a device it
+// already knows — so the store is mirrored to data/wa_baileys/inbox.json
+// (debounced) and reloaded on boot: a restart must not empty the list.
+const T = { chats: new Map(), contacts: new Map(), threads: new Map(), avatars: new Map() };
+const AVATAR_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_THREAD_MSGS = 500;
+// The list has to fit the real chat list *and* every customer in the
+// system — capping it at 100 pushed all 73 ERP contacts off screen.
+const MAX_CHATS = 300;
+const AVATAR_FETCH_LIMIT = 40;
+const avPending = new Map();
+// phone digits → contact jid (contacts are keyed by `id`, which may be a
+// LID; chats may be keyed the other way round).
+const contactByPhone = new Map();
+
+// Persistence — bounded on purpose: the newest chats only, and only the
+// newest messages of each, so the file can never grow without limit.
+const INBOX_FILE = path.join(AUTH_DIR, 'inbox.json');
+const MAX_PERSIST_CHATS = 200;
+const MAX_PERSIST_MSGS = 200;
+const SAVE_DEBOUNCE_MS = 1000;
+let inboxSaveTimer = null;
+
+function snapshotInbox() {
+  const recent = [...T.chats.values()].sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, MAX_PERSIST_CHATS);
+  const threads = [];
+  for (const c of recent) {
+    const t = T.threads.get(c.jid);
+    if (!t || !t.size) continue;
+    const msgs = [...t.values()].sort((a, b) => a.ts - b.ts).slice(-MAX_PERSIST_MSGS);
+    if (msgs.length) threads.push({ jid: c.jid, msgs });
+  }
+  return {
+    v: 1,
+    savedAt: Date.now(),
+    chats: recent.map((c) => ({ jid: c.jid, pnJid: c.pnJid || '', name: c.name || '', ts: c.ts || 0, last: c.last || null })),
+    contacts: [...T.contacts.entries()].map(([jid, c]) => ({
+      jid,
+      lid: c.lid || '',
+      phone: c.phone || '',
+      name: c.name || '',
+      notify: c.notify || '',
+      verifiedName: c.verifiedName || ''
+    })),
+    threads
+  };
+}
+
+// Write now — used on shutdown so nothing inside the debounce window is lost.
+function flushInbox() {
+  if (inboxSaveTimer) { clearTimeout(inboxSaveTimer); inboxSaveTimer = null; }
+  try {
+    if (!fs.existsSync(AUTH_DIR)) fs.mkdirSync(AUTH_DIR, { recursive: true });
+    const tmp = INBOX_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(snapshotInbox()));
+    fs.renameSync(tmp, INBOX_FILE);
+  } catch (e) {
+    logger.warn('wa-local.inbox.save.failed', e.message);
+  }
+}
+
+// Debounced: a full history sync mutates thousands of times a second.
+function saveInbox() {
+  if (inboxSaveTimer) return;
+  inboxSaveTimer = setTimeout(() => { inboxSaveTimer = null; flushInbox(); }, SAVE_DEBOUNCE_MS);
+  if (inboxSaveTimer.unref) inboxSaveTimer.unref();
+}
+
+function loadInbox() {
+  try {
+    if (!fs.existsSync(INBOX_FILE)) return;
+    const d = JSON.parse(fs.readFileSync(INBOX_FILE, 'utf8'));
+    for (const c of d.chats || []) {
+      if (c && c.jid && !T.chats.has(c.jid)) {
+        T.chats.set(c.jid, { jid: c.jid, pnJid: c.pnJid || '', name: c.name || '', ts: c.ts || 0, last: c.last || null });
+      }
+    }
+    for (const c of d.contacts || []) {
+      if (!c || !c.jid || T.contacts.has(c.jid)) continue;
+      const phone = c.phone || (/@s\.whatsapp\.net$/.test(c.jid) ? phoneFromJid(c.jid) : '');
+      T.contacts.set(c.jid, {
+        lid: c.lid || '',
+        phone,
+        name: c.name || '',
+        notify: c.notify || '',
+        verifiedName: c.verifiedName || ''
+      });
+      if (phone) contactByPhone.set(phone, c.jid);
+    }
+    for (const th of d.threads || []) {
+      if (!th || !th.jid || T.threads.has(th.jid)) continue;
+      const m = new Map();
+      for (const r of th.msgs || []) if (r && r.id) m.set(r.id, r);
+      if (m.size) T.threads.set(th.jid, m);
+    }
+    if (T.chats.size) logger.info('wa-local.inbox.restored', { chats: T.chats.size, threads: T.threads.size });
+  } catch (e) {
+    logger.warn('wa-local.inbox.load.failed', e.message);
+  }
+}
+loadInbox();
+// A server restart must not drop the last second of chat updates.
+process.on('exit', () => { if (inboxSaveTimer) flushInbox(); });
+
+function isGroupJid(jid) {
+  return /@(g\.us|broadcast|newsletter)$/.test(String(jid || ''));
+}
+
+function num(v) {
+  if (typeof v === 'number' && isFinite(v)) return v;
+  if (v && typeof v.toNumber === 'function') { const n = v.toNumber(); if (isFinite(n)) return n; }
+  const n = Number(v);
+  return isFinite(n) ? n : 0;
+}
+
+function secs(v) {
+  let t = num(v);
+  if (t <= 0) return 0;
+  if (t > 1e12) t = Math.floor(t / 1000);
+  return Math.floor(t);
+}
+
+function phoneFromJid(jid) {
+  return String(jid || '').split('@')[0].split(':')[0];
+}
+
+// WhatsApp keys DM chats by an internal LID serial (…@lid) instead of
+// the real number. The durable lid map this system already keeps turns
+// it back into a phone jid, so the name, the picture and the system's
+// own customer record all still line up.
+function phoneJidOf(jid) {
+  const s = String(jid || '');
+  if (/@s\.whatsapp\.net$/.test(s)) return s;
+  const digits = phoneFromJid(s);
+  if (!lidMap.isLidDigits(digits)) return '';
+  const phone = lidMap.get(digits);
+  return phone ? phone + '@s.whatsapp.net' : '';
+}
+
+// What to show under a name: the real number, or '' when the LID is
+// still unknown — a serial is not something to display to a human.
+function displayPhone(jid) {
+  const s = String(jid || '');
+  const raw = /@s\.whatsapp\.net$/.test(s) ? phoneFromJid(s) : phoneFromJid(phoneJidOf(s));
+  // "0@s.whatsapp.net" is the official WhatsApp account, not a number.
+  return raw && raw.length >= 7 ? raw : '';
+}
+
+// Name priority: name you saved > chat name (or group subject) > their
+// WhatsApp display name (push name) > formatted phone number.
+function pickName(contact, chat, jid) {
+  if (contact && contact.name) return String(contact.name);
+  if (chat && chat.name) return String(chat.name);
+  if (contact && contact.notify) return String(contact.notify);
+  const id = phoneFromJid(jid);
+  return id ? '+' + id : '';
+}
+
+function isLidJid(jid) {
+  return /@lid$/.test(String(jid || ''));
+}
+
+// Name for a chat row: saved name > chat name > push name > customer in
+// the system > real number. A LID serial is never shown to a human.
+function resolveName(contact, chat, jid, people) {
+  let name = pickName(contact, chat, jid);
+  // The chat's own pnJid is persisted, so a customer name still resolves
+  // right after a restart — before the live LID map has hydrated.
+  const pnJid = (chat && chat.pnJid) || '';
+  const phoneJid = phoneJidOf(jid) || pnJid || jid;
+  if (/^\+\d+$/.test(name)) {
+    const p = (people || customerContacts()).get(phoneJid);
+    if (p && p.name) name = p.name;
+  }
+  if (isLidJid(jid) && /^\+\d+$/.test(name)) {
+    const phone = displayPhone(jid) || displayPhone(pnJid);
+    name = phone ? '+' + phone : ((contact && (contact.notify || contact.name)) || '');
+  }
+  return name;
+}
+
+// Media-only messages carry no text — show an emoji placeholder.
+function mediaLabel(message) {
+  if (!message) return '';
+  if (message.imageMessage) return '📷';
+  if (message.videoMessage) return '🎥';
+  if (message.audioMessage) return '🎤';
+  if (message.stickerMessage) return '🏷️';
+  if (message.documentMessage) return '📄';
+  return '';
+}
+
+function previewOf(rec) {
+  return String((rec && (rec.text || rec.label)) || '');
+}
+
+// Baileys keys a contact by `id` (which may be the LID) and carries the
+// real number separately in `phoneNumber` — reading only `.jid` dropped
+// every one of them, which is why the synced list showed raw serials.
+function upsertContact(c) {
+  const jid = (c && (c.jid || c.id)) || '';
+  if (!jid) return;
+  const prev = T.contacts.get(jid) || {};
+  const rec = {
+    jid,
+    lid: c.lid || prev.lid || '',
+    phone: phoneFromJid(c.phoneNumber || prev.phone || '') || '',
+    name: c.name || prev.name || '',
+    notify: c.notify || prev.notify || '',
+    verifiedName: c.verifiedName || prev.verifiedName || ''
+  };
+  if (!rec.phone && /@s\.whatsapp\.net$/.test(jid)) rec.phone = phoneFromJid(jid);
+  T.contacts.set(jid, rec);
+  if (rec.phone) contactByPhone.set(rec.phone, jid);
+  // A contact that states its own LID/phone pair is the strongest
+  // evidence there is — grow the durable map with it.
+  if (rec.lid && rec.phone) lidMap.set(phoneFromJid(rec.lid), rec.phone);
+  saveInbox();
+}
+
+// Learn LID → phone from whatever WhatsApp tells us: the history payload
+// and the live `lid-mapping.update` stream both carry the pairs.
+function ingestLidMappings(list) {
+  let n = 0;
+  for (const m of list || []) {
+    if (!m || !m.lid || !m.pn) continue;
+    if (lidMap.set(phoneFromJid(m.lid), phoneFromJid(m.pn))) n++;
+  }
+  return n;
+}
+
+// Baileys keeps LID → phone in its own key store (fed by the history
+// sync's lidPnMappings). Copy the pairs we are missing into the durable
+// map — a local read, no network, no re-sync — then refresh the list.
+async function hydrateLidMap() {
+  const sock = S.sock;
+  const lm = sock && sock.signalRepository && sock.signalRepository.lidMapping;
+  if (!lm || typeof lm.getPNsForLIDs !== 'function') return 0;
+  const lids = [];
+  for (const jid of T.chats.keys()) {
+    if (!isLidJid(jid)) continue;
+    const digits = phoneFromJid(jid);
+    if (!digits || lidMap.get(digits)) continue;
+    lids.push(jid);
+  }
+  if (!lids.length) return 0;
+  let n = 0;
+  for (let i = 0; i < lids.length; i += 50) {
+    try {
+      const pairs = await lm.getPNsForLIDs(lids.slice(i, i + 50));
+      for (const p of pairs || []) {
+        if (!p || !p.lid || !p.pn) continue;
+        if (lidMap.set(phoneFromJid(p.lid), phoneFromJid(p.pn))) n++;
+      }
+    } catch (e) {
+      logger.warn('wa-local.lid.hydrate.batch', e.message);
+    }
+  }
+  if (n) {
+    logger.info('wa-local.lid.hydrated', { added: n, unresolved: lids.length - n });
+    emitChat({ refresh: true });
+  }
+  return n;
+}
+
+// Contact record behind a chat, whichever way round they are keyed.
+function contactFor(jid) {
+  const s = String(jid || '');
+  if (!s) return null;
+  const direct = T.contacts.get(s);
+  if (direct) return direct;
+  const viaPhone = T.contacts.get(phoneJidOf(s));
+  if (viaPhone) return viaPhone;
+  const byPhone = contactByPhone.get(phoneFromJid(s));
+  return (byPhone && T.contacts.get(byPhone)) || null;
+}
+
+function upsertChat(c) {
+  if (!c || !c.id) return;
+  const prev = T.chats.get(c.id) || {};
+  T.chats.set(c.id, {
+    jid: c.id,
+    // WhatsApp often states the real number right on the chat record.
+    pnJid: c.pnJid || prev.pnJid || '',
+    name: c.name || prev.name || '',
+    ts: Math.max(secs(c.conversationTimestamp), prev.ts || 0),
+    last: prev.last || null
+  });
+  if (c.pnJid && isLidJid(c.id)) lidMap.set(phoneFromJid(c.id), phoneFromJid(c.pnJid));
+  saveInbox();
+}
+
+// Store one message in its thread (deduped by id) and refresh the chat
+// preview. Returns the stored record, or null when there is nothing to
+// show (protocol-only messages, status broadcasts, duplicates).
+function addThreadMessage(m) {
+  if (!m || !m.key || !m.key.remoteJid) return null;
+  const jid = m.key.remoteJid;
+  if (/@(broadcast|status)$/.test(jid)) return null;
+  // Every message a person sends carries their own display name. A
+  // re-link never re-sends the contact list, so this is the only place
+  // most names in the list can come from — recorded as a contact, and
+  // never overwriting a name saved in WhatsApp.
+  if (!m.key.fromMe && m.pushName) upsertContact({ id: jid, notify: String(m.pushName) });
+  const text = extractText(m.message);
+  const label = mediaLabel(m.message);
+  if (!text && !label) return null;
+  const id = m.key.id || '';
+  let t = T.threads.get(jid);
+  if (!t) { t = new Map(); T.threads.set(jid, t); }
+  if (id && t.has(id)) return null;
+  const rec = {
+    id: id || 'x' + Date.now() + Math.random().toString(36).slice(2, 7),
+    fromMe: !!m.key.fromMe,
+    text: String(text || ''),
+    label: String(label || ''),
+    ts: secs(m.messageTimestamp) || Math.floor(Date.now() / 1000),
+    status: m.key.fromMe ? 'sent' : 'received'
+  };
+  t.set(rec.id, rec);
+  if (t.size > MAX_THREAD_MSGS + 100) {
+    const oldest = [...t.values()].sort((a, b) => a.ts - b.ts).slice(0, t.size - MAX_THREAD_MSGS);
+    for (const o of oldest) t.delete(o.id);
+  }
+  let chat = T.chats.get(jid);
+  if (!chat) { chat = { jid, name: '', ts: 0, last: null }; T.chats.set(jid, chat); }
+  if (!chat.last || rec.ts >= chat.last.ts) { chat.last = rec; chat.ts = rec.ts; }
+  saveInbox();
+  return rec;
+}
+
+function chatEvent(jid, rec) {
+  const s = String(jid || '');
+  const phoneJid = phoneJidOf(s) || s;
+  const chat = T.chats.get(s) || T.chats.get(phoneJid);
+  const contact = contactFor(s);
+  const name = resolveName(contact, chat, s);
+  const ev = {
+    jid: s,
+    // The same conversation under its other key form, so the list can
+    // match a LID row when the event arrives as a phone jid (or reverse).
+    alt: phoneJid !== s ? phoneJid : '',
+    name,
+    phone: displayPhone(s),
+    preview: previewOf(rec),
+    ts: (rec && rec.ts) || (chat && chat.ts) || 0
+  };
+  if (rec) ev.msg = rec;
+  return ev;
+}
+
+function emitChat(ev) {
+  for (const cb of S.chatSubs) { try { cb(ev); } catch (_) {} }
+}
+
+function onChat(cb) { S.chatSubs.add(cb); return () => S.chatSubs.delete(cb); }
+
+// Avatar → data URL, cached (6h) with in-flight dedupe. Privacy-hidden
+// or missing pictures are negatively cached so we never hammer the WS.
+async function avatarFor(jid) {
+  const hit = T.avatars.get(jid);
+  if (hit && hit.at && Date.now() - hit.at < AVATAR_TTL_MS) return hit.data || null;
+  if (avPending.has(jid)) return avPending.get(jid);
+  const p = (async () => {
+    try {
+      if (!S.sock || S.state !== 'connected') return (hit && hit.data) || null;
+      const url = await S.sock.profilePictureUrl(jid, 'preview');
+      if (!url) { T.avatars.set(jid, { data: null, at: Date.now() }); return null; }
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('avatar http ' + res.status);
+      const buf = Buffer.from(await res.arrayBuffer());
+      const ct = (res.headers.get('content-type') || '').split(';')[0];
+      const mime = /^image\//.test(ct) ? ct : 'image/jpeg';
+      const data = 'data:' + mime + ';base64,' + buf.toString('base64');
+      T.avatars.set(jid, { data, at: Date.now() });
+      return data;
+    } catch (e) {
+      T.avatars.set(jid, { data: (hit && hit.data) || null, at: Date.now() });
+      return (hit && hit.data) || null;
+    } finally {
+      avPending.delete(jid);
+    }
+  })();
+  avPending.set(jid, p);
+  return p;
+}
+
+// Cached avatar without hitting the socket — the list must paint fast.
+function cachedAvatar(jid) {
+  const hit = T.avatars.get(jid);
+  if (hit && hit.at && Date.now() - hit.at < AVATAR_TTL_MS) return { done: true, data: hit.data || null };
+  return { done: false, data: null };
+}
+
+// ── System customers → inbox rows ───────────────────────────────────
+// WhatsApp only pushes history to a *newly linked* device, so the
+// conversation list is also seeded from the customers already stored in
+// the system: open a chat with anyone and the name you have for them is
+// there from the first paint. Read-only — nothing here writes back.
+function normalizeJid(phone) {
+  const n = normalizePhone(phone);
+  if (!n || n.length < 11) return '';
+  return n + '@s.whatsapp.net';
+}
+
+function customerContacts() {
+  const out = new Map();
+  let rows = [];
+  try { rows = db.collection('customers') || []; } catch (_) { return out; }
+  for (const r of rows) {
+    if (!r) continue;
+    const jid = normalizeJid(r.phone || r.whatsapp || r.mobile);
+    const name = String(r.name || '').trim();
+    // Nameless rows would just render as "+2010…" noise in the list.
+    if (!jid || !name || out.has(jid)) continue;
+    out.set(jid, { jid, name });
+  }
+  return out;
+}
+
+// Chat list for the inbox: newest first. Avatars already in the cache are
+// returned inline; the missing ones hydrate in the background and arrive
+// over the `chat` stream as an `avatars` patch — no polling, no slow first
+// paint waiting on 40 profile-picture roundtrips.
+async function getChats() {
+  const people = customerContacts();
+  const list = [];
+  const seen = new Set();
+  for (const chat of T.chats.values()) {
+    // Your own Status is not a conversation you can reply to.
+    if (chat.jid === 'status@broadcast') continue;
+    // A LID chat is the same person as the phone jid WhatsApp also knows.
+    const jid = chat.jid;
+    const phoneJid = phoneJidOf(jid) || jid;
+    if (seen.has(jid) || seen.has(phoneJid)) continue;
+    const contact = contactFor(jid);
+    const last = chat.last;
+    const cached = cachedAvatar(phoneJid);
+    const name = resolveName(contact, chat, jid, people);
+    seen.add(jid);
+    seen.add(phoneJid);
+    list.push({
+      jid,
+      name,
+      isGroup: isGroupJid(jid),
+      ts: Math.max(chat.ts || 0, last ? last.ts : 0),
+      preview: previewOf(last),
+      avatar: cached.done ? cached.data : null,
+      // Real number when we know it — serials are not for humans.
+      phone: displayPhone(jid) || displayPhone(chat.pnJid)
+    });
+  }
+  // Customers you can start a chat with even before any message exists.
+  for (const p of people.values()) {
+    if (seen.has(p.jid)) continue;
+    const cached = cachedAvatar(p.jid);
+    list.push({
+      jid: p.jid,
+      name: p.name,
+      isGroup: false,
+      ts: 0,
+      preview: '',
+      avatar: cached.done ? cached.data : null,
+      phone: phoneFromJid(p.jid),
+      source: 'contacts'
+    });
+    seen.add(p.jid);
+  }
+  list.sort((a, b) => (b.ts - a.ts) || String(a.name).localeCompare(String(b.name)));
+  const top = list.slice(0, MAX_CHATS);
+  const missing = top.filter((row) => !cachedAvatar(row.phone ? row.phone + '@s.whatsapp.net' : row.jid).done);
+  if (missing.length) {
+    // Fetch in waves so 80 customers never hit WhatsApp at once; each
+    // wave pushes its pictures over the stream as soon as they exist.
+    (async () => {
+      for (let i = 0; i < missing.length; i += AVATAR_FETCH_LIMIT) {
+        const wave = missing.slice(i, i + AVATAR_FETCH_LIMIT);
+        await Promise.all(wave.map(async (row) => {
+          row.avatar = await avatarFor(row.phone ? row.phone + '@s.whatsapp.net' : row.jid);
+        }));
+        emitChat({ avatars: wave.map((row) => ({ jid: row.jid, avatar: row.avatar })) });
+      }
+    })().catch(() => {});
+  }
+  return top;
+}
+
+// Resolved identity of one thread (used by /thread so a chat opened by
+// number still shows a real name and picture as soon as they exist).
+async function getChatInfo(jid) {
+  const j = String(jid || '');
+  const phoneJid = phoneJidOf(j) || j;
+  const chat = T.chats.get(j) || T.chats.get(phoneJid);
+  const contact = contactFor(j) || contactFor((chat && chat.pnJid) || '');
+  const name = resolveName(contact, chat, j, customerContacts());
+  return {
+    jid: j,
+    name,
+    isGroup: isGroupJid(j),
+    phone: displayPhone(j) || displayPhone((chat && chat.pnJid) || ''),
+    avatar: await avatarFor(phoneJid)
+  };
+}
+
+// One conversation, oldest message first.
+function getThread(jid, limit) {
+  const t = T.threads.get(String(jid || ''));
+  if (!t) return [];
+  const arr = [...t.values()].sort((a, b) => a.ts - b.ts);
+  return limit && arr.length > limit ? arr.slice(-limit) : arr;
+}
+
+// A re-link hands back no contact list, so chats WhatsApp never named
+// would show "جهة اتصال" forever. Ask for older messages in exactly the
+// conversations that have neither a name nor a number — one chat at a
+// time, throttled, the same way scrolling up in WhatsApp Web does — and
+// take each sender's display name off the messages that come back.
+async function backfillNames() {
+  const sock = S.sock;
+  if (!sock || typeof sock.fetchMessageHistory !== 'function' || S.backfilling) return;
+  const targets = [];
+  for (const chat of T.chats.values()) {
+    const jid = String(chat.jid || '');
+    if (!jid || jid === 'status@broadcast' || isGroupJid(jid)) continue;
+    // Already shows a name or a real number — nothing to look up.
+    if (resolveName(contactFor(jid), chat, jid)) continue;
+    const t = T.threads.get(jid);
+    if (!t || !t.size) continue;
+    const oldest = [...t.values()].sort((a, b) => a.ts - b.ts)[0];
+    if (!oldest || !oldest.id) continue;
+    targets.push({ jid, id: oldest.id, fromMe: !!oldest.fromMe, ts: oldest.ts || 0 });
+  }
+  if (!targets.length) return;
+  S.backfilling = true;
+  logger.info('wa-local.names.backfill', { chats: targets.length });
+  try {
+    for (const tg of targets) {
+      // Stop at once if the engine was stopped or reconnected meanwhile.
+      if (S.sock !== sock || S.state !== 'connected') break;
+      try {
+        await sock.fetchMessageHistory(100, { remoteJid: tg.jid, id: tg.id, fromMe: tg.fromMe }, tg.ts * 1000);
+      } catch (e) {
+        logger.warn('wa-local.names.backfill.chat.failed', e.message);
+      }
+      await new Promise((r) => { const timer = setTimeout(r, 1000); if (timer.unref) timer.unref(); });
+    }
+  } finally {
+    S.backfilling = false;
+  }
+  logger.info('wa-local.names.backfill.done');
+  emitChat({ refresh: true });
+}
+
 async function start() {
   if (S.starting) return status();
   // A live socket (waiting for QR or connected) — nothing to do.
@@ -97,11 +660,30 @@ async function start() {
       || (baileys.default && baileys.default.DisconnectReason) || {};
 
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-    const sock = makeWASocket({ auth: state, printQRInTerminal: false });
+    const sock = makeWASocket({ auth: state, printQRInTerminal: false, syncFullHistory: true });
     S.sock = sock;
     _setState('connecting');
 
     sock.ev.on('creds.update', saveCreds);
+
+    // Seed the inbox: chats + contacts + messages arrive together on
+    // connect (and again whenever WhatsApp re-syncs history).
+    sock.ev.on('messaging-history.set', (hist) => {
+      for (const c of hist.contacts || []) upsertContact(c);
+      for (const c of hist.chats || []) upsertChat(c);
+      for (const m of hist.messages || []) addThreadMessage(m);
+      const n = ingestLidMappings(hist.lidPnMappings);
+      if (n) logger.info('wa-local.lid.mappings', n);
+      emitChat({ refresh: true });
+    });
+    sock.ev.on('chats.upsert', (list) => { for (const c of list || []) upsertChat(c); emitChat({ refresh: true }); });
+    sock.ev.on('chats.update', (list) => { for (const c of list || []) upsertChat(c); emitChat({ refresh: true }); });
+    sock.ev.on('contacts.upsert', (list) => { for (const c of list || []) upsertContact(c); emitChat({ refresh: true }); });
+    sock.ev.on('contacts.update', (list) => { for (const c of list || []) upsertContact(c); emitChat({ refresh: true }); });
+    // WhatsApp resolves LIDs asynchronously — take every pair it offers.
+    sock.ev.on('lid-mapping.update', (m) => {
+      if (ingestLidMappings([m])) emitChat({ refresh: true });
+    });
 
     sock.ev.on('connection.update', async (update) => {
       if (S.sock !== sock) return;
@@ -117,6 +699,14 @@ async function start() {
         S.qr = '';
         logger.info('wa-local.connected');
         _setState('connected', '');
+        // Names/pictures hang off the LID → phone pairs WhatsApp already
+        // stored during the history sync. Pull them into the durable map
+        // (local key store, no network) and refresh the list once done.
+        hydrateLidMap().catch((e) => logger.warn('wa-local.lid.hydrate.failed', e.message));
+        // Let the initial sync settle first, then fill the gaps it left.
+        setTimeout(() => {
+          backfillNames().catch((e) => logger.warn('wa-local.names.backfill.failed', e.message));
+        }, 8000);
       } else if (connection === 'close') {
         S.sock = null;
         const err = lastDisconnect && lastDisconnect.error;
@@ -134,16 +724,17 @@ async function start() {
     });
 
     sock.ev.on('messages.upsert', (upsert) => {
-      if (!upsert || upsert.type !== 'notify') return;
+      if (!upsert) return;
+      const live = upsert.type === 'notify';
       for (const m of upsert.messages || []) {
-        if (!m || !m.key || m.key.fromMe) continue;
-        const text = extractText(m.message);
-        if (!text) continue;
-        const from = String(m.key.remoteJid || '').split('@')[0].split(':')[0];
-        const ts = m.messageTimestamp
-          ? new Date(Number(m.messageTimestamp) * 1000).toISOString()
-          : new Date().toISOString();
-        const ev = { waId: m.key.id || '', from, text, timestamp: ts };
+        if (!m || !m.key) continue;
+        const rec = addThreadMessage(m);
+        if (live && rec) emitChat(chatEvent(m.key.remoteJid, rec));
+        // Inbound text still feeds the shared message log (Business API panel).
+        if (!live || m.key.fromMe || !rec || !rec.text) continue;
+        const from = phoneFromJid(m.key.remoteJid);
+        const ts = rec.ts ? new Date(rec.ts * 1000).toISOString() : new Date().toISOString();
+        const ev = { waId: rec.id, from, text: rec.text, timestamp: ts };
         for (const cb of S.msgSubs) { try { cb(ev); } catch (_) {} }
       }
     });
@@ -152,6 +743,12 @@ async function start() {
       for (const u of updates || []) {
         const st = u.update && STATUS_NAMES[u.update.status];
         if (!st || !u.key) continue;
+        const t = u.key.remoteJid && T.threads.get(u.key.remoteJid);
+        const rec = t && u.key.id && t.get(u.key.id);
+        if (rec) {
+          rec.status = st;
+          emitChat({ jid: u.key.remoteJid, status: { id: u.key.id, status: st } });
+        }
         const ev = { waId: u.key.id, status: st };
         for (const cb of S.statusSubs) { try { cb(ev); } catch (_) {} }
       }
@@ -168,6 +765,19 @@ async function start() {
   }
 }
 
+// A server restart must not silently disconnect WhatsApp: if this device
+// is already linked, reconnect on its own (no QR). A fresh install has
+// no creds.json and waits for the user to press Start.
+function autoStart() {
+  let creds = null;
+  try {
+    creds = JSON.parse(fs.readFileSync(path.join(AUTH_DIR, 'creds.json'), 'utf8'));
+  } catch (_) { return false; }
+  if (!creds || !creds.me) return false;
+  start().catch((e) => logger.warn('wa-local.autostart.failed', e.message));
+  return true;
+}
+
 function stop() {
   S.stopping = true;
   const sock = S.sock;
@@ -181,15 +791,32 @@ function stop() {
     }
   } catch (_) {}
   try { if (sock && sock.ws) sock.ws.close(); } catch (_) {}
+  flushInbox();
   _setState('stopped', '');
 }
 
-async function sendText(phone, text) {
+// Accepts a raw JID (thread target, e.g. `...@s.whatsapp.net` or a
+// group `...@g.us`) or a bare phone number (normalized 01… → 201…).
+async function sendText(to, text) {
   if (!S.sock || S.state !== 'connected') throw new Error('Local WhatsApp is not connected');
-  const num = normalizePhone(phone);
-  if (!num) throw new Error('A valid phone number is required');
-  const res = await S.sock.sendMessage(num + '@s.whatsapp.net', { text: String(text || '') });
+  const raw = String(to || '').trim();
+  const jid = raw.includes('@') ? raw : normalizePhone(raw) + '@s.whatsapp.net';
+  if (!jid.split('@')[0]) throw new Error('A valid phone number is required');
+  const res = await S.sock.sendMessage(jid, { text: String(text || '') });
+  // Mirror the outgoing message into its thread so the UI sees it at once.
+  const rec = addThreadMessage({
+    key: { remoteJid: jid, fromMe: true, id: (res && res.key && res.key.id) || '' },
+    messageTimestamp: Math.floor(Date.now() / 1000),
+    message: { conversation: String(text || '') }
+  });
+  emitChat(chatEvent(jid, rec));
   return { waMessageId: (res && res.key && res.key.id) || '' };
 }
 
-module.exports = { start, stop, status, sendText, normalizePhone, extractText, onState, onMessage, onStatus };
+module.exports = {
+  start, stop, status, sendText, normalizePhone, extractText,
+  onState, onMessage, onStatus, onChat,
+  pickName, getChats, getThread, getChatInfo,
+  customerContacts, normalizeJid,
+  phoneJidOf, displayPhone, contactFor, resolveName, autoStart
+};
