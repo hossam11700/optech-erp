@@ -1300,6 +1300,7 @@ const NOTIF_TYPES = {
     low_stock: { icon: `${icon('w')}`, color: '#c62828' },
     ai_agent:  { icon: `${icon('ai')}`, color: '#9c27b0' },
     crm:       { icon: `${icon('c')}`, color: '#1565C0' },
+    whatsapp:  { icon: `${icon('whatsapp')}`, color: '#25D366' },
     info:      { icon: `${icon('info')}`, color: '#1A4325' }
 };
 let _notifications = [];
@@ -1309,12 +1310,17 @@ function initNotifications() {
     _renderNotifBadge();
 }
 
-function addNotification(type, title, message, link) {
-    const n = { id: Date.now().toString() + '_' + Math.random().toString(36).slice(2, 6), type, title, message, link: link || '', read: false, timestamp: new Date().toISOString() };
+function addNotification(type, title, message, link, avatar) {
+    const n = { id: Date.now().toString() + '_' + Math.random().toString(36).slice(2, 6), type, title, message, link: link || '', avatar: avatar || '', read: false, timestamp: new Date().toISOString() };
     _notifications.unshift(n);
     if (_notifications.length > 100) _notifications.length = 100;
     _saveNotifs();
     _renderNotifBadge();
+    // A panel left open must show the arrival as it happens — the
+    // list used to refresh only on clear/remove, so a live message
+    // landing behind an open panel stayed invisible.
+    const np = document.getElementById('notif-panel');
+    if (np && np.style.display !== 'none') _renderNotifPanel();
     toast(message);
 }
 
@@ -1369,8 +1375,13 @@ function _renderNotifPanel() {
 function _notifItemHTML(n) {
     const t = NOTIF_TYPES[n.type] || NOTIF_TYPES.info;
     const ago = _timeAgo(n.timestamp);
-    return `<div class="notif-item ${n.read ? '' : 'notif-unread'}" onclick="markNotifRead('${n.id}')" style="${n.link ? 'cursor:pointer;' : ''}">
-        <div class="notif-icon" style="background:${t.color}15;color:${t.color};">${t.icon}</div>
+    // A WhatsApp message carries the customer's photo — show it where
+    // the type tile sits; every other notification keeps its icon.
+    const lead = n.avatar
+        ? `<img class="notif-avatar" src="${escapeHtml(n.avatar)}" alt="">`
+        : `<div class="notif-icon" style="background:${t.color}15;color:${t.color};">${t.icon}</div>`;
+    return `<div class="notif-item ${n.read ? '' : 'notif-unread'}" onclick="markNotifRead('${n.id}');openNotifLink('${n.id}')" style="${n.link ? 'cursor:pointer;' : ''}">
+        ${lead}
         <div class="notif-content">
             <div class="notif-title">${escapeHtml(n.title)}</div>
             <div class="notif-msg">${escapeHtml(n.message)}</div>
@@ -1409,6 +1420,21 @@ function clearAllNotif() {
 function _removeNotif(id) {
     _notifications = _notifications.filter(n => n.id !== id);
     _saveNotifs(); _renderNotifBadge(); _renderNotifPanel();
+}
+
+// A notification about something should take you to that something: a
+// WhatsApp message opens its chat in the WhatsApp section. The section
+// renders on a timer, so the chat is requested through
+// waInboxNotifyOpen — which opens it now, or holds it until the inbox
+// shell is on screen. Notifications without a whatsapp: link keep the
+// old behaviour (they just mark themselves read).
+function openNotifLink(id) {
+    const n = _notifications.find(x => x.id === id);
+    if (!n || !n.link || n.link.indexOf('whatsapp:') !== 0) return;
+    const jid = n.link.slice('whatsapp:'.length);
+    if (!jid) return;
+    showSection('whatsapp');
+    if (typeof waInboxNotifyOpen === 'function') waInboxNotifyOpen(jid);
 }
 
 function _checkSystemNotif() {

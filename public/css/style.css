@@ -1133,6 +1133,13 @@ body.dark-mode #ai-float-window textarea {
     font-size: 15px;
     flex-shrink: 0;
 }
+.notif-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
 .notif-content { flex: 1; min-width: 0; }
 .notif-title {
     font-size: 13px;

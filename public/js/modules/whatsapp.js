@@ -461,6 +461,15 @@ function _waInboxResyncOpen() {
   if (row && row.unread) { row.unread = 0; _waPaintUnreadBadge(); _waInboxPaintList(); _waInboxMarkRead(_waInbox.jid); }
 }
 
+// A bell click can land while the section is still rendering (the
+// switch runs on a timer): open the chat now when the inbox is on
+// screen, otherwise hold it until the shell arrives.
+function waInboxNotifyOpen(jid) {
+  if (!jid) return;
+  if (document.getElementById('wa-inbox-list')) { waInboxOpen(jid); return; }
+  _waInbox.pendingJid = jid;
+}
+
 // Everything the `chat` stream pushes: history refresh, a new message in
 // some thread, a delivery tick, or hydrated avatars.
 function _waInboxEvent(d) {
@@ -496,9 +505,20 @@ function _waInboxEvent(d) {
   _waInboxPaintList();
   _waPaintUnreadBadge();
   const open = d.jid === _waInbox.jid || (!!alt && alt === _waInbox.jid);
+  const onScreen = open && !!document.getElementById('wa-inbox-list');
+  // The system bell: a message that just arrived — the customer's
+  // photo, their name and a one-line preview. Never your own sends,
+  // and never the chat that is on screen: it is being read as it
+  // lands, so ringing again would only be noise.
+  if (d.msg && !d.msg.fromMe && !onScreen && typeof addNotification === 'function') {
+    const who = d.name || row.name || d.phone || __('Unknown contact');
+    const raw = String(d.preview || d.msg.text || d.msg.label || '').replace(/\s+/g, ' ').trim();
+    addNotification('whatsapp', who, raw.length > 80 ? raw.slice(0, 79) + '…' : raw,
+      'whatsapp:' + d.jid, row.avatar || '');
+  }
   // A message that lands while its chat is on screen is read by
   // definition — clear it immediately, no click needed.
-  if (open && typeof d.unread === 'number' && d.unread > 0 && document.getElementById('wa-inbox-list')) {
+  if (onScreen && typeof d.unread === 'number' && d.unread > 0) {
     _waInboxMarkRead(d.jid);
   }
   // WhatsApp removed or re-wrote a message while this chat is on screen.
@@ -731,7 +751,12 @@ function renderWhatsApp(container) {
       </div>
     </div>`;
   waBizReload();
-  waLocalLoad().then(_waLocalPaint).then(_waInboxResyncOpen);
+  waLocalLoad().then(_waLocalPaint).then(() => {
+    _waInboxResyncOpen();
+    // A chat requested from a bell click while we were rendering.
+    const pending = _waInbox.pendingJid;
+    if (pending) { _waInbox.pendingJid = ''; waInboxOpen(pending); }
+  });
   waLocalStream();
 }
 
