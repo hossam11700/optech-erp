@@ -246,6 +246,7 @@ function _waInboxRow(c) {
       </div>
       <div style="font-size:12.5px;color:var(--text-muted,#6b7c71);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">${esc(sub)}</div>
     </div>
+    ${c.unread ? `<span title="${__('Unread messages')}" style="min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#25D366;color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}
     ${c.isGroup ? `<span style="font-size:10px;font-weight:700;background:#e8f0fe;color:#1a4fa0;padding:2px 6px;border-radius:999px;flex:0 0 auto;">${__('Group')}</span>` : ''}
   </div>`;
 }
@@ -315,6 +316,8 @@ function _waInboxHtml() {
           style="flex:1;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:13px;outline:none;">
         <button class="btn-primary" onclick="waInboxNew()" title="${__('New chat')}"
           style="padding:8px 12px;border-radius:8px;font-size:13px;cursor:pointer;white-space:nowrap;">${__('New chat')}</button>
+        <button id="wa-inbox-readall" onclick="waInboxReadAll()" title="${__('Mark all read')}" aria-label="${__('Mark all read')}"
+          style="padding:8px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;">✓✓</button>
       </div>
       <div id="wa-inbox-list" style="max-height:370px;overflow-y:auto;">${_waInboxListRows()}</div>
     </div>
@@ -353,6 +356,10 @@ async function waInboxLoad() {
   if (r && r.ok) {
     _waInbox.chats = r.chats || [];
     _waInboxPaintList();
+    _waPaintUnreadBadge();
+    // If the list arrived after the section opened, the conversation
+    // that is already on screen still counts as read — clear it now.
+    _waInboxResyncOpen();
   }
 }
 
@@ -365,6 +372,8 @@ async function waInboxOpen(jid) {
   _waInbox.avatar = (row && row.avatar) || '';
   _waInbox.msgs = [];
   _waInboxPaintThread();
+  // Opening a conversation is reading it.
+  if (row && row.unread) { row.unread = 0; _waPaintUnreadBadge(); _waInboxMarkRead(jid); }
   _waInboxPaintList();
   const r = await _waLocal('/thread' + '?' + 'jid=' + encodeURIComponent(jid));
   // The user may have switched chats while the thread was loading.
@@ -414,6 +423,44 @@ async function waInboxSend() {
   waBizReload();
 }
 
+// Sidebar badge: every unread chat counts, capped the way WhatsApp
+// caps it — the number is the point, not a log of it.
+function _waPaintUnreadBadge() {
+  const badge = document.getElementById('wa-unread-badge');
+  if (!badge) return;
+  let n = 0;
+  for (const c of _waInbox.chats) n += Number(c.unread) || 0;
+  badge.textContent = n > 99 ? '99+' : String(n);
+  badge.style.display = n ? '' : 'none';
+}
+
+// Tell the server this conversation is on screen — it clears the count
+// and pushes the fresh one back over the stream.
+async function _waInboxMarkRead(jid) {
+  if (!jid) return;
+  const r = await _waLocalPost('/read', { jid });
+  if (!r || !r.ok) return;
+  const row = _waInboxFind(jid);
+  if (row && row.unread) { row.unread = 0; _waInboxPaintList(); _waPaintUnreadBadge(); }
+}
+
+// ✓✓ over the whole list — clears every badge in one call.
+async function waInboxReadAll() {
+  const r = await _waLocalPost('/read', { all: true });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not mark chats as read'), 'error'); return; }
+  for (const c of _waInbox.chats) c.unread = 0;
+  _waInboxPaintList();
+  _waPaintUnreadBadge();
+}
+
+// Back on the WhatsApp section with a chat still open: whatever arrived
+// while we were away is on screen now — clear its badge.
+function _waInboxResyncOpen() {
+  if (!_waInbox.jid || !document.getElementById('wa-inbox-list')) return;
+  const row = _waInboxFind(_waInbox.jid);
+  if (row && row.unread) { row.unread = 0; _waPaintUnreadBadge(); _waInboxPaintList(); _waInboxMarkRead(_waInbox.jid); }
+}
+
 // Everything the `chat` stream pushes: history refresh, a new message in
 // some thread, a delivery tick, or hydrated avatars.
 function _waInboxEvent(d) {
@@ -442,9 +489,18 @@ function _waInboxEvent(d) {
   if (d.phone) row.phone = d.phone;
   if (d.preview) row.preview = d.preview;
   if (d.ts) row.ts = Math.max(Number(row.ts) || 0, Number(d.ts) || 0);
+  // The count travels with every chat event — the badges follow the
+  // stream instead of waiting for a reload.
+  if (typeof d.unread === 'number') row.unread = d.unread;
   _waInbox.chats.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
   _waInboxPaintList();
+  _waPaintUnreadBadge();
   const open = d.jid === _waInbox.jid || (!!alt && alt === _waInbox.jid);
+  // A message that lands while its chat is on screen is read by
+  // definition — clear it immediately, no click needed.
+  if (open && typeof d.unread === 'number' && d.unread > 0 && document.getElementById('wa-inbox-list')) {
+    _waInboxMarkRead(d.jid);
+  }
   // WhatsApp removed or re-wrote a message while this chat is on screen.
   if (d.removed) {
     if (open) { _waInbox.msgs = _waInbox.msgs.filter((x) => x.id !== d.removed); _waInboxPaintMsgs(); }
@@ -675,6 +731,16 @@ function renderWhatsApp(container) {
       </div>
     </div>`;
   waBizReload();
-  waLocalLoad().then(_waLocalPaint);
+  waLocalLoad().then(_waLocalPaint).then(_waInboxResyncOpen);
   waLocalStream();
+}
+
+// The badge must be right before anyone opens the section: load the
+// list once on sign-in and let the stream keep it fresh — no polling.
+function waInboxInit() {
+  waInboxLoad().catch(() => {});
+  waLocalStream().catch(() => {});
+}
+if (window.DbClient && typeof DbClient.getToken === 'function' && DbClient.getToken()) {
+  waInboxInit();
 }

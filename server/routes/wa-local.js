@@ -61,6 +61,46 @@ async function _persistStatus(ev) {
 waLocal.onState((st) => sseSend('state', st));
 waLocal.onMessage((ev) => { _persistInbound(ev); sseSend('message', ev); });
 waLocal.onStatus((ev) => { _persistStatus(ev); sseSend('status', ev); });
+// Inbox: new message / name+preview refresh / delivery ticks.
+waLocal.onChat((ev) => sseSend('chat', ev));
+
+// ── Inbox ────────────────────────────────────────────────────────
+router.get('/chats', async (req, res) => {
+  try {
+    const chats = await waLocal.getChats();
+    res.json({ ok: true, chats });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+router.get('/thread', async (req, res) => {
+  const jid = String(req.query.jid || '').trim();
+  if (!jid) return res.status(400).json({ ok: false, error: 'jid is required' });
+  const limit = Math.min(parseInt(req.query.limit, 10) || 200, 500);
+  try {
+    const chat = await waLocal.getChatInfo(jid);
+    res.json({ ok: true, chat, messages: waLocal.getThread(jid, limit) });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+// A conversation the user is looking at counts as read: opening it,
+// or a message landing while it is already on screen. `all` clears
+// every badge at once (the ✓✓ button above the list).
+router.post('/read', requireWa, (req, res) => {
+  const { jid, all } = req.body || {};
+  try {
+    if (all) { waLocal.markAllRead(); return res.json({ ok: true, all: true }); }
+    const j = String(jid || '').trim();
+    if (!j) return res.status(400).json({ ok: false, error: 'jid is required' });
+    const chat = waLocal.markRead(j);
+    res.json({ ok: true, jid: j, unread: 0, found: !!chat });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
 
 router.get('/stream', (req, res) => {
   res.writeHead(200, {
@@ -93,21 +133,24 @@ router.post('/stop', requireWa, (req, res) => {
 });
 
 router.post('/send', requireWa, async (req, res) => {
-  const { to, text } = req.body || {};
-  if (!String(to || '').replace(/[^0-9]/g, '')) {
+  const { to, text, jid } = req.body || {};
+  // Thread target: a raw jid (from the inbox) or a bare phone number.
+  const target = String(jid || to || '').trim();
+  const digitsOrJid = target.includes('@') ? target.split('@')[0] : target.replace(/[^0-9]/g, '');
+  if (!digitsOrJid) {
     return res.status(400).json({ ok: false, error: 'A valid phone number is required' });
   }
   if (!String(text || '').trim()) {
     return res.status(400).json({ ok: false, error: 'Message text is required' });
   }
   try {
-    const r = await waLocal.sendText(to, text);
+    const r = await waLocal.sendText(target, text);
     try {
       await db.insert('whatsapp_messages', {
         direction: 'out',
         type: 'text',
         from: '',
-        to: waLocal.normalizePhone(to),
+        to: target.includes('@') ? target : waLocal.normalizePhone(target),
         text: String(text),
         waMessageId: r.waMessageId,
         timestamp: new Date().toISOString(),

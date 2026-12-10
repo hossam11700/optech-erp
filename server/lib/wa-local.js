@@ -134,7 +134,7 @@ function snapshotInbox() {
   return {
     v: 1,
     savedAt: Date.now(),
-    chats: recent.map((c) => ({ jid: c.jid, pnJid: c.pnJid || '', name: c.name || '', ts: c.ts || 0, last: c.last || null })),
+    chats: recent.map((c) => ({ jid: c.jid, pnJid: c.pnJid || '', name: c.name || '', ts: c.ts || 0, last: c.last || null, unread: c.unread || 0 })),
     contacts: [...T.contacts.entries()].map(([jid, c]) => ({
       jid,
       lid: c.lid || '',
@@ -173,7 +173,7 @@ function loadInbox() {
     const d = JSON.parse(fs.readFileSync(INBOX_FILE, 'utf8'));
     for (const c of d.chats || []) {
       if (c && c.jid && !T.chats.has(c.jid)) {
-        T.chats.set(c.jid, { jid: c.jid, pnJid: c.pnJid || '', name: c.name || '', ts: c.ts || 0, last: c.last || null });
+        T.chats.set(c.jid, { jid: c.jid, pnJid: c.pnJid || '', name: c.name || '', ts: c.ts || 0, last: c.last || null, unread: c.unread || 0 });
       }
     }
     for (const c of d.contacts || []) {
@@ -390,7 +390,9 @@ function upsertChat(c) {
     pnJid: c.pnJid || prev.pnJid || '',
     name: c.name || prev.name || '',
     ts: Math.max(secs(c.conversationTimestamp), prev.ts || 0),
-    last: prev.last || null
+    last: prev.last || null,
+    // The list refresh must never wipe what the user has not read yet.
+    unread: prev.unread || 0
   });
   if (c.pnJid && isLidJid(c.id)) lidMap.set(phoneFromJid(c.id), phoneFromJid(c.pnJid));
   saveInbox();
@@ -434,7 +436,7 @@ function addThreadMessage(m) {
     for (const o of oldest) t.delete(o.id);
   }
   let chat = T.chats.get(jid);
-  if (!chat) { chat = { jid, name: '', ts: 0, last: null }; T.chats.set(jid, chat); }
+  if (!chat) { chat = { jid, name: '', ts: 0, last: null, unread: 0 }; T.chats.set(jid, chat); }
   if (!chat.last || rec.ts >= chat.last.ts) { chat.last = rec; chat.ts = rec.ts; }
   saveInbox();
   return rec;
@@ -475,6 +477,39 @@ function editMessage(key, text) {
   return true;
 }
 
+// One more message the user has not seen yet. Only live arrivals get
+// here — history syncs, re-delivered duplicates and your own sends
+// never count, or the badge would cry wolf on every restart.
+function bumpUnread(jid) {
+  const chat = T.chats.get(String(jid || ''));
+  if (!chat) return 0;
+  chat.unread = (chat.unread || 0) + 1;
+  saveInbox();
+  return chat.unread;
+}
+
+// The conversation is on screen: it counts as read. The cleared count
+// goes out over the stream so the list drops its pill without a reload.
+function markRead(jid) {
+  const s = String(jid || '');
+  const chat = s && (T.chats.get(s) || T.chats.get(phoneJidOf(s) || ''));
+  if (!chat) return null;
+  if (chat.unread) { chat.unread = 0; saveInbox(); }
+  emitChat(chatEvent(chat.jid, chat.last));
+  return chat;
+}
+
+// The ✓✓ button above the list — read everything in one call.
+function markAllRead() {
+  let n = 0;
+  for (const chat of T.chats.values()) {
+    if (chat.unread) { chat.unread = 0; n++; }
+  }
+  if (n) saveInbox();
+  emitChat({ refresh: true });
+  return n;
+}
+
 function chatEvent(jid, rec) {
   const s = String(jid || '');
   const phoneJid = phoneJidOf(s) || s;
@@ -489,7 +524,10 @@ function chatEvent(jid, rec) {
     name,
     phone: displayPhone(s),
     preview: previewOf(rec),
-    ts: (rec && rec.ts) || (chat && chat.ts) || 0
+    ts: (rec && rec.ts) || (chat && chat.ts) || 0,
+    // Every chat event carries the fresh count so the badges follow
+    // the stream instead of waiting for a reload.
+    unread: (chat && chat.unread) || 0
   };
   if (rec) ev.msg = rec;
   return ev;
@@ -599,6 +637,7 @@ async function getChats() {
       ts: Math.max(chat.ts || 0, last ? last.ts : 0),
       preview: previewOf(last),
       avatar: cached.done ? cached.data : null,
+      unread: chat.unread || 0,
       // Real number when we know it — serials are not for humans.
       phone: displayPhone(jid) || displayPhone(chat.pnJid)
     });
@@ -614,6 +653,7 @@ async function getChats() {
       ts: 0,
       preview: '',
       avatar: cached.done ? cached.data : null,
+      unread: 0,
       phone: phoneFromJid(p.jid),
       source: 'contacts'
     });
@@ -796,6 +836,9 @@ async function start() {
       for (const m of upsert.messages || []) {
         if (!m || !m.key) continue;
         const rec = addThreadMessage(m);
+        // A message that arrived live and is not mine is unread —
+        // before the event announces the chat, so the count is fresh.
+        if (live && rec && !m.key.fromMe) bumpUnread(m.key.remoteJid);
         if (live && rec) emitChat(chatEvent(m.key.remoteJid, rec));
         // Inbound text still feeds the shared message log (Business API panel).
         if (!live || m.key.fromMe || !rec || !rec.text) continue;
@@ -926,5 +969,5 @@ module.exports = {
   pickName, getChats, getThread, getChatInfo,
   customerContacts, normalizeJid,
   phoneJidOf, displayPhone, contactFor, resolveName, autoStart,
-  removeMessage, shutdown
+  removeMessage, shutdown, markRead, markAllRead
 };

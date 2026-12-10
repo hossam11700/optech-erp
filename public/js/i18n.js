@@ -720,6 +720,8 @@
     "Notifications": "الإشعارات",
     "Inbox": "صندوق الوارد",
     "Mark all read": "تحديد الكل كمقروء",
+    "Unread messages": "رسائل غير مقروءة",
+    "Could not mark chats as read": "تعذّر تحديد المحادثات كمقروءة",
 
     "Client": "العميل",
     "Details": "البيانات",

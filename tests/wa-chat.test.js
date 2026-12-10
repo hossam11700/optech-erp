@@ -32,6 +32,7 @@ const routes = read('server', 'routes', 'wa-local.js');
 const waSrc = read('public', 'js', 'modules', 'whatsapp.js');
 const i18n = read('public', 'js', 'i18n.js');
 const indexSrc = read('server', 'index.js');
+const htmlSrc = read('public', 'index.html');
 
 test('lib: thread store — history seeds chats/contacts/messages, dedupe, name + avatar', () => {
   // History sync is the source of the chat list.
@@ -333,6 +334,154 @@ test('sync: the stream re-opens itself — behaviour, not just wiring', () => {
   })();
 });
 
+test('unread: only live messages count, and the count survives a restart', () => {
+  // The badge must mean "messages that arrived while you were away":
+  // history syncs, re-delivered duplicates and your own sends never
+  // count — and the number has to be persisted with the inbox.
+  const up = libSrc.slice(libSrc.indexOf("sock.ev.on('messages.upsert'"), libSrc.indexOf("sock.ev.on('messages.update'"));
+  assert.match(up, /const live = upsert\.type === 'notify'/, 'live vs history is already known');
+  assert.match(up, /if \(live && rec && !m\.key\.fromMe\) bumpUnread\(m\.key\.remoteJid\)/,
+    'a live incoming message bumps the count — never history, never your own');
+  assert.ok(up.indexOf('bumpUnread') < up.indexOf('emitChat'), 'the count is bumped before the event announces it');
+
+  const bump = libSrc.slice(libSrc.indexOf('function bumpUnread('), libSrc.indexOf('function markRead('));
+  assert.match(bump, /chat\.unread = \(chat\.unread \|\| 0\) \+ 1/, 'the counter increments');
+  assert.match(bump, /saveInbox\(\)/, 'the counter is persisted');
+
+  // Persistence round-trip: snapshot, load, and every path that builds
+  // a chat record must carry the field or the badge resets on restart.
+  const snap = libSrc.slice(libSrc.indexOf('function snapshotInbox('), libSrc.indexOf('// Write now'));
+  assert.match(snap, /unread: c\.unread \|\| 0/, 'snapshot keeps the count');
+  const load = libSrc.slice(libSrc.indexOf('function loadInbox('), libSrc.indexOf('loadInbox();'));
+  assert.match(load, /unread: c\.unread \|\| 0/, 'load restores the count');
+  const upc = libSrc.slice(libSrc.indexOf('function upsertChat('), libSrc.indexOf('function addThreadMessage('));
+  assert.match(upc, /unread: prev\.unread \|\| 0/, 'a WhatsApp chat refresh must not zero the count');
+  const atm = libSrc.slice(libSrc.indexOf('function addThreadMessage('), libSrc.indexOf('function messageRec('));
+  assert.match(atm, /unread: 0/, 'a brand-new chat starts at zero');
+  const gc = libSrc.slice(libSrc.indexOf('async function getChats('), libSrc.indexOf('async function getChatInfo('));
+  assert.match(gc, /unread: chat\.unread \|\| 0/, 'the list hands the count to the UI');
+  const ce = libSrc.slice(libSrc.indexOf('function chatEvent('), libSrc.indexOf('function emitChat('));
+  assert.match(ce, /unread:/, 'every chat event carries the fresh count over the stream');
+});
+
+test('unread: opening a conversation reads it — one chat or all of them', () => {
+  assert.match(libSrc, /function markRead\(/, 'markRead exists');
+  assert.match(libSrc, /function markAllRead\(/, 'markAllRead exists');
+  const mr = libSrc.slice(libSrc.indexOf('function markRead('), libSrc.indexOf('function markAllRead('));
+  assert.match(mr, /saveInbox\(\)/, 'clearing is persisted');
+  assert.match(mr, /emitChat\(chatEvent\(/, 'the cleared count reaches the list over the stream');
+  assert.match(libSrc, /module\.exports\s*=\s*\{[^}]*\bmarkAllRead\b/s, 'exported for the route');
+
+  // The route sits behind the same module gate as send/start/stop.
+  assert.match(routes, /router\.post\('\/read', requireWa/, 'POST /read exists');
+  assert.match(routes, /waLocal\.markRead\(/, 'single chat clears through the lib');
+  assert.match(routes, /waLocal\.markAllRead\(/, 'the ✓✓ button clears everything');
+});
+
+test('unread: the UI shows the badge, opens clear it, and the sidebar totals it', () => {
+  // Row: a green pill with the count, capped the way WhatsApp caps it.
+  const row = waSrc.slice(waSrc.indexOf('function _waInboxRow('), waSrc.indexOf('function _waInboxListRows('));
+  assert.match(row, /c\.unread/, 'the row reads the count');
+  assert.match(row, /99\+/, 'the pill caps at 99+');
+  assert.match(row, /#25D366/, 'the pill is WhatsApp green');
+
+  // Sidebar badge: total across every chat, shown only when there is one.
+  const badge = waSrc.slice(waSrc.indexOf('function _waPaintUnreadBadge('), waSrc.indexOf('async function _waInboxMarkRead('));
+  assert.match(badge, /wa-unread-badge/, 'paints the sidebar badge');
+  assert.match(badge, /99\+/, 'the total caps at 99+');
+  assert.match(badge, /style\.display/, 'hidden at zero');
+  assert.match(htmlSrc, /id="wa-unread-badge"/, 'the badge element exists in the sidebar');
+  assert.match(htmlSrc, /showSection\('whatsapp'\)[^>]*wa-unread-badge|wa-unread-badge/, 'on the WhatsApp nav item');
+
+  // Opening a chat posts /read; a message landing while it is open
+  // clears immediately — without waiting for the user to click anything.
+  const open = waSrc.slice(waSrc.indexOf('async function waInboxOpen('), waSrc.indexOf('// Start a chat with any number'));
+  assert.match(open, /_waInboxMarkRead\(jid\)/, 'opening the conversation reads it');
+  const mark = waSrc.slice(waSrc.indexOf('async function _waInboxMarkRead('), waSrc.indexOf('async function waInboxReadAll('));
+  assert.match(mark, /_waLocalPost\('\/read', \{ jid \}\)/, 'the count is cleared server-side');
+  const ev = waSrc.slice(waSrc.indexOf('function _waInboxEvent('), waSrc.indexOf('// ── Business API panel'));
+  assert.match(ev, /row\.unread = d\.unread/, 'the stream updates the row');
+  assert.match(ev, /_waPaintUnreadBadge\(\)/, 'the stream updates the total');
+  assert.match(ev, /d\.unread > 0/, 'only an unread arrival triggers a read');
+  assert.match(ev, /_waInboxMarkRead\(d\.jid\)/, 'a message arriving in the open chat clears itself');
+
+  // Coming back to the section with a chat still open.
+  const rw = waSrc.slice(waSrc.indexOf('function renderWhatsApp('));
+  assert.match(rw, /_waInboxResyncOpen/, 'section entry re-checks the open chat');
+
+  // ✓✓ button above the list.
+  const html = waSrc.slice(waSrc.indexOf('function _waInboxHtml('), waSrc.indexOf('function _waInboxPaintList('));
+  assert.match(html, /waInboxReadAll\(\)/, 'the mark-all button is wired');
+  const all = waSrc.slice(waSrc.indexOf('async function waInboxReadAll('), waSrc.indexOf('function _waInboxResyncOpen('));
+  assert.match(all, /\{ all: true \}/, 'it clears every chat in one call');
+
+  // The badge must be right before anyone opens the section: the list
+  // loads once on sign-in and the stream keeps it fresh — no polling.
+  const init = waSrc.slice(waSrc.indexOf('function waInboxInit('));
+  assert.match(init, /waInboxLoad\(\)/, 'the list loads on sign-in');
+  assert.match(init, /waLocalStream\(\)/, 'the stream opens on sign-in');
+  assert.match(init, /DbClient\.getToken\(\)/, 'only when there is a session');
+  assert.ok(!/\bsetInterval\s*\(/.test(init), 'the badge never polls');
+});
+
+test('unread: behaviour — the badge follows the stream and the open chat clears itself', () => {
+  // Runs the real handlers in a sandbox: an arrival in a closed chat
+  // raises the badge and posts nothing; the same arrival in the open
+  // chat posts /read and drops back to zero; totals cap at 99+.
+  const evSrc = waSrc.slice(waSrc.indexOf('function _waInboxEvent('), waSrc.indexOf('// ── Business API panel'));
+  const badgeSrc = waSrc.slice(waSrc.indexOf('function _waPaintUnreadBadge('), waSrc.indexOf('async function _waInboxMarkRead('));
+  const markSrc = waSrc.slice(waSrc.indexOf('async function _waInboxMarkRead('), waSrc.indexOf('async function waInboxReadAll('));
+
+  const badge = { textContent: '', style: {} };
+  const listEl = { id: 'wa-inbox-list' };
+  const posts = [];
+  const sandbox = {
+    _waInbox: {
+      jid: '', name: '', phone: '', avatar: '', msgs: [],
+      chats: [
+        { jid: 'a@s.whatsapp.net', name: 'A', phone: '20111', preview: '', ts: 1, unread: 0 },
+        { jid: 'b@s.whatsapp.net', name: 'B', phone: '20122', preview: '', ts: 2, unread: 0 }
+      ]
+    },
+    _waInboxFind: (jid) => sandbox._waInbox.chats.find((c) => c.jid === jid) || null,
+    _waInboxPaintList() {}, _waInboxPaintMsgs() {}, _waInboxPaintHead() {},
+    waInboxLoad: async () => {},
+    _waLocalPost: async (p, b) => { posts.push({ p, b }); return { ok: true }; },
+    esc: (s) => String(s), __: (s) => s, toast() {},
+    document: {
+      getElementById: (id) => (id === 'wa-unread-badge' ? badge : id === 'wa-inbox-list' ? listEl : null)
+    }
+  };
+  vm.runInNewContext(evSrc + '\n' + badgeSrc + '\n' + markSrc, sandbox);
+
+  // 1. Nobody is looking at the chat — the badge rises, nothing is cleared.
+  sandbox._waInboxEvent({ jid: 'a@s.whatsapp.net', name: 'A', ts: 5, unread: 1, msg: { id: 'm1', text: 'hi', ts: 5 } });
+  assert.equal(sandbox._waInbox.chats[0].unread, 1, 'the row counts the arrival');
+  assert.equal(posts.length, 0, 'a closed chat stays unread');
+  assert.equal(badge.textContent, '1', 'the sidebar total follows');
+
+  // 2. The chat is open — the arrival clears itself immediately.
+  sandbox._waInbox.jid = 'a@s.whatsapp.net';
+  sandbox._waInboxEvent({ jid: 'a@s.whatsapp.net', unread: 2, msg: { id: 'm2', text: 'again', ts: 6 } });
+  return new Promise((resolve) => setImmediate(resolve)).then(() => {
+    assert.equal(posts.length, 1, 'the open chat posts /read');
+    // Field-wise: the payload was built inside the VM realm, so a
+    // deepStrictEqual would compare prototypes instead of values.
+    assert.equal(posts[0].p, '/read', 'to the read route');
+    assert.equal(posts[0].b && posts[0].b.jid, 'a@s.whatsapp.net', 'with its own jid');
+    assert.equal(sandbox._waInbox.chats[0].unread, 0, 'the row drops back to zero');
+    assert.equal(badge.textContent, '0', 'the total follows');
+    assert.equal(badge.style.display, 'none', 'and hides at zero');
+
+    // 3. Totals cap the way WhatsApp caps them.
+    sandbox._waInbox.chats[0].unread = 150;
+    sandbox._waInboxPaintList = () => {};
+    sandbox._waPaintUnreadBadge();
+    assert.equal(badge.textContent, '99+', 'the total caps at 99+');
+    assert.equal(badge.style.display, '', 'and stays visible');
+  });
+});
+
 test('i18n: Arabic copy for the chat inbox', () => {
   const keys = [
     'Chats',
@@ -343,7 +492,10 @@ test('i18n: Arabic copy for the chat inbox', () => {
     'No messages in this chat yet',
     'Enter a phone number first',
     'Group',
-    'Unknown contact'
+    'Unknown contact',
+    'Mark all read',
+    'Unread messages',
+    'Could not mark chats as read'
   ];
   for (const k of keys) {
     assert.ok(i18n.includes('"' + k + '"'), 'i18n must carry key: ' + k);
