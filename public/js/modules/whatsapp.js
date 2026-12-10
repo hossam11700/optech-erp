@@ -260,13 +260,32 @@ function _waInboxListRows() {
 
 function _waInboxMsgHtml(m) {
   const mine = !!m.fromMe;
-  const body = esc(String(m.text || m.label || ''));
+  const media = m.media;
   const when = esc(_waInboxTime(m.ts));
   const read = m.status === 'read';
   const tick = mine ? (m.status === 'delivered' || read ? '✓✓' : '✓') : '';
+  // A tile whose bytes have not arrived yet carries the message id so
+  // the paint can pull it and patch this exact element in place.
+  const pend = media && !media.url ? ' data-wa-media="' + esc(m.id) + '"' : '';
+  let inner;
+  if (media && (media.kind === 'image' || media.kind === 'sticker')) {
+    inner = `<img class="wa-media-img${media.url ? '' : ' wa-media-pending'}"${media.url ? ` src="${esc(media.url)}"` : ''}${pend} alt="">`;
+  } else if (media && media.kind === 'video') {
+    inner = `<video class="wa-media-video" controls${media.url ? ` src="${esc(media.url)}"` : ''}${pend}></video>`;
+  } else if (media && media.kind === 'audio') {
+    inner = `<audio class="wa-media-audio" controls${media.url ? ` src="${esc(media.url)}"` : ''}${pend}></audio>`;
+  } else if (media && media.kind === 'document') {
+    inner = `<a class="wa-media-doc" target="_blank" rel="noopener"${media.url ? ` href="${esc(media.url)}"` : ''}${pend}>📄 ${esc(media.name || __('Document'))}</a>`;
+  } else {
+    inner = esc(String(m.text || m.label || ''));
+  }
+  // A caption rides under its media the way WhatsApp shows it (a
+  // document already shows its file name — no repeat of the text).
+  const caption = media && m.text && media.kind !== 'document'
+    ? `<div class="wa-media-caption">${esc(m.text)}</div>` : '';
   return `<div style="display:flex;justify-content:${mine ? 'flex-end' : 'flex-start'};margin:5px 0;">
     <div style="max-width:80%;padding:7px 11px 5px;border-radius:${mine ? '10px 10px 3px 10px' : '10px 10px 10px 3px'};background:${mine ? '#dcf8c6' : 'var(--bg-gray,#f1f3f2)'};color:var(--text-main,#1a241d);font-size:13.5px;line-height:1.65;text-align:start;white-space:pre-wrap;word-break:break-word;box-shadow:0 1px 1px rgba(0,0,0,.06);">
-      ${body}
+      ${inner}${caption}
       <div style="margin-top:1px;font-size:10px;color:var(--text-muted,#6b7c71);text-align:end;">${when}${tick ? `<span style="color:${read ? '#34B7F1' : 'rgba(0,0,0,.35)'};font-weight:700;">${tick}</span>` : ''}</div>
     </div>
   </div>`;
@@ -334,7 +353,15 @@ function _waInboxPaintList() {
 
 function _waInboxPaintMsgs() {
   const el = document.getElementById('wa-inbox-msgs');
-  if (el) { el.innerHTML = _waInboxMsgs(); el.scrollTop = el.scrollHeight; }
+  if (!el) return;
+  el.innerHTML = _waInboxMsgs();
+  el.scrollTop = el.scrollHeight;
+  // Every tile still waiting for its bytes gets pulled — once each:
+  // the Set keeps a repaint (or a failed attempt) from asking again.
+  el.querySelectorAll('[data-wa-media]').forEach((x) => {
+    const id = x.getAttribute('data-wa-media');
+    if (id && !_waMediaAsked.has(id)) { _waMediaAsked.add(id); _waMediaFetch(_waInbox.jid, id); }
+  });
 }
 
 function _waInboxPaintHead() {
@@ -544,6 +571,35 @@ function _waInboxEvent(d) {
     if (d.phone) { _waInbox.phone = d.phone; _waInboxPaintHead(); }
   }
 }
+
+// Swap a pending tile for the real bytes without touching the rest of
+// the thread: a full repaint would scroll the reader back to the
+// bottom. The message id tags the element, so the patch is surgical.
+function _waMediaPatch(id, url) {
+  const el = document.querySelector('[data-wa-media="' + id + '"]');
+  if (!el) return false;
+  if (el.tagName === 'A') el.href = url; else el.src = url;
+  el.removeAttribute('data-wa-media');
+  el.classList.remove('wa-media-pending');
+  return true;
+}
+
+// One message's bytes, pulled the first time the thread shows them.
+// A dead pull (engine offline, message gone) toasts once per few
+// seconds — five missing images must not bury the screen in toasts.
+async function _waMediaFetch(jid, id) {
+  const r = await _waLocal('/media?jid=' + encodeURIComponent(jid) + '&id=' + encodeURIComponent(id));
+  if (r && r.ok && r.url) { _waMediaPatch(id, r.url); return; }
+  if (Date.now() - _waMediaToastAt > 5000) {
+    _waMediaToastAt = Date.now();
+    toast(__('Could not load media'), 'error');
+  }
+}
+
+// Pending tiles are pulled once each per session — including after a
+// failure, so a dead engine never enters a request loop.
+const _waMediaAsked = new Set();
+let _waMediaToastAt = 0;
 
 // ── Business API panel ──────────────────────────────────────────
 const _waBizState = { status: null, messages: [], templates: [] };

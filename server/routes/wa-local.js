@@ -12,6 +12,7 @@ const db = require('../lib/db');
 const logger = require('../lib/logger');
 const { requireAuth, requireModule } = require('../middleware/requireAuth');
 const waLocal = require('../lib/wa-local');
+const mediaAuth = require('../lib/media-auth');
 
 router.use(requireAuth);
 const requireWa = requireModule('whatsapp');
@@ -81,6 +82,25 @@ router.get('/thread', async (req, res) => {
   try {
     const chat = await waLocal.getChatInfo(jid);
     res.json({ ok: true, chat, messages: waLocal.getThread(jid, limit) });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+// On-demand media: the browser asks for one message's bytes the first
+// time the thread renders it. The url comes back signed — the /media/wa
+// guard verifies the HMAC on every request — and an already-cached url
+// returns without touching the network. The id is charset-locked before
+// it can reach the filesystem.
+router.get('/media', async (req, res) => {
+  const jid = String(req.query.jid || '').trim();
+  const id = String(req.query.id || '').trim();
+  if (!jid || !id) return res.status(400).json({ ok: false, error: 'jid and id are required' });
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return res.status(400).json({ ok: false, error: 'invalid id' });
+  try {
+    const url = await waLocal.fetchMedia(jid, id);
+    if (!url) return res.status(404).json({ ok: false, error: 'media not available' });
+    res.json({ ok: true, url: mediaAuth.signMediaUrl(url) });
   } catch (e) {
     res.status(500).json({ ok: false, error: e.message });
   }

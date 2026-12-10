@@ -1140,6 +1140,43 @@ body.dark-mode #ai-float-window textarea {
     object-fit: cover;
     flex-shrink: 0;
 }
+/* WhatsApp media inside a chat bubble */
+.wa-media-img {
+    display: block;
+    max-width: 100%;
+    border-radius: 8px;
+}
+.wa-media-img.wa-media-pending {
+    background: #e6ebe8;
+    min-width: 140px;
+    min-height: 90px;
+}
+.wa-media-video {
+    display: block;
+    max-width: 100%;
+    border-radius: 8px;
+}
+.wa-media-audio {
+    display: block;
+    max-width: 100%;
+    min-width: 160px;
+}
+.wa-media-doc {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, .06);
+    text-decoration: none;
+    color: inherit;
+    word-break: break-all;
+}
+.wa-media-caption {
+    margin-top: 4px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
 .notif-content { flex: 1; min-width: 0; }
 .notif-title {
     font-size: 13px;

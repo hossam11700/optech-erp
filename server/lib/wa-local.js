@@ -17,6 +17,7 @@
 // The official Cloud API and the WhatsApp Web launcher stay available.
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
 const logger = require('./logger');
 const db = require('./db');
 // Durable LID → phone mapping this system already maintains for the
@@ -398,6 +399,46 @@ function upsertChat(c) {
   saveInbox();
 }
 
+// The protobuf ref behind a photo, voice note, video, sticker or
+// document: the bytes live on WhatsApp's CDN until fetchMedia pulls
+// them for the first viewer. Only the fields the download needs are
+// kept — and the binary ones travel base64, because inbox.json is
+// JSON: a restart would otherwise hand plain objects to the decryptor.
+// The jpegThumbnail (a base64 blob the UI never shows) never enters
+// the store, and no local url exists before the bytes are pulled.
+function mediaOf(message) {
+  if (!message) return null;
+  const kinds = [
+    ['imageMessage', 'image'],
+    ['videoMessage', 'video'],
+    ['audioMessage', 'audio'],
+    ['stickerMessage', 'sticker'],
+    ['documentMessage', 'document']
+  ];
+  for (const [pb, kind] of kinds) {
+    const mm = message[pb];
+    if (!mm) continue;
+    const b64 = (v) => (v ? Buffer.from(v).toString('base64') : '');
+    return {
+      pb,
+      kind,
+      mime: String(mm.mimetype || ''),
+      w: mm.width || 0,
+      h: mm.height || 0,
+      name: mm.fileName ? String(mm.fileName) : '',
+      ref: {
+        mediaKey: b64(mm.mediaKey),
+        fileSha256: b64(mm.fileSha256),
+        fileEncSha256: b64(mm.fileEncSha256),
+        directPath: String(mm.directPath || ''),
+        url: String(mm.url || ''),
+        mimetype: String(mm.mimetype || '')
+      }
+    };
+  }
+  return null;
+}
+
 // Store one message in its thread (deduped by id) and refresh the chat
 // preview. Returns the stored record, or null when there is nothing to
 // show (protocol-only messages, status broadcasts, duplicates).
@@ -417,6 +458,7 @@ function addThreadMessage(m) {
   }
   const text = extractText(m.message);
   const label = mediaLabel(m.message);
+  const media = mediaOf(m.message);
   if (!text && !label) return null;
   const id = m.key.id || '';
   let t = T.threads.get(jid);
@@ -430,6 +472,7 @@ function addThreadMessage(m) {
     ts: secs(m.messageTimestamp) || Math.floor(Date.now() / 1000),
     status: m.key.fromMe ? 'sent' : 'received'
   };
+  if (media) rec.media = media;
   t.set(rec.id, rec);
   if (t.size > MAX_THREAD_MSGS + 100) {
     const oldest = [...t.values()].sort((a, b) => a.ts - b.ts).slice(0, t.size - MAX_THREAD_MSGS);
@@ -529,7 +572,7 @@ function chatEvent(jid, rec) {
     // the stream instead of waiting for a reload.
     unread: (chat && chat.unread) || 0
   };
-  if (rec) ev.msg = rec;
+  if (rec) ev.msg = publicMsg(rec);
   return ev;
 }
 
@@ -696,11 +739,82 @@ async function getChatInfo(jid) {
 }
 
 // One conversation, oldest message first.
+// What leaves the server for one message: the record minus the raw
+// media ref — mediaKey/directPath stay here, the browser only ever
+// sees kind/mime/size and the cached url once it exists.
+function publicMsg(rec) {
+  if (!rec) return null;
+  const out = { ...rec };
+  if (rec.media) {
+    out.media = {
+      kind: rec.media.kind,
+      mime: rec.media.mime || '',
+      w: rec.media.w || 0,
+      h: rec.media.h || 0,
+      name: rec.media.name || '',
+      url: rec.media.url || ''
+    };
+  }
+  return out;
+}
+
 function getThread(jid, limit) {
   const t = T.threads.get(String(jid || ''));
   if (!t) return [];
   const arr = [...t.values()].sort((a, b) => a.ts - b.ts);
-  return limit && arr.length > limit ? arr.slice(-limit) : arr;
+  return (limit && arr.length > limit ? arr.slice(-limit) : arr).map(publicMsg);
+}
+
+// Media bytes are never stored: inbox.json keeps only the ref, and the
+// first viewer pulls the actual file — downloaded through the live
+// socket (re-uploading when the CDN link expired), cached under
+// data/wa_media (its own directory, never committed) and served by the
+// signed /media/wa guard. A url already on the record short-circuits
+// the whole thing, so a second viewer never re-downloads.
+async function fetchMedia(jid, id) {
+  const t = T.threads.get(String(jid || ''));
+  const rec = t && t.get(String(id || ''));
+  if (!rec || !rec.media) return null;
+  if (rec.media.url) return rec.media.url;
+  if (!rec.media.ref || !S.sock) return null;
+  const bin = (s) => (s ? Buffer.from(s, 'base64') : undefined);
+  const ref = rec.media.ref;
+  const message = {
+    [rec.media.pb]: {
+      mediaKey: bin(ref.mediaKey),
+      fileSha256: bin(ref.fileSha256),
+      fileEncSha256: bin(ref.fileEncSha256),
+      directPath: ref.directPath || '',
+      url: ref.url || '',
+      mimetype: ref.mimetype || rec.media.mime || ''
+    }
+  };
+  const tmp = path.join(os.tmpdir(), 'optech-wa-' + String(id).replace(/[^A-Za-z0-9_-]/g, ''));
+  try {
+    const baileys = await import('baileys');
+    const buf = await baileys.downloadMediaMessage(
+      { key: { remoteJid: String(jid), id: String(id), fromMe: !!rec.fromMe }, message },
+      'buffer',
+      tmp,
+      { logger, reuploadRequest: S.sock.updateMediaMessage }
+    );
+    if (!buf || !buf.length) return null;
+    let ext = '';
+    try { ext = String(baileys.extensionForMediaMessage(message) || ''); } catch (_) { ext = ''; }
+    ext = (ext || String(rec.media.mime || '').split('/')[1] || 'bin').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'bin';
+    const dir = path.join(AUTH_DIR, '..', 'wa_media');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = String(id).replace(/[^A-Za-z0-9_-]/g, '') + '.' + ext;
+    fs.writeFileSync(path.join(dir, file), buf, { mode: 0o600 });
+    rec.media.url = '/media/wa/' + file;
+    saveInbox();
+    return rec.media.url;
+  } catch (e) {
+    logger.warn('wa-local.media.download.failed', e.message);
+    return null;
+  } finally {
+    try { fs.unlinkSync(tmp); } catch (_) { /* already gone */ }
+  }
 }
 
 // A re-link hands back no contact list, so chats WhatsApp never named
@@ -969,5 +1083,5 @@ module.exports = {
   pickName, getChats, getThread, getChatInfo,
   customerContacts, normalizeJid,
   phoneJidOf, displayPhone, contactFor, resolveName, autoStart,
-  removeMessage, shutdown, markRead, markAllRead
+  removeMessage, shutdown, markRead, markAllRead, fetchMedia
 };

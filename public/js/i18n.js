@@ -514,6 +514,7 @@
     "Edit": "تعديل",
     "Delete": "حذف",
     "Del": "حذف",
+    "Document": "مستند",
     "Search name or company...": "بحث بالاسم أو الشركة...",
     "Source": "المصدر",
     "Close Date": "تاريخ الإغلاق",
@@ -721,6 +722,7 @@
     "Inbox": "صندوق الوارد",
     "Mark all read": "تحديد الكل كمقروء",
     "Unread messages": "رسائل غير مقروءة",
+    "Could not load media": "تعذّر تحميل الوسائط",
     "Could not mark chats as read": "تعذّر تحديد المحادثات كمقروءة",
 
     "Client": "العميل",
