@@ -57,6 +57,9 @@ test('lib: the browser gets the public shape — the ref stays server-side', () 
   assert.match(pub, /kind[\s\S]*mime[\s\S]*url/, 'serves kind/mime/url');
   assert.ok(!/ref:/.test(pub), 'the raw ref (mediaKey/directPath) is never copied out');
   assert.ok(!/pb:/.test(pub), 'the protobuf field name stays server-side');
+  // The stored url is a bare /media/wa/… path; production rejects it
+  // unsigned, so every url leaving the server is signed on the way out.
+  assert.match(pub, /mediaAuth\.signMediaUrl\(/, 'the url is signed on the way out');
 
   const getThread = libSrc.slice(libSrc.indexOf('function getThread('), libSrc.indexOf('async function fetchMedia('));
   assert.match(getThread, /publicMsg\(rec\)|\.map\(publicMsg\)/, 'thread reads go through the public shape');

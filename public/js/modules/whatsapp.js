@@ -322,6 +322,8 @@ function _waInboxThread() {
       <input id="wa-inbox-text" type="text" dir="auto" autocomplete="off" placeholder="${__('Type a message')}"
         onkeydown="if(event.key==='Enter'){waInboxSend();}"
         style="flex:1;min-width:0;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;">
+      <button onclick="waShareOpen()" title="${__('Share products')}" aria-label="${__('Share products')}"
+        style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('package')}</button>
       <button class="btn-primary" onclick="waInboxSend()" style="padding:9px 18px;border-radius:8px;font-size:13.5px;cursor:pointer;">${__('Send')}</button>
     </div>`;
 }
@@ -450,6 +452,147 @@ async function waInboxSend() {
   waBizReload();
 }
 
+// ── Product share: photo + caption into the open chat ───────────
+// Selection survives re-renders and search: the Set is the truth.
+const _waShare = { sel: new Set(), q: '' };
+
+// The caption a customer receives: name, specs, then both prices —
+// the sale price without tax and with the invoice's own 14% VAT on
+// top, so nobody has to ask which is which.
+function waShareCaption(p) {
+  const excl = Math.round((Number(p.salePrice) || 0) * 100) / 100;
+  const incl = Math.round(excl * 1.14 * 100) / 100;
+  const lines = [String(p.name || '').trim()];
+  const specs = String(p.description || '').trim();
+  if (specs) lines.push(specs);
+  lines.push(__('Price (excl. VAT)') + ': ' + excl.toLocaleString() + ' EGP');
+  lines.push(__('Price (incl. 14% VAT)') + ': ' + incl.toLocaleString() + ' EGP');
+  return lines.filter((l) => l !== '').join('\n');
+}
+
+function _waShareRow(p) {
+  const on = _waShare.sel.has(String(p.id));
+  const excl = Math.round((Number(p.salePrice) || 0) * 100) / 100;
+  const incl = Math.round(excl * 1.14 * 100) / 100;
+  const specs = String(p.description || '').trim();
+  const thumb = imgOrPlaceholder(p.imgBase64, 'width:46px;height:46px;object-fit:cover;border-radius:6px;display:block;font-size:20px;flex-shrink:0;', icon('package'));
+  return `<label style="display:flex;gap:10px;align-items:center;padding:9px 6px;border-bottom:1px solid var(--border-color,#f2f4f3);cursor:pointer;">
+    <input type="checkbox" ${on ? 'checked' : ''} onchange="waShareToggle('${esc(String(p.id))}')" style="flex-shrink:0;accent-color:#25D366;">
+    ${thumb}
+    <div style="flex:1;min-width:0;">
+      <div style="font-size:13.5px;font-weight:600;color:var(--text-main,#1a241d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(String(p.name || ''))}</div>
+      ${specs ? `<div style="font-size:12px;color:var(--text-muted,#6b7c71);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(specs)}</div>` : ''}
+      <div style="font-size:12px;color:var(--text-muted,#6b7c71);">${excl.toLocaleString()} EGP · <b style="color:#2E7D32;">${incl.toLocaleString()} EGP</b></div>
+    </div>
+  </label>`;
+}
+
+function _waShareList() {
+  const q = _waShare.q.trim().toLowerCase();
+  const all = (typeof db !== 'undefined' && db && db.inventory) || [];
+  const rows = all.filter((p) => {
+    if (!q) return true;
+    return [p.name, p.category, p.description, p.sku].some((v) => String(v || '').toLowerCase().includes(q));
+  });
+  if (!rows.length) return `<p style="margin:26px 0;text-align:center;font-size:13px;color:var(--text-muted,#6b7c71);">${__('No products found')}</p>`;
+  // A 600-product catalogue renders once, capped — search narrows it.
+  return rows.slice(0, 300).map(_waShareRow).join('');
+}
+
+function waShareOpen() {
+  if (!_waInbox.jid) { toast(__('Open a chat with any number'), 'warn'); return; }
+  _waShare.q = '';
+  openModalShell(`<div style="width:min(680px,96vw);background:var(--card-bg,#fff);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3);display:flex;flex-direction:column;max-height:86vh;">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:15px 18px;border-bottom:1px solid var(--border-color,#e2e8e4);">
+      <h3 style="margin:0;font-size:15.5px;color:var(--text-main,#1a241d);">${__('Share products')}</h3>
+      <button onclick="closeModalShell()" aria-label="${__('Close')}" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-muted,#6b7c71);">✕</button>
+    </div>
+    <div style="padding:12px 18px 4px;">
+      <input id="wa-share-q" type="text" dir="auto" autocomplete="off" placeholder="${__('Search products...')}" oninput="waShareFilter(this.value)"
+        style="width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;">
+    </div>
+    <div id="wa-share-list" style="flex:1;min-height:120px;overflow-y:auto;padding:6px 12px;">${_waShareList()}</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 18px;border-top:1px solid var(--border-color,#e2e8e4);">
+      <span id="wa-share-count" style="font-size:13px;color:var(--text-muted,#6b7c71);">${_waShare.sel.size}</span>
+      <div style="display:flex;gap:8px;">
+        <button onclick="closeModalShell()" style="padding:9px 16px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;cursor:pointer;">${__('Cancel')}</button>
+        <button id="wa-share-send" onclick="waShareSend()" style="padding:9px 18px;border-radius:8px;border:none;background:#25D366;color:#fff;font-size:13.5px;font-weight:600;cursor:pointer;">${__('Send')}</button>
+      </div>
+    </div>
+  </div>`);
+}
+
+function waShareFilter(q) {
+  _waShare.q = String(q || '');
+  const el = document.getElementById('wa-share-list');
+  if (el) el.innerHTML = _waShareList();
+}
+
+function waShareToggle(id) {
+  const key = String(id);
+  if (_waShare.sel.has(key)) _waShare.sel.delete(key); else _waShare.sel.add(key);
+  const c = document.getElementById('wa-share-count');
+  if (c) c.textContent = String(_waShare.sel.size);
+}
+
+async function waShareSend() {
+  const ids = [..._waShare.sel];
+  if (!ids.length) { toast(__('Select at least one product'), 'warn'); return; }
+  if (!_waInbox.jid) { toast(__('Open a chat with any number'), 'warn'); return; }
+  const items = ids.map((id) => ((typeof db !== 'undefined' && db && db.inventory) || []).find((p) => String(p.id) === id)).filter(Boolean);
+  closeModalShell();
+  let sent = 0;
+  for (const p of items) {
+    if (await _waShareOne(p, waShareCaption(p))) sent++;
+  }
+  _waShare.sel.clear();
+  if (sent === items.length) toast(__('Products shared') + ': ' + sent, 'success');
+  else if (sent) toast(__('Products shared') + ': ' + sent + '/' + items.length, 'warn');
+}
+
+// The photo goes out through the local engine first; if it is down
+// the caption still travels through the official API, and last
+// through a pre-filled WhatsApp Web tab — the same local → business →
+// web order every other send respects (the image itself only exists
+// on the local engine; the fallbacks carry the caption alone).
+async function _waShareOne(p, caption) {
+  const img = String((p && p.imgBase64) || '');
+  try {
+    const r = await DbClient.fetch('/api/wa-local/send', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jid: _waInbox.jid, text: caption, image: img })
+    });
+    if (r && r.ok) {
+      // Optimistic bubble keyed by the server id — the stream carries
+      // the same id with the cached url and upgrades it in place.
+      if (r.waMessageId && !_waInbox.msgs.some((m) => m.id === r.waMessageId)) {
+        _waInbox.msgs.push({ id: r.waMessageId, fromMe: true, text: caption, ts: Math.floor(Date.now() / 1000), status: 'sent' });
+        _waInboxPaintMsgs();
+      }
+      return true;
+    }
+  } catch (e) { /* fall through the chain */ }
+  const row = (typeof _waInboxFind === 'function' && _waInboxFind(_waInbox.jid)) || {};
+  const num = String(_waInbox.phone || row.phone || _waInbox.jid.split('@')[0] || '').replace(/[^0-9]/g, '');
+  if (num) {
+    try {
+      const st = await DbClient.fetch('/api/wa-business/status');
+      if (st && st.configured) {
+        const r = await DbClient.fetch('/api/wa-business/send', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ to: num, text: caption })
+        });
+        if (r && r.ok) { toast(__('Message sent via WhatsApp Business API.'), 'success'); return true; }
+      }
+    } catch (e) { /* last resort below */ }
+    window.open('https://web.whatsapp.com/send?phone=' + encodeURIComponent(num) + '&text=' + encodeURIComponent(caption), '_blank');
+    toast(__('WhatsApp Web opened with the document details pre-filled.'), 'info');
+    return true;
+  }
+  toast(__('Error sending message'), 'error');
+  return false;
+}
+
 // Sidebar badge: every unread chat counts, capped the way WhatsApp
 // caps it — the number is the point, not a log of it.
 function _waPaintUnreadBadge() {
@@ -564,11 +707,20 @@ function _waInboxEvent(d) {
     if (m) { m.status = d.status.status; _waInboxPaintMsgs(); }
     return;
   }
-  if (d.msg && d.msg.id && !_waInbox.msgs.some((x) => x.id === d.msg.id)) {
-    _waInbox.msgs.push(d.msg);
-    _waInboxPaintMsgs();
-    if (d.name) { _waInbox.name = d.name; _waInboxPaintHead(); }
-    if (d.phone) { _waInbox.phone = d.phone; _waInboxPaintHead(); }
+  if (d.msg && d.msg.id) {
+    const ix = _waInbox.msgs.findIndex((x) => x.id === d.msg.id);
+    if (ix === -1) {
+      _waInbox.msgs.push(d.msg);
+      _waInboxPaintMsgs();
+      if (d.name) { _waInbox.name = d.name; _waInboxPaintHead(); }
+      if (d.phone) { _waInbox.phone = d.phone; _waInboxPaintHead(); }
+    } else if (d.msg.media && !_waInbox.msgs[ix].media) {
+      // The optimistic bubble for a sent photo knows the caption only —
+      // the stream carries the cached url, so upgrade it in place
+      // instead of duplicating the message.
+      _waInbox.msgs[ix] = d.msg;
+      _waInboxPaintMsgs();
+    }
   }
 }
 

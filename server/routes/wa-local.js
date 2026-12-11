@@ -153,7 +153,7 @@ router.post('/stop', requireWa, (req, res) => {
 });
 
 router.post('/send', requireWa, async (req, res) => {
-  const { to, text, jid } = req.body || {};
+  const { to, text, jid, image } = req.body || {};
   // Thread target: a raw jid (from the inbox) or a bare phone number.
   const target = String(jid || to || '').trim();
   const digitsOrJid = target.includes('@') ? target.split('@')[0] : target.replace(/[^0-9]/g, '');
@@ -163,12 +163,18 @@ router.post('/send', requireWa, async (req, res) => {
   if (!String(text || '').trim()) {
     return res.status(400).json({ ok: false, error: 'Message text is required' });
   }
+  // A product photo rides along as a store path or a data url — capped
+  // before it can reach the socket (WhatsApp's own ceiling is 16MB).
+  const img = typeof image === 'string' ? image : '';
+  if (img.length > 12 * 1024 * 1024) {
+    return res.status(400).json({ ok: false, error: 'Image too large' });
+  }
   try {
-    const r = await waLocal.sendText(target, text);
+    const r = img ? await waLocal.sendImage(target, img, text) : await waLocal.sendText(target, text);
     try {
       await db.insert('whatsapp_messages', {
         direction: 'out',
-        type: 'text',
+        type: img ? 'image' : 'text',
         from: '',
         to: target.includes('@') ? target : waLocal.normalizePhone(target),
         text: String(text),

@@ -23,6 +23,7 @@ const db = require('./db');
 // Durable LID → phone mapping this system already maintains for the
 // official Cloud API pipeline; the local engine reads and extends it.
 const lidMap = require('./lid-map');
+const mediaAuth = require('./media-auth');
 
 const AUTH_DIR = path.join(__dirname, '..', '..', 'data', 'wa_baileys');
 const RECONNECT_DELAY_MS = 5000;
@@ -752,7 +753,10 @@ function publicMsg(rec) {
       w: rec.media.w || 0,
       h: rec.media.h || 0,
       name: rec.media.name || '',
-      url: rec.media.url || ''
+      // The store keeps the bare path; production's /media/wa guard
+      // rejects it unsigned, so sign it on the way out (idempotent —
+      // an existing sig is stripped and re-issued).
+      url: rec.media.url ? mediaAuth.signMediaUrl(rec.media.url) : ''
     };
   }
   return out;
@@ -1077,11 +1081,79 @@ async function sendText(to, text) {
   return { waMessageId: (res && res.key && res.key.id) || '' };
 }
 
+// Bytes for an outgoing product photo: either the ERP's own image
+// store (products reference /api/images/file/<name>) or a plain data
+// url. The file name is basenamed first — nothing from the request
+// body can climb out of data/images.
+function _imageBytes(image) {
+  const s = String(image || '');
+  if (!s) return null;
+  if (s.startsWith('data:image/')) {
+    const m = s.match(/^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,([\s\S]+)$/i);
+    if (!m) return null;
+    try {
+      return { mime: m[1].toLowerCase(), buf: Buffer.from(m[2], 'base64') };
+    } catch (_) { return null; }
+  }
+  if (s.startsWith('/api/images/file/')) {
+    const f = path.basename(s);
+    if (!f || f.includes('..')) return null;
+    const full = path.join(AUTH_DIR, '..', 'images', f);
+    try {
+      if (!fs.existsSync(full)) return null;
+      const ext = f.split('.').pop().toLowerCase();
+      const mime = ext === 'png' ? 'image/png'
+        : ext === 'webp' ? 'image/webp'
+        : ext === 'gif' ? 'image/gif'
+        : 'image/jpeg';
+      return { mime, buf: fs.readFileSync(full) };
+    } catch (_) { return null; }
+  }
+  return null;
+}
+
+// A product photo with its caption, sent into a thread. The mirror
+// carries an imageMessage (so mediaOf records the ref) and the bytes
+// are cached right away — the sender already has them, so the bubble
+// gets its url without ever asking WhatsApp for a download.
+async function sendImage(to, image, caption) {
+  if (!S.sock || S.state !== 'connected') throw new Error('Local WhatsApp is not connected');
+  const raw = String(to || '').trim();
+  const jid = raw.includes('@') ? raw : normalizePhone(raw) + '@s.whatsapp.net';
+  if (!jid.split('@')[0]) throw new Error('A valid phone number is required');
+  const parsed = _imageBytes(image);
+  if (!parsed || !parsed.buf || !parsed.buf.length) throw new Error('A valid image is required');
+  const res = await S.sock.sendMessage(jid, { image: parsed.buf, caption: String(caption || '') });
+  const id = (res && res.key && res.key.id) || '';
+  const rec = addThreadMessage({
+    key: { remoteJid: jid, fromMe: true, id },
+    messageTimestamp: Math.floor(Date.now() / 1000),
+    message: { imageMessage: { mimetype: parsed.mime, caption: String(caption || '') } }
+  });
+  if (rec && rec.media) {
+    try {
+      const dir = path.join(AUTH_DIR, '..', 'wa_media');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = 'sent-' + (id || String(Date.now())) + '.' + _extOfMime(parsed.mime);
+      fs.writeFileSync(path.join(dir, file), parsed.buf, { mode: 0o600 });
+      rec.media.url = '/media/wa/' + file;
+      saveInbox();
+    } catch (e) { logger.warn('wa-local.media.cache.failed', e.message); }
+  }
+  emitChat(chatEvent(jid, rec));
+  return { waMessageId: id };
+}
+
+function _extOfMime(mime) {
+  const ext = String(mime || '').split('/')[1] || 'jpg';
+  return ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
+}
+
 module.exports = {
   start, stop, status, sendText, normalizePhone, extractText,
   onState, onMessage, onStatus, onChat,
   pickName, getChats, getThread, getChatInfo,
   customerContacts, normalizeJid,
   phoneJidOf, displayPhone, contactFor, resolveName, autoStart,
-  removeMessage, shutdown, markRead, markAllRead, fetchMedia
+  removeMessage, shutdown, markRead, markAllRead, fetchMedia, sendImage
 };
