@@ -97,7 +97,10 @@ test('frontend: _waSendLines resolves records per type', () => {
   const po = sb._waSendLines('PO', 'PO1').split('\n');
   assert.deepEqual(po, ['PO #PO1', 'danli', 'Total: 1,234.5 EGP'], 'PO text carries supplier + totalCostEGP');
   const cust = sb._waSendLines('Customer', '0').split('\n');
-  assert.deepEqual(cust, ['Customer #0', 'Sara'], 'customer text by index, no total');
+  // Piece 6 changed this on purpose: a customer is the person on the
+  // other end, so they get greeted by name with their company — the
+  // internal `Customer #0` label never reaches a recipient.
+  assert.deepEqual(cust, ['Hello Sara 👋', 'X'], 'customer is greeted, not labelled');
 });
 
 test('frontend: sendWhatsApp keeps local → business → web order', () => {

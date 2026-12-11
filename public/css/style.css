@@ -22,6 +22,7 @@
     --act-install-bg: #e0f7fa;
     --act-supply-bg: #f9fbe7;
     --act-note-bg: #f3e5f5;
+    --act-whatsapp-bg: #e8f5e9;
 
     /* ── z-index layer tokens (UX audit 2026-10-07, P0-6) ──────────────
        One documented stack replaces ~34 ad-hoc numbers. Values are exactly
@@ -62,6 +63,7 @@ body.dark-mode {
     --act-install-bg: #1a4a5c;
     --act-supply-bg: #3c4c1a;
     --act-note-bg: #3a1a4c;
+    --act-whatsapp-bg: #1a4c2a;
     background: var(--bg-gray) !important;
     color: var(--text-main);
 }

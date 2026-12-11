@@ -18,7 +18,8 @@ const ACT_TYPES = {
   maintenance:  { label:__('Maintenance'),      icon:'wrench', bg:'var(--act-maint-bg)' },
   installation: { label:__('Installation'),     icon:'gear', bg:'var(--act-install-bg)' },
   supply:       { label:__('Supply / Delivery'),icon:'package', bg:'var(--act-supply-bg)' },
-  note:         { label:__('Note'),             icon:'memo', bg:'var(--act-note-bg)' }
+  note:         { label:__('Note'),             icon:'memo', bg:'var(--act-note-bg)' },
+  whatsapp:     { label:__('WhatsApp'),         icon:'whatsapp', bg:'var(--act-whatsapp-bg)' }
 };
 
 let _crmTab = 'pipeline';
@@ -158,6 +159,7 @@ function dealCardHTML(c) {
       <div style="font-size:12px;font-weight:700;margin-bottom:2px;padding-right:12px;">${esc(c.name)}</div>
       <div style="font-size:10px;color:var(--text-muted,#888);margin-bottom:6px;">${esc(c.company||'')} ${c.source?'· '+esc(c.source):''}</div>
       <div style="font-size:13px;font-weight:700;color:var(--accent-green,#2E7D32);">EGP ${parseFloat(c.value||0).toLocaleString()}</div>
+      <button class="btn btn-success btn-xs" style="background:#25D366;color:#fff;padding:2px 7px;font-size:10px;float:right;margin:1px 4px 0 0;" title="${__('Send via WhatsApp')}" onclick="event.stopPropagation();crmWhatsApp('${esc(c.id)}')">${icon('whatsapp')}</button>
       ${daysIn!==null?`<div style="font-size:9px;color:var(--text-muted,#888);margin-top:4px;">${daysIn}${__('d in stage')}</div>`:''}
       <div style="font-size:9px;color:var(--text-muted,#888);float:right;margin-top:2px;">${esc(c.closeDate||'')}</div>
     </div>`;
@@ -171,6 +173,54 @@ async function dropDeal(e, stage) {
   if (l) { l.stage = stage; l.stageDate = new Date().toISOString(); await saveDB('leads'); }
   dragId = null;
   renderPipeline(); renderCRMStats();
+}
+
+// ── WHATSAPP ──
+
+// Contact a lead/deal on WhatsApp and leave a trace in Activities —
+// but only when the message actually went out (local engine or
+// official API). A merely-opened WhatsApp Web tab, a missing number
+// or a dead chain logs nothing: an activity that says we contacted
+// someone when we did not is worse than no activity.
+async function crmWhatsApp(id){
+  const l=(db.leads||[]).find(x=>String(x.id)===String(id));
+  if(!l){toast(__('No phone number for ')+'Lead #'+id,'warn');return;}
+  const ok=await sendWhatsApp(l.phone||'','Lead',l.id);
+  if(!ok)return;
+  const now=new Date();
+  const act={
+    id:now.getTime().toString(),
+    type:'whatsapp',
+    category:'work',
+    desc:__('WhatsApp sent to')+' '+(l.name||l.phone||''),
+    leadId:String(l.id),
+    leadName:l.name||'',
+    date:now.toISOString().slice(0,10),
+    done:true,
+    created:now.toISOString()
+  };
+  if(!db.activities)db.activities=[];
+  db.activities.unshift(act);
+  if(db.activities.length>100)db.activities.length=100; // same cap as the API route
+  await saveDB('activities');
+  // Refresh only what is on screen — the buttons live in the CRM, but
+  // the send awaited long enough for the user to navigate away.
+  if(document.getElementById('crm-stats')){
+    renderCRMStats();
+    updateBadges();
+    if(_crmTab==='activities')renderActivities();
+  }
+}
+
+// The WhatsApp button on an activity item: resolve its lead (id
+// first, the name older rows carry as fallback) and reuse the same
+// send + log path.
+function crmWhatsAppByActivity(actId){
+  const a=(db.activities||[]).find(x=>String(x.id)===String(actId));
+  const leads=db.leads||[];
+  const l=(a&&(leads.find(x=>String(x.id)===String(a.leadId))||leads.find(x=>a.leadName&&x.name===a.leadName)))||null;
+  if(!l){toast(__('No phone number for ')+'Lead','warn');return;}
+  crmWhatsApp(l.id);
 }
 
 // ── LEADS TABLE ──
@@ -218,7 +268,8 @@ function leadsRows(arr) {
       <td>${esc(c.source||'—')}</td>
       <td>${esc(c.closeDate||'—')}</td>
       <td style="white-space:nowrap">
-        <button class="btn btn-outline btn-xs" onclick="openEditModal('${esc(c.id)}')">${__('Edit')}</button>
+        <button class="btn btn-success btn-xs" style="background:#25D366;color:#fff" title="${__('Send via WhatsApp')}" onclick="crmWhatsApp('${esc(c.id)}')">${icon('whatsapp')}</button>
+        <button class="btn btn-outline btn-xs" style="margin-left:4px" onclick="openEditModal('${esc(c.id)}')">${__('Edit')}</button>
         <button class="btn btn-danger btn-xs" style="margin-left:4px" onclick="confirmDeleteDeal('${esc(c.id)}')">${__('Del')}</button>
       </td>
     </tr>`).join('');
@@ -275,6 +326,7 @@ function actItemHTML(a) {
         </div>
       </div>
       <div style="display:flex;gap:5px;flex-shrink:0;margin-top:2px;">
+        ${a.leadName?`<button class="btn btn-success btn-xs" style="background:#25D366;color:#fff" title="${__('Send via WhatsApp')}" onclick="crmWhatsAppByActivity('${esc(a.id)}')">${icon('whatsapp')}</button>`:''}
         ${!done
           ? `<button class="btn btn-success btn-xs" onclick="markActDone('${esc(a.id)}')">${icon('checkmark')} ${__('Done')}</button>`
           : `<button class="btn btn-outline btn-xs" onclick="markActDone('${esc(a.id)}')">↩</button>`}

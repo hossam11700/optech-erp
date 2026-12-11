@@ -1635,12 +1635,23 @@ function exportQuotationsCSV(){const rows=[[__('#'),__('Client'),__('Phone'),__(
 async function updateQuotationStatus(id,status){const q=db.quotations.find(x=>x.id===id);if(q){q.status=status;await saveDB('quotations');addNotification('update',__('Quotation Status Changed'),`#${id} — ${q.client}: ${status}`);}}
 // Open WhatsApp Web with the document details pre-filled — the conversation
 // itself happens in WhatsApp Web (the ERP no longer sends messages itself).
-// The text every WhatsApp send carries, per section: invoice and
-// quotation keep their old shape exactly; a PO speaks supplier +
-// totalCostEGP; a customer resolves by row index (they have no id).
+// The text every WhatsApp send carries, per section: a lead or a
+// customer is a PERSON on the other end — greet them by name with
+// their company, never the internal `Type #id` line. Invoices,
+// quotations and POs stay system-shaped (the recipient already knows
+// what document this is about).
 function _waSendLines(type,id){
-  const list=type==='Quotation'?db.quotations:type==='Invoice'?db.invoices:type==='PO'?db.purchase_orders:type==='Customer'?db.customers:null;
-  const rec=type==='Customer'?(db.customers||[])[Number(id)]:(list||[]).find(x=>String(x.id)===String(id));
+  if(type==='Customer'||type==='Lead'){
+    const rec=type==='Customer'?(db.customers||[])[Number(id)]:(db.leads||[]).find(x=>String(x.id)===String(id));
+    if(!rec)return type+' #'+id;
+    const name=String(rec.name||'').trim();
+    const lines=[__('Hello')+(name?' '+name:'')+' 👋'];
+    const org=String(rec.company||'').trim();
+    if(org)lines.push(org);
+    return lines.join('\n');
+  }
+  const list=type==='Quotation'?db.quotations:type==='Invoice'?db.invoices:type==='PO'?db.purchase_orders:null;
+  const rec=(list||[]).find(x=>String(x.id)===String(id));
   const lines=[type+' #'+id];
   if(rec){
     const who=rec.client||rec.name||rec.supplier;
@@ -1654,24 +1665,28 @@ function _waSendLines(type,id){
 function sendWhatsApp(phone,type,id){
   let num=(phone||'').replace(/[^0-9]/g,'');
   if(num&&num.startsWith('01'))num='2'+num;
-  if(!num&&type!=='Test'){toast(__('No phone number for ')+type+' #'+id,'warn');return;}
+  if(!num&&type!=='Test'){toast(__('No phone number for ')+type+' #'+id,'warn');return false;}
   const text=_waSendLines(type,id);
   const url='https://web.whatsapp.com/send?phone='+encodeURIComponent(num)+'&text='+encodeURIComponent(text);
-  // Order: embedded local engine → official Cloud API → WhatsApp Web fallback.
-  (async()=>{
+  // Order: embedded local engine → official Cloud API → WhatsApp Web
+  // fallback. The promise resolves true only on a CONFIRMED send (the
+  // local engine or the official API) — a merely-opened Web tab is
+  // not a send, so callers that log activities can trust it.
+  return (async()=>{
     try{
       const loc=await DbClient.fetch('/api/wa-local/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text})});
-      if(loc&&loc.ok){toast(__('Message sent via WhatsApp local engine.'),'success');return;}
+      if(loc&&loc.ok){toast(__('Message sent via WhatsApp local engine.'),'success');return true;}
     }catch(e){}
     try{
       const st=await DbClient.fetch('/api/wa-business/status');
       if(st&&st.configured){
         const r=await DbClient.fetch('/api/wa-business/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text})});
-        if(r&&r.ok){toast(__('Message sent via WhatsApp Business API.'),'success');return;}
+        if(r&&r.ok){toast(__('Message sent via WhatsApp Business API.'),'success');return true;}
       }
     }catch(e){}
     window.open(url,'_blank');
     toast(__('WhatsApp Web opened with the document details pre-filled.'),'info');
+    return false;
   })();
 }
 
@@ -1697,7 +1712,7 @@ function _waBlobBase64(blob){
 async function sendWhatsAppPDF(phone,type,id){
   let num=(phone||'').replace(/[^0-9]/g,'');
   if(num&&num.startsWith('01'))num='2'+num;
-  if(!num){toast(__('No phone number for ')+type+' #'+id,'warn');return;}
+  if(!num){toast(__('No phone number for ')+type+' #'+id,'warn');return false;}
   const kind=type==='Quotation'?'quotation':type==='PO'?'purchase-order':'invoice';
   let data='',fname=kind+'_'+id+'.pdf';
   try{
@@ -1708,24 +1723,26 @@ async function sendWhatsAppPDF(phone,type,id){
     const m=cd&&cd.match(/filename="?(.+?)"?$/);
     if(m)fname=m[1];
     data=await _waBlobBase64(await r.blob());
-  }catch(e){toast(__('Failed to download PDF'),'error');return;}
+  }catch(e){toast(__('Failed to download PDF'),'error');return false;}
   const text=_waSendLines(type,id);
   const url='https://web.whatsapp.com/send?phone='+encodeURIComponent(num)+'&text='+encodeURIComponent(text);
   // Order: embedded local engine (with the PDF) → official Cloud API
-  // (text only) → WhatsApp Web fallback (text only).
+  // (text only) → WhatsApp Web fallback (text only). True only on a
+  // confirmed send, like sendWhatsApp.
   try{
     const loc=await DbClient.fetch('/api/wa-local/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text,document:{data,name:fname,mime:'application/pdf'}})});
-    if(loc&&loc.ok){toast(__('Message sent via WhatsApp local engine.'),'success');return;}
+    if(loc&&loc.ok){toast(__('Message sent via WhatsApp local engine.'),'success');return true;}
   }catch(e){}
   try{
     const st=await DbClient.fetch('/api/wa-business/status');
     if(st&&st.configured){
       const r=await DbClient.fetch('/api/wa-business/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text})});
-      if(r&&r.ok){toast(__('Message sent via WhatsApp Business API.'),'success');return;}
+      if(r&&r.ok){toast(__('Message sent via WhatsApp Business API.'),'success');return true;}
     }
   }catch(e){}
   window.open(url,'_blank');
   toast(__('WhatsApp Web opened with the document details pre-filled.'),'info');
+  return false;
 }
 
 function renderReceipts(container){container.innerHTML=`<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:20px;"><h1>${__('Cash Receipts')}</h1><div style="display:flex;gap:8px;align-items:center;"><div style="position:relative;"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#999" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input placeholder="${__('Search receipts...')}" oninput="filterReceipts(this.value)" style="padding:8px 8px 8px 32px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;box-sizing:border-box;outline:none;"></div><button style="background:white;color:var(--primary-green);border:1.5px solid var(--primary-green);padding:8px 12px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;" onclick="exportReceiptsCSV()">${icon('download')} ${__('CSV')}</button><button class="btn-primary" onclick="openReceiptModal()">${__('+ New Receipt')}</button></div></div><table class="data-table" id="rec-table"><thead><tr><th>${__('Ref No.')}</th><th>${__('Received From')}</th><th>${__('Amount')}</th><th>${__('Date')}</th><th>${__('Actions')}</th></tr></thead><tbody>${db.receipts.map(rec=>`<tr><td>${rec.id}</td><td>${esc(rec.from)}</td><td>${esc(rec.amount)}</td><td>${esc(rec.date)}</td><td style="display:flex;gap:6px;justify-content:flex-end;"><button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openReceiptModal(db.receipts.find(x=>x.id==='${rec.id}'))">${__('View / Edit')}</button><button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicateReceipt('${rec.id}')">${__('Dup')}</button><button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deleteRecord('receipts','${rec.id}', this)">${__('Delete')}</button></td></tr>`).join('')||'<tr><td colspan="5" style="text-align:center;padding:30px;color:#aaa;">' + __('No receipts yet') + '</td></tr>'}</tbody></table>`;}
