@@ -84,6 +84,7 @@ function extractText(message) {
     || (message.extendedTextMessage && message.extendedTextMessage.text)
     || (message.imageMessage && message.imageMessage.caption)
     || (message.videoMessage && message.videoMessage.caption)
+    || (message.documentMessage && message.documentMessage.caption)
     || (message.buttonsResponseMessage && message.buttonsResponseMessage.selectedDisplayText)
     || (message.listResponseMessage && message.listResponseMessage.title)
     || '';
@@ -1149,11 +1150,49 @@ function _extOfMime(mime) {
   return ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
 }
 
+// A generated document (the PDF /api/pdf builds) sent into a thread.
+// The bytes arrive base64 in the request body and are decoded in
+// memory — nothing from the body ever touches the filesystem on the
+// way in. Same mirror + cache dance as sendImage: the record carries
+// a documentMessage ref and the bytes land in data/wa_media, so the
+// bubble renders without asking WhatsApp to download anything.
+async function sendDocument(to, doc, caption) {
+  if (!S.sock || S.state !== 'connected') throw new Error('Local WhatsApp is not connected');
+  const raw = String(to || '').trim();
+  const jid = raw.includes('@') ? raw : normalizePhone(raw) + '@s.whatsapp.net';
+  if (!jid.split('@')[0]) throw new Error('A valid phone number is required');
+  let buf = null;
+  try { buf = Buffer.from(String((doc && doc.data) || ''), 'base64'); } catch (_) { buf = null; }
+  if (!buf || !buf.length) throw new Error('A valid document is required');
+  const mime = String((doc && doc.mime) || 'application/pdf');
+  const name = path.basename(String((doc && doc.name) || 'document.pdf')) || 'document.pdf';
+  const res = await S.sock.sendMessage(jid, { document: buf, mimetype: mime, fileName: name, caption: String(caption || '') });
+  const id = (res && res.key && res.key.id) || '';
+  const rec = addThreadMessage({
+    key: { remoteJid: jid, fromMe: true, id },
+    messageTimestamp: Math.floor(Date.now() / 1000),
+    message: { documentMessage: { mimetype: mime, fileName: name, caption: String(caption || '') } }
+  });
+  if (rec && rec.media) {
+    try {
+      const dir = path.join(AUTH_DIR, '..', 'wa_media');
+      fs.mkdirSync(dir, { recursive: true });
+      const ext = (name.split('.').pop() || 'pdf').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'pdf';
+      const file = 'sent-' + (id || String(Date.now())) + '.' + ext;
+      fs.writeFileSync(path.join(dir, file), buf, { mode: 0o600 });
+      rec.media.url = '/media/wa/' + file;
+      saveInbox();
+    } catch (e) { logger.warn('wa-local.doc.cache.failed', e.message); }
+  }
+  emitChat(chatEvent(jid, rec));
+  return { waMessageId: id };
+}
+
 module.exports = {
   start, stop, status, sendText, normalizePhone, extractText,
   onState, onMessage, onStatus, onChat,
   pickName, getChats, getThread, getChatInfo,
   customerContacts, normalizeJid,
   phoneJidOf, displayPhone, contactFor, resolveName, autoStart,
-  removeMessage, shutdown, markRead, markAllRead, fetchMedia, sendImage
+  removeMessage, shutdown, markRead, markAllRead, fetchMedia, sendImage, sendDocument
 };

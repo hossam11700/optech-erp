@@ -55,7 +55,7 @@ test('routes: POST /send takes an image, caps it, logs it as image', () => {
   assert.match(send, /sendImage\(/, 'an image goes through sendImage');
   assert.match(send, /sendText\(/, 'text keeps its path');
   assert.match(send, /12 \* 1024 \* 1024|12582912/, 'size-capped before it reaches the socket');
-  assert.match(send, /type: (?:image|img) \? 'image' : 'text'|type: 'image'/, 'logged with its real type');
+  assert.match(send, /type: \w+ \? 'document' : \w+ \? 'image' : 'text'|type: (?:image|img) \? 'image' : 'text'|type: 'image'/, 'logged with its real type');
 });
 
 test('frontend: caption carries name, specs and both prices with 14% VAT', () => {

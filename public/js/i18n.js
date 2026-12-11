@@ -750,6 +750,8 @@
     "Warehouse is required": "المستودع مطلوب",
     "Destination is required": "جهة الصرف مطلوبة",
     "Send via WhatsApp": "إرسال واتساب",
+    "Send PDF via WhatsApp": "إرسال PDF عبر واتساب",
+    "WA PDF": "واتساب PDF",
     "WhatsApp Web": "واتساب ويب",
     "Everything — chats, files and replies — happens in WhatsApp Web itself. This screen only opens it.": "كل المحادثات والملفات والردود بتحصل في واتساب ويب نفسه — الشاشة دي بتفتحه بس.",
     "Open WhatsApp Web": "فتح واتساب ويب",

@@ -44,6 +44,8 @@ function renderPurchaseOrders(container) {
             <button style="background:#1565C0;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="openPOModal(db.purchase_orders.find(x=>x.id==='${p.id}'))">${__('Edit')}</button>
             <button style="background:#4CAF50;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="printPO('${p.id}')">${__('Print')}</button>
             <button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="downloadPOPDF('${p.id}')">${__('PDF')}</button>
+            <button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" title="${__('Send via WhatsApp')}" onclick="sendWhatsApp('${esc(p.supplierPhone||'')}','PO','${p.id}')" aria-label="${__('Send via WhatsApp')}">${icon('whatsapp')}</button>
+            <button style="background:#25D366;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" title="${__('Send PDF via WhatsApp')}" onclick="sendWhatsAppPDF('${esc(p.supplierPhone||'')}','PO','${p.id}')">${__('WA PDF')}</button>
             <button style="background:#ff9800;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="duplicatePO('${p.id}')">${__('Dup')}</button>
             <button style="background:#c62828;color:white;border:none;padding:5px 10px;border-radius:7px;cursor:pointer;font-size:12px;" onclick="deletePO('${p.id}')">×</button>
           </td>

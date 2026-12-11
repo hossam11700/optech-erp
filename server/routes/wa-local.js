@@ -169,12 +169,25 @@ router.post('/send', requireWa, async (req, res) => {
   if (img.length > 12 * 1024 * 1024) {
     return res.status(400).json({ ok: false, error: 'Image too large' });
   }
+  // A generated PDF arrives as { data: <base64>, name, mime } — the
+  // base64 is capped here (16M chars ≈ 12MB decoded) before it can
+  // reach the socket, and sendDocument decodes it in memory.
+  const rawDoc = req.body && req.body.document;
+  if (rawDoc != null && !(typeof rawDoc === 'object' && typeof rawDoc.data === 'string')) {
+    return res.status(400).json({ ok: false, error: 'A valid document is required' });
+  }
+  const doc = rawDoc && typeof rawDoc === 'object' ? rawDoc : null;
+  if (doc && String(doc.data).length > 16 * 1024 * 1024) {
+    return res.status(400).json({ ok: false, error: 'Document too large' });
+  }
   try {
-    const r = img ? await waLocal.sendImage(target, img, text) : await waLocal.sendText(target, text);
+    const r = doc ? await waLocal.sendDocument(target, doc, text)
+      : img ? await waLocal.sendImage(target, img, text)
+        : await waLocal.sendText(target, text);
     try {
       await db.insert('whatsapp_messages', {
         direction: 'out',
-        type: img ? 'image' : 'text',
+        type: doc ? 'document' : img ? 'image' : 'text',
         from: '',
         to: target.includes('@') ? target : waLocal.normalizePhone(target),
         text: String(text),
