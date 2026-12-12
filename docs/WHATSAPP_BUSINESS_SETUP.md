@@ -46,7 +46,16 @@
    - **Callback URL**: `https://<دومين-السيرفر>/api/wa-business/webhook`
    - **Verify token**: اختر نصاً سرياً بسيطاً (مثل `optech-wa-2026`) وضعه **بنفسه** في حقل **Webhook Verify Token** داخل النظام.
    - **Subscribe to fields**: ضع علامة على **messages** فقط → **Save**.
-2. لو الرابط محلي: اربط النفق أولاً (مثال cloudflared: `cloudflared tunnel --url http://localhost:3000`).
+2. لو الرابط محلي: اربط النفق أولاً — **عبر بروكسي الـwebhook فقط، ليس على المنفذ 3000 مباشرة**، حتى لا تُكشف صفحة دخول النظام وباقي الـAPIs للإنترنت:
+   ```bash
+   # 1) بروكسي لا يمرّر إلا /api/wa-business/webhook (وأي مسار آخر = 404)
+   node server/webhook-proxy.js          # يستمع على 127.0.0.1:3001 → 127.0.0.1:3000
+   # 2) النفق العام على البروكسي (مجاني، بدون حساب Cloudflare)
+   cloudflared tunnel --url http://127.0.0.1:3001 --no-autoupdate
+   ```
+   خذ رابط `https://….trycloudflare.com` من مخرجات النفق وضعه في **Callback URL** بهذا الشكل: `https://….trycloudflare.com/api/wa-business/webhook`.
+   - للتأكد قبل الربط: افتح `https://….trycloudflare.com/api/wa-business/webhook?hub.mode=subscribe&hub.verify_token=<نفس الـVerify token>&hub.challenge=123` — يجب أن يرجع `123`، وأي مسار آخر يرجع 404.
+   - **تنبيه**: النفق السريع (quick tunnel) يغيّر الرابط مع كل إعادة تشغيل — حدّث الـCallback URL في Meta كل مرة. الرابط الثابت يحتاج Named Tunnel + حساب Cloudflare ودومين. والعمليان (البروكسي + النفق) يحتاجان إعادة تشغيل بعد إعادة إقلاع الجهاز.
 
 ### 6) App Secret + Business Account ID
 1. **Settings → Basic** → انسخ **App Secret** (الحقل الرابع في النظام).
@@ -95,4 +104,5 @@
 | `Error 100` / invalid parameter | الرقم بصيغة خاطئة أو غير مفعّل | تأكد من الرقم الدولي (201…) ومن تفعيل الرقم في Meta |
 | الويب هوك 403 | رمز التحقق غير مطابق | طابق **Verify token** في النظام مع إعدادات Meta |
 | الويب هوك 401 | توقيع HMAC غير صالح | تأكد من **App Secret** الصحيح |
-| لا تصل الرسائل الواردة | الرابط غير عام أو النفق مغلق | شغّل النفق واستخدم الرابط العام في Callback URL |
+| لا تصل الرسائل الواردة | الرابط غير عام أو النفق مغلق | شغّل `node server/webhook-proxy.js` والنفق على المنفذ 3001 واستخدم الرابط العام في Callback URL |
+| خطأ `App Secret is not configured` عند الـPOST | حقل App Secret فارغ | الصق App Secret من Settings → Basic واحفظ الربط |
