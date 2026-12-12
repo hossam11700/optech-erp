@@ -22,7 +22,9 @@
 //     base64-encodes the blob, sends document+caption locally, then
 //     degrades to text-only business/Web.
 //  5. buttons: invoices/quotations/POs/customers carry their handlers;
-//     inventory carries none (user decision, pinned).
+//     inventory carries none (user decision, pinned). The customers
+//     button opens the conversation inside the WhatsApp module and
+//     skips the Web leg — the CRM contract, ported (no browser tab).
 //  6. i18n: new strings translated.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -153,11 +155,46 @@ test('frontend: section buttons — invoices, quotations, POs, customers; none i
   // Purchase orders: phone lives on the PO (supplierPhone).
   assert.match(poSrc, /sendWhatsApp\('\$\{esc\(p\.supplierPhone\|\|''\)\}','PO'/, 'PO text button');
   assert.match(poSrc, /sendWhatsAppPDF\('\$\{esc\(p\.supplierPhone\|\|''\)\}','PO'/, 'PO PDF button');
-  // Customers: phone on the record, id = row index (customers have no id field).
-  assert.match(custSrc, /sendWhatsApp\('\$\{esc\(c\.phone\|\|''\)\}','Customer','\$\{i\}'/, 'customer text button by index');
+  // Customers: phone on the record, id = row index (customers have no
+  // id field) — the button routes through customersWhatsApp, which
+  // opens the chat in the inbox and skips the Web leg (next test).
+  assert.match(custSrc, /onclick="customersWhatsApp\(\$\{i\}\)"/, 'customer text button by index');
+  assert.match(custSrc, /sendWhatsApp\([^)]*'Customer',String\(i\),!0\)/, 'the handler still sends the Customer greeting, noWeb');
   assert.match(custSrc, /__\('Send via WhatsApp'\)|title=/, 'the new button is labelled for its icon');
   // Inventory: deliberately none — product rows carry no phone.
   assert.ok(!/sendWhatsApp\(/.test(invSrc), 'inventory has no send button (piece 4 owns sharing)');
+});
+
+test('frontend: the customers WhatsApp button opens the chat in the inbox, never a tab', () => {
+  // The CRM button shipped this contract first (piece 6): the
+  // conversation opens inside our own WhatsApp module, the greeting is
+  // sent with the Web leg suppressed, and a bad number leaves the chat
+  // open and silent instead of spawning a browser tab. The customers
+  // row button was still the old direct send — it now routes through
+  // the same helper.
+  const handler = custSrc.slice(custSrc.indexOf('async function customersWhatsApp('), custSrc.indexOf('function openCustomerModal('));
+  assert.ok(handler.length > 100, 'the row button routes through customersWhatsApp');
+  assert.match(custSrc, /onclick="customersWhatsApp\(\$\{i\}\)"/, 'the row button calls the handler with its index');
+  assert.match(handler, /_crmOpenWaChat\(/, 'opens the conversation inside the WhatsApp module first');
+  assert.match(handler, /return await sendWhatsApp\([\s\S]*?!0\)/, 'awaits the send with the Web leg skipped — no tab from here');
+  assert.doesNotMatch(handler, /window\.open|_waOpen|web\.whatsapp/, 'this path never reaches a browser tab');
+  assert.match(handler, /db\.customers\[i\]/, 'resolves the record by row index (customers have no id)');
+  assert.match(handler, /'Customer'/, 'keeps the Customer greeting text');
+
+  // Run it: phone + name reach the opener, and the send is awaited
+  // with noWeb — a rejected/false send must not fall through anywhere.
+  const vm = require('vm');
+  const sb = {
+    db: { customers: [{ name: 'Sara', phone: '01012345678' }] },
+    _crmOpenWaChat: (phone, name) => { sb.opened = { phone, name }; return true; },
+    sendWhatsApp: (phone, type, id, noWeb) => { sb.sent = { phone, type, id, noWeb }; return Promise.resolve(true); },
+    toast: () => {}, __: (s) => s
+  };
+  vm.runInNewContext(handler, sb);
+  return sb.customersWhatsApp(0).then(() => {
+    assert.deepEqual(sb.opened, { phone: '01012345678', name: 'Sara' }, 'the chat opens with the customer’s own name');
+    assert.deepEqual(sb.sent, { phone: '01012345678', type: 'Customer', id: '0', noWeb: true }, 'the greeting is sent with noWeb');
+  });
 });
 
 test('i18n: every new send string has Arabic', () => {
@@ -174,5 +211,5 @@ test('i18n: every new send string has Arabic', () => {
   const html = read('public', 'index.html');
   assert.match(html, /js\/main\.js\?v=20261212/, 'main.js cache-busted');
   assert.match(html, /modules\/purchase_orders\.js\?v=20261211/, 'purchase_orders.js cache-busted');
-  assert.match(html, /modules\/customers\.js\?v=20261211/, 'customers.js cache-busted');
+  assert.match(html, /modules\/customers\.js\?v=20261212/, 'customers.js cache-busted');
 });
