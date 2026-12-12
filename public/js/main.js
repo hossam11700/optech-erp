@@ -1662,7 +1662,7 @@ function _waSendLines(type,id){
   return lines.join('\n');
 }
 
-function sendWhatsApp(phone,type,id){
+function sendWhatsApp(phone,type,id,noWeb){
   let num=(phone||'').replace(/[^0-9]/g,'');
   if(num&&num.startsWith('01'))num='2'+num;
   if(!num&&type!=='Test'){toast(__('No phone number for ')+type+' #'+id,'warn');return false;}
@@ -1671,7 +1671,10 @@ function sendWhatsApp(phone,type,id){
   // Order: embedded local engine → official Cloud API → WhatsApp Web
   // fallback. The promise resolves true only on a CONFIRMED send (the
   // local engine or the official API) — a merely-opened Web tab is
-  // not a send, so callers that log activities can trust it.
+  // not a send, so callers that log activities can trust it. noWeb
+  // skips the last leg: the CRM button opens the conversation inside
+  // our own WhatsApp inbox instead, and a browser tab is exactly
+  // what must not happen there.
   return (async()=>{
     try{
       const loc=await DbClient.fetch('/api/wa-local/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text})});
@@ -1684,6 +1687,7 @@ function sendWhatsApp(phone,type,id){
         if(r&&r.ok){toast(__('Message sent via WhatsApp Business API.'),'success');return true;}
       }
     }catch(e){}
+    if(noWeb)return false;
     window.open(url,'_blank');
     toast(__('WhatsApp Web opened with the document details pre-filled.'),'info');
     return false;

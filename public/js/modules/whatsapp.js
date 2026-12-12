@@ -392,11 +392,17 @@ async function waInboxLoad() {
   }
 }
 
-async function waInboxOpen(jid) {
+async function waInboxOpen(jid, name) {
   if (!jid) return;
   const row = _waInboxFind(jid);
   _waInbox.jid = jid;
-  _waInbox.name = (row && row.name) || '';
+  // A phone string is not a name: a contact WhatsApp never resolved
+  // comes back as its own number (as a list row, or pushed by the
+  // stream after our own send). A real contact name still wins, but
+  // the caller's name — the CRM's for the person it opened this chat
+  // for — beats the number.
+  const rowName = row && row.name && !/^\+?\d[\d\s().-]*$/.test(String(row.name).trim()) ? row.name : '';
+  _waInbox.name = rowName || name || '';
   _waInbox.phone = (row && row.phone) || '';
   _waInbox.avatar = (row && row.avatar) || '';
   _waInbox.msgs = [];
@@ -409,7 +415,10 @@ async function waInboxOpen(jid) {
   if (r && r.ok && _waInbox.jid === jid) {
     _waInbox.msgs = r.messages || [];
     if (r.chat) {
-      _waInbox.name = r.chat.name || _waInbox.name;
+      // The name already on screen — a real contact, or the CRM's for
+      // someone we have never seen — beats the server's fallback: for
+      // an unknown number resolveName hands back the phone string.
+      _waInbox.name = _waInbox.name || r.chat.name || '';
       _waInbox.phone = r.chat.phone || _waInbox.phone;
       _waInbox.avatar = r.chat.avatar || _waInbox.avatar;
     }
@@ -631,13 +640,15 @@ function _waInboxResyncOpen() {
   if (row && row.unread) { row.unread = 0; _waPaintUnreadBadge(); _waInboxPaintList(); _waInboxMarkRead(_waInbox.jid); }
 }
 
-// A bell click can land while the section is still rendering (the
-// switch runs on a timer): open the chat now when the inbox is on
-// screen, otherwise hold it until the shell arrives.
-function waInboxNotifyOpen(jid) {
+// A bell click (or the CRM's WhatsApp button) can land while the
+// section is still rendering (the switch runs on a timer): open the
+// chat now when the inbox is on screen, otherwise hold it — name
+// included — until the shell arrives.
+function waInboxNotifyOpen(jid, name) {
   if (!jid) return;
-  if (document.getElementById('wa-inbox-list')) { waInboxOpen(jid); return; }
+  if (document.getElementById('wa-inbox-list')) { waInboxOpen(jid, name); return; }
   _waInbox.pendingJid = jid;
+  _waInbox.pendingName = name || '';
 }
 
 // Everything the `chat` stream pushes: history refresh, a new message in
@@ -961,9 +972,10 @@ function renderWhatsApp(container) {
   waBizReload();
   waLocalLoad().then(_waLocalPaint).then(() => {
     _waInboxResyncOpen();
-    // A chat requested from a bell click while we were rendering.
+    // A chat requested from a bell click or the CRM while we were
+    // rendering — the person's name travels with it.
     const pending = _waInbox.pendingJid;
-    if (pending) { _waInbox.pendingJid = ''; waInboxOpen(pending); }
+    if (pending) { _waInbox.pendingJid = ''; waInboxOpen(pending, _waInbox.pendingName||''); _waInbox.pendingName = ''; }
   });
   waLocalStream();
 }

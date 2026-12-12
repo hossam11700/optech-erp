@@ -21,8 +21,12 @@
 //     activity shape the rest of the module uses (desc/leadId/
 //     leadName/date/done, category work, the API route's 100 cap),
 //     saves through saveDB and refreshes only what is on screen.
-//  6. crm: the activity button resolves its lead by id, then name.
-//  7. i18n: new strings translated, cache-busts bumped.
+//  6. crm: the button opens the conversation INSIDE this app's own
+//     WhatsApp inbox — section switch + the pending-safe opener, with
+//     the person's name carried through — and never a WhatsApp Web
+//     tab; the sender gains a noWeb opt-out for exactly this caller.
+//  7. crm: the activity button resolves its lead by id, then name.
+//  8. i18n: new strings translated, cache-busts bumped.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -70,6 +74,8 @@ test('frontend: senders hand their result back to the caller', () => {
   assert.match(send, /return true/, 'true on a confirmed local/business send');
   assert.match(send, /return false/, 'false when nothing confirmed (web fallback)');
   assert.match(send, /if\(!num&&type!=='Test'\)\{toast\([\s\S]*?;return false;\}/, 'the no-number guard reports failure');
+  assert.match(send, /window\.open\(url,'_blank'\)/, 'the default path still falls back to a Web tab');
+  assert.match(send, /if\(noWeb\)return false;/, '…but a caller can opt out of the tab (the CRM button does)');
 
   const pdf = mainSrc.slice(mainSrc.indexOf('async function sendWhatsAppPDF('), mainSrc.indexOf('function renderReceipts('));
   assert.match(pdf, /return true/, 'pdf: true on confirmed send');
@@ -106,7 +112,10 @@ test('crm: buttons on lead rows, deal cards and activity items', () => {
 test('crm: crmWhatsApp logs only a confirmed send, as the module shapes activities', () => {
   const wa = crmSrc.slice(crmSrc.indexOf('async function crmWhatsApp('), crmSrc.indexOf('function crmWhatsAppByActivity('));
   assert.match(wa, /await sendWhatsApp\(/, 'awaits the real send');
-  assert.match(wa, /if\(!ok\)return;/, 'an unconfirmed send (web tab opened, no number) logs nothing');
+  assert.match(wa, /sendWhatsApp\([^)]*!0\)/, 'asks the sender to skip the Web leg — no tab from here');
+  assert.match(wa, /_crmOpenWaChat\(/, 'opens the conversation in the inbox before sending');
+  assert.doesNotMatch(wa, /window\.open|_waOpen|web\.whatsapp/, 'this path never reaches a browser tab');
+  assert.match(wa, /if\(!ok\)return;/, 'an unconfirmed send (bad number, engine down) logs nothing');
   assert.match(wa, /type:\s*'whatsapp'/, 'typed whatsapp');
   assert.match(wa, /category:\s*'work'/, 'the category the activity panes filter on');
   assert.match(wa, /desc:\s*__\('WhatsApp sent to'\)/, 'readable description, translated');
@@ -125,12 +134,52 @@ test('crm: crmWhatsApp logs only a confirmed send, as the module shapes activiti
   assert.match(by, /crmWhatsApp\(/, 'then reuses the same send+log path');
 });
 
+test('crm: _crmOpenWaChat opens the right conversation inside the inbox', () => {
+  const src = crmSrc.slice(crmSrc.indexOf('function _crmOpenWaChat('), crmSrc.indexOf('async function crmWhatsApp('));
+  const sb = {
+    _waInbox: { chats: [{ jid: '199767552471164@lid', phone: '201121450646' }] },
+    showSection: (s) => { sb.shown = s; },
+    waInboxNotifyOpen: (jid, name) => { sb.opened = { jid, name }; }
+  };
+  vm.runInNewContext(src, sb);
+
+  // A thread the store keys by an internal serial: match the phone in
+  // the loaded list and open THAT jid — the plain phone jid would
+  // render an empty second conversation next to the real one.
+  assert.equal(sb._crmOpenWaChat('01121450646', 'أحمد'), true, 'a number we know opens');
+  assert.equal(sb.shown, 'whatsapp', 'lands in the WhatsApp section');
+  assert.deepEqual(sb.opened, { jid: '199767552471164@lid', name: 'أحمد' }, 'the stored thread, with the person’s name');
+
+  // Never seen: normalise 01… → 201… and fall back to the plain jid.
+  sb._crmOpenWaChat('010999999', 'زبون');
+  assert.equal(sb.opened.jid, '2010999999@s.whatsapp.net', 'an unseen number gets the phone jid');
+
+  // No number at all: do not navigate to an empty conversation.
+  sb.shown = ''; sb.opened = null;
+  assert.equal(sb._crmOpenWaChat('', 'x'), false, 'refuses without a number');
+  assert.equal(sb.shown, '', 'the section stays where it was');
+});
+
+test('crm: the inbox opener carries the caller’s name through both render paths', () => {
+  const waSrc = read('public', 'js', 'modules', 'whatsapp.js');
+  const notify = waSrc.slice(waSrc.indexOf('function waInboxNotifyOpen('), waSrc.indexOf('// Everything the `chat` stream pushes'));
+  assert.match(notify, /waInboxOpen\(jid, name\)/, 'shell on screen: opens with the name now');
+  assert.match(notify, /pendingName/, 'shell still rendering: holds the name too');
+  const inboxOpen = waSrc.slice(waSrc.indexOf('async function waInboxOpen('), waSrc.indexOf('// Start a chat with any number'));
+  assert.match(inboxOpen, /rowName \|\| name/, 'a real contact name wins, the caller’s fills the gap');
+  assert.match(inboxOpen, /\\d\[\\d/, 'a phone-shaped row name is not treated as a name at all');
+  assert.match(inboxOpen, /_waInbox\.name = _waInbox\.name \|\| r\.chat\.name/, 'the name already shown survives the thread fetch — the server falls back to a phone string');
+  const render = waSrc.slice(waSrc.indexOf('function renderWhatsApp('), waSrc.indexOf('// The badge must be right'));
+  assert.match(render, /waInboxOpen\(pending, _waInbox\.pendingName/, 'the deferred open carries the name as well');
+});
+
 test('i18n: every new CRM string has Arabic', () => {
   for (const k of ['WhatsApp', 'Hello', 'WhatsApp sent to']) {
     assert.ok(i18n.includes('"' + k + '"'), 'i18n carries "' + k + '"');
     const m = i18n.match(new RegExp('"' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '":\\s*"([^"]+)"'));
     assert.ok(m && m[1] && m[1] !== k, '"' + k + '" is translated to Arabic');
   }
-  assert.match(html, /js\/main\.js\?v=20261211b/, 'main.js cache-busted again');
-  assert.match(html, /modules\/crm\.js\?v=20261211b/, 'crm.js cache-busted');
+  assert.match(html, /js\/main\.js\?v=20261212a/, 'main.js cache-busted again');
+  assert.match(html, /modules\/crm\.js\?v=20261212a/, 'crm.js cache-busted');
+  assert.match(html, /modules\/whatsapp\.js\?v=20261212c/, 'whatsapp.js cache-busted (the opener gained a name)');
 });

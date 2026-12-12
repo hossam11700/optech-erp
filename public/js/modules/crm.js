@@ -182,10 +182,32 @@ async function dropDeal(e, stage) {
 // official API). A merely-opened WhatsApp Web tab, a missing number
 // or a dead chain logs nothing: an activity that says we contacted
 // someone when we did not is worse than no activity.
+// The CRM's WhatsApp button puts you IN the conversation: switch to
+// this app's WhatsApp section and open that person's chat there —
+// never a WhatsApp Web tab. The store may key an existing thread by
+// an internal serial (a LID carries no number in its jid), so the
+// loaded list is matched by phone first; the plain phone jid is the
+// fallback for numbers we have never seen.
+function _crmOpenWaChat(phone, name){
+  const num=String(phone||'').replace(/[^0-9]/g,'');
+  if(!num)return false;
+  const norm=(n)=>{const d=String(n||'').replace(/[^0-9]/g,'');return d.startsWith('01')?'2'+d:d;};
+  const intl=norm(num);
+  const chats=(typeof _waInbox!=='undefined'&&_waInbox&&_waInbox.chats)||[];
+  const row=chats.find((c)=>{const p=norm(c.phone)||norm(String(c.jid||'').split('@')[0]);return p&&p===intl;});
+  showSection('whatsapp');
+  if(typeof waInboxNotifyOpen==='function')waInboxNotifyOpen(row?row.jid:intl+'@s.whatsapp.net', name||'');
+  return true;
+}
+
 async function crmWhatsApp(id){
   const l=(db.leads||[]).find(x=>String(x.id)===String(id));
   if(!l){toast(__('No phone number for ')+'Lead #'+id,'warn');return;}
-  const ok=await sendWhatsApp(l.phone||'','Lead',l.id);
+  // Open the conversation first so the greeting lands in view. The
+  // send must never fall through to a browser tab (noWeb): a bad
+  // number leaves the chat open, silent — no tab, no error, no log.
+  _crmOpenWaChat(l.phone||'', l.name||'');
+  const ok=await sendWhatsApp(l.phone||'','Lead',l.id,!0);
   if(!ok)return;
   const now=new Date();
   const act={
