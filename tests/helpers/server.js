@@ -48,6 +48,11 @@ async function startServer(opts = {}) {
       ...process.env,
       PORT: String(port),
       DB_FILE: dbFile,
+      // The engine must never see the production session: with no
+      // creds.json in this dir autoStart() returns false, so no second
+      // Baileys connection opens and inbox/media/images all stay
+      // inside `dir` (removed on stop). See wa-auth-dir tests.
+      WA_AUTH_DIR: path.join(dir, 'wa_baileys'),
       NODE_ENV: 'test',
       LOG_LEVEL: 'error',
       ...(opts.env || {})

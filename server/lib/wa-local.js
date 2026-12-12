@@ -25,7 +25,17 @@ const db = require('./db');
 const lidMap = require('./lid-map');
 const mediaAuth = require('./media-auth');
 
-const AUTH_DIR = path.join(__dirname, '..', '..', 'data', 'wa_baileys');
+// Where the engine keeps its linked-device session. Tests spawn the
+// real server (tests/helpers/server.js) and autoStart() runs 2s after
+// boot: pointed at the production dir it would open a SECOND Baileys
+// connection with the live session's creds and write the production
+// inbox.json from a throwaway process. The harness overrides this with
+// WA_AUTH_DIR (no creds there → autoStart bails before start), so the
+// session and the store are never touched by a test run. Production
+// sets no WA_AUTH_DIR → the default below is exactly what shipped.
+const AUTH_DIR = process.env.WA_AUTH_DIR
+  ? path.resolve(process.env.WA_AUTH_DIR)
+  : path.join(__dirname, '..', '..', 'data', 'wa_baileys');
 const RECONNECT_DELAY_MS = 5000;
 const MAX_RECONNECTS = 20;
 // A conversation waits for its picture before answering, so both halves
