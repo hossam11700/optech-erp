@@ -163,28 +163,60 @@ test('frontend: paint pulls each id once, patches in place, one toast on failure
   }
 
   // ── _waMediaFetch: success patches, failure toasts at most once per
-  //    few seconds so five dead images do not bury the screen.
+  //    few seconds so five dead images do not bury the screen — AND
+  //    releases the id for a later attempt. The Set is populated before
+  //    the request (that is what stops repaint loops), and DbClient
+  //    aborts at 30s while the server keeps downloading: three parallel
+  //    photos timed out client-side, stayed in the Set, and rendered as
+  //    blank tiles until a reload (found live on 2026-12-12).
+  //    The contract is asserted behaviourally (how many requests go
+  //    out), not by reading the Set: this slice declares its own
+  //    `_waMediaAsked`, which shadows anything the sandbox passes in.
   const fetchSrc = waSrc.slice(waSrc.indexOf('async function _waMediaFetch('), waSrc.indexOf('// ── Business API panel'));
   {
-    const calls = [];
+    const calls = [];   // tiles patched in place
+    const locals = [];  // actual requests — the retry contract
     const toasts = [];
+    const timers = [];
     const sb = {
-      _waLocal: async () => sb.next,
+      _waLocal: async (p) => { locals.push(p); return sb.next; },
       next: { ok: true, url: '/media/wa/M1.jpg?sig=y' },
       _waMediaPatch: (id, url) => calls.push([id, url]),
       toast: (m, k) => toasts.push([m, k]),
       __: (s) => s,
-      Date
+      Date,
+      setTimeout: (fn, ms) => { timers.push({ fn, ms }); },
+      document: { querySelector: () => (sb.tileGone ? null : { tagName: 'IMG' }) }
     };
     vm.runInNewContext(fetchSrc, sb);
     await (async () => {
       await sb._waMediaFetch('a@s.whatsapp.net', 'M1');
       assert.deepEqual(calls[0], ['M1', '/media/wa/M1.jpg?sig=y'], 'success patches the tile');
+      assert.equal(locals.length, 1, 'and cost exactly one request');
       sb.next = { ok: false, error: 'not connected' };
       await sb._waMediaFetch('a@s.whatsapp.net', 'M2');
       await sb._waMediaFetch('a@s.whatsapp.net', 'M3');
       assert.equal(toasts.length, 1, 'two rapid failures still toast once');
       assert.match(toasts[0][0], /Could not load media/, 'the failure says what failed');
+      assert.equal(timers.length, 2, 'each failure schedules a retry');
+      assert.ok(timers.every(t => t.ms === 5000), 'gated by a 5s cooldown, not a hot loop');
+      assert.equal(locals.length, 3, 'one request per attempt so far');
+
+      // Tile still on screen → the id was released on failure, so the
+      // retry asks AGAIN; the server has had 5s to finish downloading.
+      sb.next = { ok: true, url: '/media/wa/M2.jpg?sig=z' };
+      timers[0].fn();
+      await new Promise((r) => setImmediate(r));
+      assert.equal(locals.length, 4, 'the retry re-requests the same tile');
+      assert.deepEqual(calls[calls.length - 1], ['M2', '/media/wa/M2.jpg?sig=z'], 'and patches it when the bytes arrive');
+
+      // Tile gone (patched, scrolled away, other chat) → the retry
+      // checks the DOM first and never asks for a dead tile.
+      const before = locals.length;
+      sb.tileGone = true;
+      timers[1].fn();
+      await new Promise((r) => setImmediate(r));
+      assert.equal(locals.length, before, 'no fetch for a tile that is no longer on screen');
     })();
   }
 

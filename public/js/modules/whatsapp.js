@@ -236,15 +236,17 @@ function _waInboxRow(c) {
   // number instead — a serial is not something to read.
   const label = c.name || (c.phone ? '+' + c.phone : __('Unknown contact'));
   const sub = c.preview || (c.phone ? '+' + c.phone : (c.source === 'contacts' ? '+' + String(c.jid || '').split('@')[0] : ''));
-  return `<div data-jid="${esc(c.jid)}" onclick="waInboxOpen(this.dataset.jid)"
-      style="display:flex;gap:9px;align-items:center;padding:8px 9px;border-radius:9px;cursor:pointer;background:${active ? '#e8f7ee' : 'transparent'};">
+  // Row colours live in style.css (.wa-row): the selected row's light
+  // background made the name invisible in dark mode, same bug as the
+  // sent bubble (seen in the live screenshot, 2026-12-12).
+  return `<div data-jid="${esc(c.jid)}" onclick="waInboxOpen(this.dataset.jid)" class="wa-row${active ? ' sel' : ''}">
     ${_waInboxAvatar(label, c.avatar, 36)}
     <div style="flex:1;min-width:0;text-align:start;">
-      <div style="display:flex;gap:6px;align-items:baseline;">
-        <span style="flex:1;font-size:13.5px;font-weight:700;color:var(--text-main,#1a241d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(label)}</span>
-        <span style="font-size:10.5px;color:var(--text-muted,#6b7c71);flex:0 0 auto;">${esc(_waInboxTime(c.ts))}</span>
+      <div class="wa-row-top">
+        <span class="wa-row-name">${esc(label)}</span>
+        <span class="wa-row-time">${esc(_waInboxTime(c.ts))}</span>
       </div>
-      <div style="font-size:12.5px;color:var(--text-muted,#6b7c71);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">${esc(sub)}</div>
+      <div class="wa-row-sub">${esc(sub)}</div>
     </div>
     ${c.unread ? `<span title="${__('Unread messages')}" style="min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#25D366;color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}
     ${c.isGroup ? `<span style="font-size:10px;font-weight:700;background:#e8f0fe;color:#1a4fa0;padding:2px 6px;border-radius:999px;flex:0 0 auto;">${__('Group')}</span>` : ''}
@@ -283,10 +285,13 @@ function _waInboxMsgHtml(m) {
   // document already shows its file name — no repeat of the text).
   const caption = media && m.text && media.kind !== 'document'
     ? `<div class="wa-media-caption">${esc(m.text)}</div>` : '';
-  return `<div style="display:flex;justify-content:${mine ? 'flex-end' : 'flex-start'};margin:5px 0;">
-    <div style="max-width:80%;padding:7px 11px 5px;border-radius:${mine ? '10px 10px 3px 10px' : '10px 10px 10px 3px'};background:${mine ? '#dcf8c6' : 'var(--bg-gray,#f1f3f2)'};color:var(--text-main,#1a241d);font-size:13.5px;line-height:1.65;text-align:start;white-space:pre-wrap;word-break:break-word;box-shadow:0 1px 1px rgba(0,0,0,.06);">
+  // Colours live in style.css (.wa-bubble / .wa-msg.mine): inline
+  // theme colours turned near-white in dark mode and sat on the
+  // always-light sent bubble — unreadable (user report, 2026-12-12).
+  return `<div class="wa-msg${mine ? ' mine' : ' other'}">
+    <div class="wa-bubble">
       ${inner}${caption}
-      <div style="margin-top:1px;font-size:10px;color:var(--text-muted,#6b7c71);text-align:end;">${when}${tick ? `<span style="color:${read ? '#34B7F1' : 'rgba(0,0,0,.35)'};font-weight:700;">${tick}</span>` : ''}</div>
+      <div class="wa-bubble-meta">${when}${tick ? `<span class="wa-tick${read ? ' wa-tick-read' : ''}">${tick}</span>` : ''}</div>
     </div>
   </div>`;
 }
@@ -317,8 +322,8 @@ function _waInboxThread() {
     return `<div style="min-height:300px;display:flex;align-items:center;justify-content:center;font-size:13.5px;color:var(--text-muted,#6b7c71);text-align:center;padding:24px;">${__('Open a chat with any number')}</div>`;
   }
   return `<div id="wa-inbox-head" style="display:flex;gap:9px;align-items:center;padding-bottom:9px;border-bottom:1px solid var(--border-color,#e2e8e4);">${_waInboxHead()}</div>
-    <div id="wa-inbox-msgs" style="flex:1;min-height:180px;max-height:330px;overflow-y:auto;padding:8px 2px;">${_waInboxMsgs()}</div>
-    <div style="display:flex;gap:8px;padding-top:9px;border-top:1px solid var(--border-color,#e2e8e4);">
+    <div id="wa-inbox-msgs">${_waInboxMsgs()}</div>
+    <div id="wa-inbox-form">
       <input id="wa-inbox-text" type="text" dir="auto" autocomplete="off" placeholder="${__('Type a message')}"
         onkeydown="if(event.key==='Enter'){waInboxSend();}"
         style="flex:1;min-width:0;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;">
@@ -329,20 +334,21 @@ function _waInboxThread() {
 }
 
 function _waInboxHtml() {
-  return `<div style="display:flex;gap:14px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border-color,#e2e8e4);flex-wrap:wrap;">
-    <div style="flex:0 0 250px;min-width:210px;display:flex;flex-direction:column;border:1px solid var(--border-color,#e2e8e4);border-radius:10px;padding:8px;background:var(--bg-gray,#f8faf9);">
+  // ids only — every dimension lives in style.css (#wa-inbox-*): the
+  // old fixed 250px/370px/330px caps and the 720px page column made
+  // the module tiny on large screens (user report, 2026-12-12).
+  return `<div id="wa-inbox-shell">
+    <div id="wa-inbox-pane">
       <div style="display:flex;gap:7px;margin-bottom:8px;">
         <input id="wa-inbox-new" type="tel" dir="ltr" autocomplete="off" placeholder="${__('Phone number')}"
           onkeydown="if(event.key==='Enter'){waInboxNew();}"
           style="flex:1;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:13px;outline:none;">
         <button class="btn-primary" onclick="waInboxNew()" title="${__('New chat')}"
           style="padding:8px 12px;border-radius:8px;font-size:13px;cursor:pointer;white-space:nowrap;">${__('New chat')}</button>
-        <button id="wa-inbox-readall" onclick="waInboxReadAll()" title="${__('Mark all read')}" aria-label="${__('Mark all read')}"
-          style="padding:8px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;">✓✓</button>
       </div>
-      <div id="wa-inbox-list" style="max-height:370px;overflow-y:auto;">${_waInboxListRows()}</div>
+      <div id="wa-inbox-list">${_waInboxListRows()}</div>
     </div>
-    <div id="wa-inbox-thread" style="flex:1;min-width:260px;display:flex;flex-direction:column;border:1px solid var(--border-color,#e2e8e4);border-radius:10px;padding:10px;background:var(--card-bg,#fff);">
+    <div id="wa-inbox-thread">
       ${_waInboxThread()}
     </div>
   </div>`;
@@ -757,6 +763,17 @@ async function _waMediaFetch(jid, id) {
     _waMediaToastAt = Date.now();
     toast(__('Could not load media'), 'error');
   }
+  // DbClient aborts at 30s while the server keeps downloading three
+  // photos in parallel; the id stays claimed in _waInboxPaintMsgs, so
+  // a timeout used to leave the tile blank until a reload (found live
+  // 2026-12-12). Release it and try again once the server has had
+  // time to finish — but only while the tile is still on screen.
+  _waMediaAsked.delete(id);
+  setTimeout(() => {
+    if (!document.querySelector('[data-wa-media="' + id + '"]')) return;
+    _waMediaAsked.add(id);
+    _waMediaFetch(jid, id);
+  }, 5000);
 }
 
 // Pending tiles are pulled once each per session — including after a
@@ -947,14 +964,14 @@ async function waBizSync() {
 
 function renderWhatsApp(container) {
   container.innerHTML = `
-    <div style="max-width:720px;margin:30px auto;padding:0 16px;">
+    <div id="wa-inbox-wrap">
       <div id="wa-local-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:26px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-local-body">${_waLocalBody()}</div>
       </div>
       <div id="wa-biz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:26px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-biz-body">${_waBizBody()}</div>
       </div>
-      <div style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:30px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);text-align:center;">
+      <div id="wa-launch-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:30px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);text-align:center;">
         <h2 style="margin:0 0 8px;font-size:17px;color:var(--text-main,#1a241d);">${__('WhatsApp Web')}</h2>
         <p style="margin:0 0 20px;font-size:13.5px;line-height:1.7;color:var(--text-muted,#6b7c71);">${__('Everything — chats, files and replies — happens in WhatsApp Web itself. This screen only opens it.')}</p>
         <button class="btn-primary" style="font-size:15px;padding:12px 26px;border-radius:9px;" onclick="waOpenHome()">${__('Open WhatsApp Web')}</button>

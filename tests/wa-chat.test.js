@@ -409,11 +409,14 @@ test('unread: the UI shows the badge, opens clear it, and the sidebar totals it'
   const rw = waSrc.slice(waSrc.indexOf('function renderWhatsApp('));
   assert.match(rw, /_waInboxResyncOpen/, 'section entry re-checks the open chat');
 
-  // ✓✓ button above the list.
+  // The ✓✓ mark-all button was removed on request (2026-12-12): the
+  // function stays (it posts {all:true} and the tests use it as a
+  // slice boundary) but nothing in the inbox UI offers it any more.
   const html = waSrc.slice(waSrc.indexOf('function _waInboxHtml('), waSrc.indexOf('function _waInboxPaintList('));
-  assert.match(html, /waInboxReadAll\(\)/, 'the mark-all button is wired');
+  assert.ok(!/waInboxReadAll\(\)/.test(html), 'the mark-all button is gone from the inbox markup');
+  assert.ok(!/wa-inbox-readall/.test(html), '…and so is its id');
   const all = waSrc.slice(waSrc.indexOf('async function waInboxReadAll('), waSrc.indexOf('function _waInboxResyncOpen('));
-  assert.match(all, /\{ all: true \}/, 'it clears every chat in one call');
+  assert.match(all, /\{ all: true \}/, 'the function still clears every chat in one call');
 
   // The badge must be right before anyone opens the section: the list
   // loads once on sign-in and the stream keeps it fresh — no polling.

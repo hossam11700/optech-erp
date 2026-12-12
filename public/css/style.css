@@ -1179,6 +1179,203 @@ body.dark-mode #ai-float-window textarea {
     white-space: pre-wrap;
     word-break: break-word;
 }
+
+/* ── WhatsApp inbox: the module spans the page (the old 720px column
+   and fixed 250/330/370px caps left it tiny on large monitors), and
+   the panes size themselves from the viewport with clamp(). Bubbles
+   carry their own colors here: the sent bubble is always a light
+   WhatsApp green with DARK ink in light mode and WhatsApp's deep
+   green (#005c4b) with light ink in dark mode — the old inline
+   var(--text-main) went near-white on #dcf8c6 and the text vanished. */
+#wa-inbox-wrap {
+    width: 100%;
+    max-width: none;
+    margin: 26px auto 0;
+    padding: 0 24px;
+    box-sizing: border-box;
+}
+/* The launcher panels stay readable when the page widens; the local
+   card holds the inbox so it takes the full width. */
+#wa-biz-card,
+#wa-launch-card {
+    max-width: 940px;
+    margin-left: auto;
+    margin-right: auto;
+}
+#wa-inbox-shell {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    align-items: stretch;
+    margin-top: 6px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border-color, #e2e8e4);
+    min-height: 440px;
+    height: clamp(500px, calc(100vh - 300px), 940px);
+}
+#wa-inbox-pane {
+    flex: 0 0 clamp(250px, 26vw, 380px);
+    min-width: 250px;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border-color, #e2e8e4);
+    border-radius: 10px;
+    padding: 10px;
+    background: var(--bg-gray, #f8faf9);
+    /* The row's height bounds the pane: without this the chat list's
+       content height (13728px of rows) becomes the flex line's cross
+       size and the whole pane grows past the shell (found live). */
+    max-height: 100%;
+    min-height: 320px;
+}
+#wa-inbox-thread {
+    flex: 1 1 360px;
+    min-width: 320px;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border-color, #e2e8e4);
+    border-radius: 10px;
+    padding: 12px;
+    background: var(--card-bg, #fff);
+    max-height: 100%;
+    min-height: 320px;
+}
+#wa-inbox-list {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+#wa-inbox-msgs {
+    flex: 1 1 0;
+    min-height: 160px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 10px 4px;
+}
+#wa-inbox-form {
+    display: flex;
+    gap: 8px;
+    padding-top: 10px;
+    margin-top: 4px;
+    border-top: 1px solid var(--border-color, #e2e8e4);
+}
+/* The container lives on #wa-local-body — its width IS the pane row's
+   width (the card's padding is already inside it), and a container
+   cannot restyle itself, so the shell must be a descendant. Two panes
+   need pane(clamp 250-380) + gap + thread-min 320 ≈ 600px; below
+   that they stack with both lists bounded — a wide window is not
+   enough when the card's own padding eats the room (found live:
+   577px available → the list wrapped and grew to 13740px). */
+#wa-local-body {
+    container-type: inline-size;
+}
+@container (max-width: 600px) {
+    #wa-inbox-shell { height: auto; min-height: 0; }
+    #wa-inbox-pane { flex: 1 1 100%; max-height: 360px; }
+    #wa-inbox-list { max-height: 250px; }
+    #wa-inbox-thread { flex: 1 1 100%; min-height: 420px; max-height: none; }
+    #wa-inbox-msgs { max-height: 55vh; }
+}
+@media (max-width: 900px) {
+    #wa-inbox-wrap { padding: 0 12px; }
+    #wa-inbox-shell { height: auto; }
+    #wa-inbox-pane { flex: 1 1 100%; }
+    #wa-inbox-thread { flex: 1 1 100%; }
+    #wa-inbox-list { max-height: 300px; }
+    #wa-inbox-msgs { min-height: 320px; }
+}
+
+/* Chat-list rows: the selected row used a light background with the
+   theme's text colour, so the contact's name vanished in dark mode. */
+.wa-row {
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    padding: 8px 9px;
+    border-radius: 9px;
+    cursor: pointer;
+    background: transparent;
+}
+.wa-row.sel { background: #e8f7ee; }
+.wa-row-top {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+}
+.wa-row-name {
+    flex: 1;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--text-main, #1a241d);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.wa-row-time {
+    font-size: 10.5px;
+    color: var(--text-muted, #6b7c71);
+    flex: 0 0 auto;
+}
+.wa-row-sub {
+    font-size: 12.5px;
+    color: var(--text-muted, #6b7c71);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 2px;
+}
+.wa-row.sel .wa-row-name { color: #123326; }
+.wa-row.sel .wa-row-sub,
+.wa-row.sel .wa-row-time { color: #4a6b58; }
+body.dark-mode .wa-row.sel { background: #163527; }
+body.dark-mode .wa-row.sel .wa-row-name { color: #eafff5; }
+body.dark-mode .wa-row.sel .wa-row-sub,
+body.dark-mode .wa-row.sel .wa-row-time { color: #9cc3ae; }
+
+/* Message bubbles — colors live here, never inline (see above). */
+.wa-msg {
+    display: flex;
+    margin: 5px 0;
+}
+.wa-msg.mine { justify-content: flex-end; }
+.wa-msg.other { justify-content: flex-start; }
+.wa-bubble {
+    max-width: 80%;
+    padding: 7px 11px 5px;
+    border-radius: 10px 10px 10px 3px;
+    background: var(--bg-gray, #f1f3f2);
+    color: var(--text-main, #1a241d);
+    font-size: 13.5px;
+    line-height: 1.65;
+    text-align: start;
+    white-space: pre-wrap;
+    word-break: break-word;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, .06);
+}
+.wa-msg.mine .wa-bubble {
+    background: #dcf8c6;
+    color: #12281c;
+    border-radius: 10px 10px 3px 10px;
+}
+.wa-bubble-meta {
+    margin-top: 1px;
+    font-size: 10px;
+    color: var(--text-muted, #6b7c71);
+    text-align: end;
+}
+.wa-msg.mine .wa-bubble-meta { color: rgba(0, 0, 0, .5); }
+.wa-bubble .wa-tick { font-weight: 700; }
+.wa-bubble .wa-tick-read { color: #34B7F1; }
+.wa-msg.mine .wa-bubble .wa-tick:not(.wa-tick-read) { color: rgba(0, 0, 0, .45); }
+body.dark-mode .wa-msg.mine .wa-bubble {
+    background: #005c4b;
+    color: #eafff5;
+}
+body.dark-mode .wa-msg.mine .wa-bubble-meta { color: rgba(255, 255, 255, .65); }
+body.dark-mode .wa-msg.mine .wa-bubble .wa-tick:not(.wa-tick-read) { color: rgba(255, 255, 255, .7); }
+body.dark-mode .wa-media-img.wa-media-pending { background: #1c2b23; }
+body.dark-mode .wa-media-doc { background: rgba(255, 255, 255, .08); }
 .notif-content { flex: 1; min-width: 0; }
 .notif-title {
     font-size: 13px;
