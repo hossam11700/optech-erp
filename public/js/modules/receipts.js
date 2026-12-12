@@ -142,7 +142,13 @@ async function recSaveAndPrint(){
     // Mobile wizard: saving ends the flow — close the sheet and confirm.
     if(window.matchMedia('(max-width:768px)').matches){ toast(__('Receipt saved')); closeModalShell(); }
     _lss('printReceiptData', JSON.stringify(rec));
-    _printViaFrame('print/Cash-Receipt.html', rec.id);
+    // Title the print like invoices do — the save-as-PDF dialog reads
+    // document.title, so without this the receipt saved as
+    // "OPTECH ERP v2.pdf" while an invoice saved as "Ahmed_INV-...pdf".
+    const client=(rec.from||__('Unknown')).trim().replace(/\s+/g,'_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g,'');
+    const num=(rec.id||'000').replace(/\//g,'-');
+    const date=(rec.date||'').replace(/-/g,'').replace(/\//g,'');
+    _printViaFrame('print/Cash-Receipt.html', rec.id, client+'_REC-'+num+'_'+date);
     }finally{ recSaveAndPrint._busy=false; }
 }
 // Manual print fallback: open the filled template in a new tab (print=false),

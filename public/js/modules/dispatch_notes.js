@@ -447,7 +447,12 @@ async function dispatchSaveAndPrint() {
   }
   await _pushDispatch(rec);
   _lss('printDispatchData', JSON.stringify(rec));
-  _printViaFrame('print/Dispatch-Note.html', rec.id);
+  // Same title treatment as invoices/receipts (see recSaveAndPrint):
+  // the saved PDF is named after document.title at print time.
+  var dest=(rec.destination||rec.warehouse||'DN').trim().replace(/\s+/g,'_').replace(/[^a-zA-Z0-9_\u0600-\u06FF]/g,'');
+  var num=(rec.id||'DISP').replace(/\//g,'-');
+  var date=(rec.date||'').replace(/-/g,'').replace(/\//g,'');
+  _printViaFrame('print/Dispatch-Note.html', rec.id, dest+'_'+num+'_'+date);
   }finally{ dispatchSaveAndPrint._busy=false; }
 }
 
