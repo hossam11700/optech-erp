@@ -55,7 +55,22 @@
    ```
    خذ رابط `https://….trycloudflare.com` من مخرجات النفق وضعه في **Callback URL** بهذا الشكل: `https://….trycloudflare.com/api/wa-business/webhook`.
    - للتأكد قبل الربط: افتح `https://….trycloudflare.com/api/wa-business/webhook?hub.mode=subscribe&hub.verify_token=<نفس الـVerify token>&hub.challenge=123` — يجب أن يرجع `123`، وأي مسار آخر يرجع 404.
-   - **تنبيه**: النفق السريع (quick tunnel) يغيّر الرابط مع كل إعادة تشغيل — حدّث الـCallback URL في Meta كل مرة. الرابط الثابت يحتاج Named Tunnel + حساب Cloudflare ودومين. والعمليان (البروكسي + النفق) يحتاجان إعادة تشغيل بعد إعادة إقلاع الجهاز.
+   - **تنبيه**: النفق السريع (quick tunnel) يغيّر الرابط مع كل إعادة تشغيل — حدّث الـCallback URL في Meta كل مرة. الرابط الثابت يحتاج Named Tunnel + حساب Cloudflare ودومين. والعمليان (البروكسي + النفق) يحتاجان إعادة تشغيل بعد إعادة إقلاع الجهاز (أو ثبّتهما كخدمتين دائمتين كما يلي).
+
+#### التشغيل الدائم (launchd) — مثبّت على هذا الجهاز
+خدمتان تبدآن مع تسجيل الدخول وتُعادان تلقائياً لو وقعتا، مثل `com.optech.erp`:
+- `com.optech.wa-webhook-proxy` → `node server/webhook-proxy.js` (المنفذ 3001)
+- `com.optech.wa-cloudflared` → `cloudflared tunnel --url http://127.0.0.1:3001 --no-autoupdate`
+
+القوالب في `scripts/launchd/` وتُنسخ إلى `~/Library/LaunchAgents/` ثم:
+```bash
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.optech.wa-webhook-proxy.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.optech.wa-cloudflared.plist
+```
+- **اللوجات**: البروكسي في `logs/wa-webhook-proxy-stdout.log` و`-stderr.log` (داخل المشروع)، والنفق في `~/Library/Logs/optech/cloudflared.log` — **خارج مجلد Downloads عمداً**: macOS (TCC) يمنع binary الـ`cloudflared` من فتح ملفات في Downloads، فيفشل launchd بـ`EX_CONFIG 78` مع `Unable to open stdout path … Operation not permitted`. (الـ`node` مسموح له هناك بفضل خدمة الـERP.)
+- **الرابط العام الحالي** (يتغيّر مع كل إعادة تشغيل للنفق): `scripts/wa-tunnel-url.sh` — يطبع الـCallback URL الجاهز للصق في Meta.
+- إعادة التشغيل: `launchctl kickstart -k gui/$(id -u)/com.optech.wa-cloudflared` (والبروكسي بنفس الاسم) — **بعدها حدّث الـCallback URL في Meta**.
+- الإيقاف: `launchctl bootout gui/$(id -u)/com.optech.wa-cloudflared`. ولو لزم إعادة تحميل بعد فشل: `bootout` ثم `bootstrap` من جديد (launchd يحتفظ بحالة الفشل للـlabel).
 
 ### 6) App Secret + Business Account ID
 1. **Settings → Basic** → انسخ **App Secret** (الحقل الرابع في النظام).

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.optech.wa-webhook-proxy</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/hossa/.local/bin/node</string>
+        <string>/Users/hossa/Downloads/optech-erp/server/webhook-proxy.js</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/hossa/Downloads/optech-erp</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>WA_PROXY_PORT</key>
+        <string>3001</string>
+        <key>WA_PROXY_HOST</key>
+        <string>127.0.0.1</string>
+        <key>WA_PROXY_TARGET</key>
+        <string>http://127.0.0.1:3000</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/Users/hossa/Downloads/optech-erp/logs/wa-webhook-proxy-stdout.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/hossa/Downloads/optech-erp/logs/wa-webhook-proxy-stderr.log</string>
+</dict>
+</plist>
