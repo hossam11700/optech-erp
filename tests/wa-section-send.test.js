@@ -211,5 +211,5 @@ test('i18n: every new send string has Arabic', () => {
   const html = read('public', 'index.html');
   assert.match(html, /js\/main\.js\?v=20261212/, 'main.js cache-busted');
   assert.match(html, /modules\/purchase_orders\.js\?v=20261211/, 'purchase_orders.js cache-busted');
-  assert.match(html, /modules\/customers\.js\?v=20261212/, 'customers.js cache-busted');
+  assert.match(html, /modules\/customers\.js\?v=20261213/, 'customers.js cache-busted');
 });

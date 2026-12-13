@@ -66,7 +66,9 @@ test('bell: only a live incoming message rings it — one short line of preview'
   // Runs the real handler in a sandbox: photo + name + preview travel
   // together; your own sends, on-screen chats and non-message events
   // stay silent; the preview collapses to a single 80-char line.
-  const evSrc = waSrc.slice(waSrc.indexOf('function _waInboxEvent('), waSrc.indexOf('// ── Business API panel'));
+  // The label helper ships with the handler now — include its real
+  // source so the sandbox sees the same function the page runs.
+  const evSrc = waSrc.slice(waSrc.indexOf('function _waCustomerLabels('), waSrc.indexOf('// ── Business API panel'));
   const calls = [];
   const sandbox = {
     _waInbox: {

@@ -1286,6 +1286,32 @@ body.dark-mode #ai-float-window textarea {
     #wa-inbox-msgs { min-height: 320px; }
 }
 
+/* Customer labels: small chips under the customer's name in the
+   Customers table, and the same text rides in the WhatsApp bell. */
+.cust-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+.cust-label {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.7;
+    background: #e8f7ee;
+    color: #12603a;
+    border: 1px solid #bfe6cd;
+    white-space: nowrap;
+}
+body.dark-mode .cust-label {
+    background: #163527;
+    color: #9cc3ae;
+    border-color: #26503b;
+}
+
 /* Chat-list rows: the selected row used a light background with the
    theme's text colour, so the contact's name vanished in dark mode. */
 .wa-row {

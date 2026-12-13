@@ -659,6 +659,20 @@ function waInboxNotifyOpen(jid, name) {
 
 // Everything the `chat` stream pushes: history refresh, a new message in
 // some thread, a delivery tick, or hydrated avatars.
+// The customer's labels ride in the bell next to their name (phase 1a).
+// Phones match in either direction: a local 01… record and an
+// international 201… thread are the same person, so compare digit
+// suffixes and never trust formatting. Short numbers are not matched.
+function _waCustomerLabels(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 8 || typeof db === 'undefined' || !db || !Array.isArray(db.customers)) return [];
+  const hit = db.customers.find((c) => {
+    const p = String((c && c.phone) || '').replace(/\D/g, '');
+    return p.length >= 8 && (p === digits || p.endsWith(digits) || digits.endsWith(p));
+  });
+  return hit && Array.isArray(hit.labels) ? hit.labels.filter(Boolean) : [];
+}
+
 function _waInboxEvent(d) {
   if (!d) return;
   if (Array.isArray(d.avatars)) {
@@ -698,7 +712,10 @@ function _waInboxEvent(d) {
   // and never the chat that is on screen: it is being read as it
   // lands, so ringing again would only be noise.
   if (d.msg && !d.msg.fromMe && !onScreen && typeof addNotification === 'function') {
-    const who = d.name || row.name || d.phone || __('Unknown contact');
+    // Name + labels (when the customer has them) + the message itself:
+    // "Ahmed Ramadan · VIP, جملة" — the name stays first, always.
+    const labels = _waCustomerLabels(d.phone || row.phone);
+    const who = (d.name || row.name || d.phone || __('Unknown contact')) + (labels.length ? ' · ' + labels.join(', ') : '');
     const raw = String(d.preview || d.msg.text || d.msg.label || '').replace(/\s+/g, ' ').trim();
     addNotification('whatsapp', who, raw.length > 80 ? raw.slice(0, 79) + '…' : raw,
       'whatsapp:' + d.jid, row.avatar || '');

@@ -1,5 +1,7 @@
 (function() {
   window._LANG_AR = {
+    "Labels": "التصنيفات",
+    "Labels (comma separated)": "التصنيفات (مفصولة بفواصل)",
     "Purchase Costs": "المشتريات",
     "CRM": "إدارة العملاء",
     "Pipeline": "مسار المبيعات",
