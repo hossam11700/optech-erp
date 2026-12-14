@@ -121,6 +121,7 @@ test('voice frontend: mic button, recorder, upload, i18n, cache-bust', () => {
   assert.match(form, /waVoiceToggle\(\)/, '…wired to the recorder');
   const rec = waSrc.slice(waSrc.indexOf('async function waVoiceToggle('), waSrc.indexOf('// ── Business API panel'));
   assert.match(rec, /getUserMedia\(\{ audio: true \}\)/, 'asks for the microphone');
+  assert.match(rec, /Promise\.race\(\[/, 'the mic request is raced with a timeout (embedded browsers hang it)');
   assert.match(rec, /new MediaRecorder\(/, 'records with MediaRecorder');
   assert.match(rec, /\/send-voice/, 'uploads to the voice route');
   assert.match(rec, /FileReader|btoa/, 'the blob becomes base64');

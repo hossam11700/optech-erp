@@ -116,6 +116,23 @@ test('campaign runner: stop never sends the remaining recipients', async () => {
   assert.ok(c.recipients.slice(1).every((r) => r.status === 'skipped'), 'the rest are marked skipped, not sent');
 });
 
+test('campaign runner: duplicate phones are sent once (found live)', async () => {
+  const wa = fakeWaLocal();
+  const runner = makeRunner(wa, fakeDb());
+  const c = runner.startCampaign({
+    recipients: [
+      { phone: '201121450646', name: 'Customer A' },
+      { phone: '201121450646', name: 'Customer B (same number)' },
+      { phone: '201000000001', name: 'C' }
+    ],
+    text: 'promo'
+  });
+  await runner.whenIdle(c.id);
+  assert.equal(wa.calls.length, 2, 'the shared number is sent once, not twice');
+  assert.equal(c.recipients.length, 2, 'the campaign counts unique recipients');
+  assert.deepEqual(c.recipients.map((r) => r.phone), ['201121450646', '201000000001'], 'first name wins, order preserved');
+});
+
 test('campaign runner: image and document use their own senders', async () => {
   const wa = fakeWaLocal();
   const runner = makeRunner(wa, fakeDb());

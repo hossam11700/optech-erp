@@ -531,7 +531,13 @@ async function waVoiceToggle() {
     toast(__('Voice recording is not supported in this browser'), 'error'); return;
   }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // Some embedded browsers never settle getUserMedia (they hang with
+    // no prompt instead of denying) — race it with a timeout so the
+    // user always gets a clear answer instead of a silent dead button.
+    const stream = await Promise.race([
+      navigator.mediaDevices.getUserMedia({ audio: true }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('mic-timeout')), 8000))
+    ]);
     _waVoice.stream = stream;
     const mime = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
       .find((m) => MediaRecorder.isTypeSupported(m)) || '';
@@ -1183,9 +1189,15 @@ async function waCampaignSend() {
   const delaySec = Math.min(30, Math.max(2, Number((document.getElementById('wa-camp-delay') || {}).value) || 5));
   const productId = String((document.getElementById('wa-camp-product') || {}).value || '');
   const product = ((typeof db !== 'undefined' && db.inventory) || []).find((p) => String(p.id) === productId);
-  const recipients = _waCampCustomers()
-    .filter((c) => _waCamp.sel.has(String(c.phone).replace(/\D/g, '')))
-    .map((c) => ({ phone: String(c.phone).replace(/\D/g, ''), name: c.name || '' }));
+  const recipients = [];
+  const seenPhones = new Set();
+  for (const c of _waCampCustomers()) {
+    const phone = String(c.phone).replace(/\D/g, '');
+    // Dedupe by phone: two customers sharing a number get it once.
+    if (!_waCamp.sel.has(phone) || seenPhones.has(phone)) continue;
+    seenPhones.add(phone);
+    recipients.push({ phone, name: c.name || '' });
+  }
   const body = { recipients, text, delayMs: delaySec * 1000 };
   if (product) body.image = String(product.imgBase64 || '');
   const r = await DbClient.fetch('/api/wa-local/campaigns', {

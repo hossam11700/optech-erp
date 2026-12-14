@@ -103,11 +103,19 @@ function createCampaignRunner({ waLocal, db, sleep }) {
       failed: 0,
       created: new Date().toISOString(),
       finishedAt: null,
-      recipients: recipients.map((r) => ({
-        phone: String((r && (r.phone || r.to)) || ''),
-        name: String((r && r.name) || ''),
-        status: 'pending'
-      }))
+      recipients: (() => {
+        // Dedupe by phone, first name wins: two customers sharing a
+        // number must get the promotion ONCE, not twice.
+        const seen = new Set();
+        const out = [];
+        for (const r of recipients) {
+          const phone = String((r && (r.phone || r.to)) || '');
+          if (seen.has(phone)) continue;
+          seen.add(phone);
+          out.push({ phone, name: String((r && r.name) || ''), status: 'pending' });
+        }
+        return out;
+      })()
     };
     Promise.resolve(db.insert('wa_campaigns', publicCampaign(c))).catch(() => {});
     running.set(c.id, { cancel: false });
