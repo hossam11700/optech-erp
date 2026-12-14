@@ -966,3 +966,7 @@ router.post('/confirm', aiLimiter, requireAdmin, async (req, res) => {
 });
 
 module.exports = router;
+// Shared with the WhatsApp assistant (server/lib/wa-ai.js): the same
+// JSON-tool executor and config resolution, no duplicated logic.
+module.exports.executeTool = executeTool;
+module.exports.getAiConfig = getAiConfig;

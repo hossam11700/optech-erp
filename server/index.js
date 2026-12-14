@@ -174,6 +174,7 @@ app.use('/api/images', require('./routes/images'));
 app.use('/api/wa-business', require('./routes/wa-business'));
 app.use('/api/wa-local', require('./routes/wa-local'));
 app.use('/api/wa-local/campaigns', require('./routes/wa-campaign'));
+app.use('/api/wa-ai', require('./routes/wa-ai'));
 // Resume the linked device on boot: without this a restart silently
 // stops incoming messages until someone presses Start again.
 setTimeout(() => { try { require('./lib/wa-local').autoStart(); } catch (_) {} }, 2000);

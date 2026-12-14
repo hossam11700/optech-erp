@@ -333,6 +333,11 @@ function _waInboxThread() {
       <button onclick="waVoiceCancel()" title="${__('Cancel')}"
         style="padding:6px 12px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:transparent;color:var(--text-main,#1a241d);font-size:12.5px;cursor:pointer;">${__('Cancel')}</button>
     </div>
+    <div id="wa-ai-action" style="display:none;align-items:center;gap:10px;padding:8px 10px;margin-top:6px;border:1px solid #d9c8f5;background:rgba(124,58,237,.07);border-radius:9px;">
+      <span style="font-size:12px;color:var(--text-main,#1a241d);flex:1;" id="wa-ai-action-text"></span>
+      <button id="wa-ai-apply" onclick="waAiApply()" style="padding:6px 12px;border:none;border-radius:7px;background:#7c3aed;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">${__('Apply action')}</button>
+      <button onclick="_waAiDismissAction()" style="padding:6px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:transparent;color:var(--text-main,#1a241d);font-size:12px;cursor:pointer;">${__('Dismiss')}</button>
+    </div>
     <div id="wa-inbox-form">
       <input id="wa-inbox-text" type="text" dir="auto" autocomplete="off" placeholder="${__('Type a message')}"
         onkeydown="if(event.key==='Enter'){waInboxSend();}"
@@ -341,6 +346,8 @@ function _waInboxThread() {
         style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('package')}</button>
       <button id="wa-voice-btn" onclick="waVoiceToggle()" title="${__('Record voice note')}" aria-label="${__('Record voice note')}"
         style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('mic')}</button>
+      <button id="wa-ai-suggest-btn" onclick="waAiSuggest()" title="${__('Suggest reply')}" aria-label="${__('Suggest reply')}"
+        style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:#7c3aed;cursor:pointer;display:flex;align-items:center;">${icon('sparkles')}</button>
       <button class="btn-primary" onclick="waInboxSend()" style="padding:9px 18px;border-radius:8px;font-size:13.5px;cursor:pointer;">${__('Send')}</button>
     </div>`;
 }
@@ -1254,6 +1261,89 @@ function waCampaignShow(id) {
   });
 }
 
+// ── AI assistant: draft replies and proposed CRM actions ────────────
+// The model only DRAFTS here: the reply lands in the composer for the
+// user to review and send with the normal Send button, and a CRM action
+// (quotation/lead/customer) is executed only after Apply is clicked.
+const _waAi = { action: null, busy: false };
+
+async function waAiLoadConfig() {
+  const r = await DbClient.fetch('/api/wa-ai/config');
+  if (!r || !r.ok) return;
+  const mode = document.getElementById('wa-ai-mode');
+  if (mode) mode.value = r.mode || 'off';
+  const prompt = document.getElementById('wa-ai-prompt');
+  if (prompt && !prompt.value) prompt.value = r.systemPrompt || '';
+  const st = document.getElementById('wa-ai-status');
+  if (st) st.textContent = r.mode === 'auto' ? __('Auto-reply is ON: the assistant answers incoming 1:1 messages') : __('Drafts appear in your composer for review before anything is sent.');
+}
+
+async function waAiSaveConfig() {
+  const mode = (document.getElementById('wa-ai-mode') || {}).value || 'off';
+  const systemPrompt = String((document.getElementById('wa-ai-prompt') || {}).value || '');
+  const r = await DbClient.fetch('/api/wa-ai/config', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ mode, systemPrompt })
+  });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not save settings'), 'error'); return; }
+  toast(__('AI mode saved'), 'success');
+  waAiLoadConfig();
+}
+
+async function waAiSuggest() {
+  if (!_waInbox.jid) { toast(__('Open a chat with any number'), 'warn'); return; }
+  if (_waAi.busy) return;
+  _waAi.busy = true;
+  const btn = document.getElementById('wa-ai-suggest-btn');
+  if (btn) btn.style.opacity = '.45';
+  try {
+    const r = await DbClient.fetch('/api/wa-ai/suggest', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jid: _waInbox.jid })
+    });
+    if (!r || !r.ok) { toast((r && r.error) || __('Could not generate a reply'), 'error'); return; }
+    const input = document.getElementById('wa-inbox-text');
+    if (input) {
+      input.value = r.reply || '';
+      input.focus();
+    }
+    _waAi.action = r.action || null;
+    _waAiPaintAction();
+    if (!r.action) toast(__('Draft ready — review and send'), 'success');
+  } finally {
+    _waAi.busy = false;
+    if (btn) btn.style.opacity = '';
+  }
+}
+
+function _waAiPaintAction() {
+  const bar = document.getElementById('wa-ai-action');
+  if (!bar) return;
+  if (!_waAi.action) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+  const txt = document.getElementById('wa-ai-action-text');
+  if (txt) txt.textContent = __('The AI wants to create') + ': ' + _waAi.action.tool + ' — ' + __('review the draft, then apply if you agree');
+}
+
+function _waAiDismissAction() {
+  _waAi.action = null;
+  _waAiPaintAction();
+}
+
+async function waAiApply() {
+  if (!_waAi.action) return;
+  const action = _waAi.action;
+  const r = await DbClient.fetch('/api/wa-ai/apply', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tool: action.tool, params: action.params || {} })
+  });
+  if (!r || !r.ok) { toast((r && r.error) || __('Action failed'), 'error'); return; }
+  toast(r.message || __('Action applied'), 'success');
+  _waAiDismissAction();
+  if (typeof loadCollection === 'function') loadCollection('leads');
+  if (typeof loadCollection === 'function') loadCollection('quotations');
+}
+
 function renderWhatsApp(container) {
   container.innerHTML = `
     <div id="wa-inbox-wrap">
@@ -1317,6 +1407,25 @@ function renderWhatsApp(container) {
 
         <div id="wa-camp-history" style="margin-top:14px;"></div>
       </div>
+      <div id="wa-ai-card" class="wa-camp-card">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#7c3aed,#25D366);display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 40px;">${icon('sparkles')}</div>
+          <div style="flex:1;min-width:200px;text-align:start;">
+            <div style="font-size:15px;font-weight:700;color:var(--text-main,#1a241d);">${__('AI assistant')}</div>
+            <div style="font-size:12px;color:var(--text-muted,#6b7c71);margin-top:2px;">${__('Draft replies, follow-ups and order confirmations in your CRM')}</div>
+          </div>
+          <select id="wa-ai-mode" onchange="waAiSaveConfig()"
+            style="padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;">
+            <option value="off">${__('Off')}</option>
+            <option value="suggest">${__('Suggest replies')}</option>
+            <option value="auto">${__('Auto-reply')}</option>
+          </select>
+          <button class="btn-primary" onclick="waAiSaveConfig()" style="padding:8px 14px;border-radius:8px;font-size:12.5px;cursor:pointer;">${__('Save settings')}</button>
+        </div>
+        <textarea id="wa-ai-prompt" rows="2" dir="auto" placeholder="${__('AI instructions for your business')}"
+          style="width:100%;box-sizing:border-box;margin-top:12px;padding:10px 12px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:12.5px;outline:none;resize:vertical;font-family:inherit;"></textarea>
+        <div id="wa-ai-status" style="font-size:11.5px;color:var(--text-muted,#6b7c71);margin-top:6px;"></div>
+      </div>
       <div id="wa-biz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:26px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-biz-body">${_waBizBody()}</div>
       </div>
@@ -1337,6 +1446,7 @@ function renderWhatsApp(container) {
     </div>`;
   waBizReload();
   waCampaignsLoad();
+  waAiLoadConfig();
   waLocalLoad().then(_waLocalPaint).then(() => {
     _waInboxResyncOpen();
     // A chat requested from a bell click or the CRM while we were
