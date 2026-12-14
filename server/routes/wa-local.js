@@ -208,6 +208,46 @@ router.post('/send', requireWa, async (req, res) => {
   }
 });
 
+// Voice notes: the browser records webm/opus (Chrome) or mp4 (Safari),
+// the lib transcodes to ogg/opus and sends with ptt:true so the phone
+// shows a real voice-note bubble. Same auth and logging as /send.
+router.post('/send-voice', requireWa, async (req, res) => {
+  const { to, text, jid, seconds } = req.body || {};
+  const target = String(jid || to || '').trim();
+  if (!target) return res.status(400).json({ ok: false, error: 'A valid phone number is required' });
+  const audio = req.body && req.body.audio;
+  if (!audio || typeof audio !== 'object' || typeof audio.data !== 'string' || !audio.data.length) {
+    return res.status(400).json({ ok: false, error: 'A valid voice note is required' });
+  }
+  if (String(audio.data).length > 22 * 1024 * 1024) {
+    return res.status(400).json({ ok: false, error: 'Voice note too large' });
+  }
+  try {
+    const r = await waLocal.sendVoice(target, audio, seconds);
+    try {
+      await db.insert('whatsapp_messages', {
+        direction: 'out',
+        type: 'audio',
+        from: '',
+        to: target.includes('@') ? target : waLocal.normalizePhone(target),
+        text: String(text || '🎤'),
+        waMessageId: r.waMessageId,
+        timestamp: new Date().toISOString(),
+        status: 'sent',
+        engine: 'local'
+      });
+      const col = db.collection('whatsapp_messages');
+      if (col.length > MAX_MESSAGES) {
+        col.splice(0, col.length - MAX_MESSAGES);
+        await db.write();
+      }
+    } catch (e) { logger.error('wa-local.outbound.persist', e.message); }
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
 router.get('/messages', (req, res) => {
   const limit = Math.min(parseInt(req.query.limit, 10) || 30, 200);
   const col = db.collection('whatsapp_messages');

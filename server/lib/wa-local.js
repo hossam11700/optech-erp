@@ -1198,11 +1198,74 @@ async function sendDocument(to, doc, caption) {
   return { waMessageId: id };
 }
 
+// ── Voice notes (send) ──────────────────────────────────────────────
+// The browser's MediaRecorder produces webm/opus (Chrome) or mp4
+// (Safari); WhatsApp renders a real voice-note bubble only for ogg/opus
+// with ptt:true, so the server transcodes through ffmpeg. launchd's
+// PATH is /usr/bin:/bin:/usr/sbin:/sbin — a bare "ffmpeg" would never
+// be found there, hence the explicit homebrew default (env-overridable).
+const FFMPEG = process.env.FFMPEG_PATH
+  || (fs.existsSync('/opt/homebrew/bin/ffmpeg') ? '/opt/homebrew/bin/ffmpeg' : 'ffmpeg');
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const execFileP = promisify(execFile);
+
+// ogg/opus passes through untouched; everything else is converted and
+// the temp dir is always removed. Exported for the functional test.
+async function _voiceToOgg(buf, mime) {
+  const m = String(mime || '').toLowerCase();
+  if (/ogg|oga|opus/.test(m)) return { buf, mime: 'audio/ogg; codecs=opus' };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wa-voice-'));
+  try {
+    const ext = (m.split('/')[1] || 'webm').split(';')[0].replace(/[^a-z0-9]/g, '') || 'webm';
+    const input = path.join(dir, 'in.' + ext);
+    const output = path.join(dir, 'out.ogg');
+    fs.writeFileSync(input, buf, { mode: 0o600 });
+    await execFileP(FFMPEG, ['-y', '-i', input, '-c:a', 'libopus', '-b:a', '32k', output], { timeout: 30000 });
+    return { buf: fs.readFileSync(output), mime: 'audio/ogg; codecs=opus' };
+  } finally {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {}
+  }
+}
+
+async function sendVoice(to, audio, seconds) {
+  if (!S.sock || S.state !== 'connected') throw new Error('Local WhatsApp is not connected');
+  const raw = String(to || '').trim();
+  const jid = raw.includes('@') ? raw : normalizePhone(raw) + '@s.whatsapp.net';
+  if (!jid.split('@')[0]) throw new Error('A valid phone number is required');
+  let buf = null;
+  try { buf = Buffer.from(String((audio && audio.data) || ''), 'base64'); } catch (_) { buf = null; }
+  if (!buf || !buf.length) throw new Error('A valid voice note is required');
+  if (buf.length > 16 * 1024 * 1024) throw new Error('Voice note too large');
+  const conv = await _voiceToOgg(buf, (audio && audio.mime) || 'audio/webm');
+  const sec = Math.max(0, Math.min(3600, Math.round(Number(seconds) || 0))) || undefined;
+  const res = await S.sock.sendMessage(jid, { audio: conv.buf, mimetype: conv.mime, ptt: true, seconds: sec });
+  const id = (res && res.key && res.key.id) || '';
+  const rec = addThreadMessage({
+    key: { remoteJid: jid, fromMe: true, id },
+    messageTimestamp: Math.floor(Date.now() / 1000),
+    message: { audioMessage: { mimetype: conv.mime, seconds: sec || 0, ptt: true } }
+  });
+  if (rec && rec.media) {
+    try {
+      const dir = path.join(AUTH_DIR, '..', 'wa_media');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = 'sent-' + (id || String(Date.now())) + '.ogg';
+      fs.writeFileSync(path.join(dir, file), conv.buf, { mode: 0o600 });
+      rec.media.url = '/media/wa/' + file;
+      saveInbox();
+    } catch (e) { logger.warn('wa-local.voice.cache.failed', e.message); }
+  }
+  emitChat(chatEvent(jid, rec));
+  return { waMessageId: id };
+}
+
 module.exports = {
   start, stop, status, sendText, normalizePhone, extractText,
   onState, onMessage, onStatus, onChat,
   pickName, getChats, getThread, getChatInfo,
   customerContacts, normalizeJid,
   phoneJidOf, displayPhone, contactFor, resolveName, autoStart,
-  removeMessage, shutdown, markRead, markAllRead, fetchMedia, sendImage, sendDocument
+  removeMessage, shutdown, markRead, markAllRead, fetchMedia, sendImage, sendDocument,
+  sendVoice, _voiceToOgg
 };

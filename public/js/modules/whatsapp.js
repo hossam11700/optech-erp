@@ -323,12 +323,24 @@ function _waInboxThread() {
   }
   return `<div id="wa-inbox-head" style="display:flex;gap:9px;align-items:center;padding-bottom:9px;border-bottom:1px solid var(--border-color,#e2e8e4);">${_waInboxHead()}</div>
     <div id="wa-inbox-msgs">${_waInboxMsgs()}</div>
+    <div id="wa-voice-rec" style="display:none;align-items:center;gap:10px;padding:8px 10px;margin-top:6px;border:1px solid #e5b4b4;background:rgba(220,60,60,.08);border-radius:9px;">
+      <span class="wa-rec-dot"></span>
+      <span style="font-size:12.5px;font-weight:600;color:var(--text-main,#1a241d);">${__('Recording')}</span>
+      <span id="wa-voice-time" dir="ltr" style="font-size:12.5px;color:var(--text-muted,#6b7c71);">0:00</span>
+      <span style="flex:1;"></span>
+      <button id="wa-voice-stop" onclick="waVoiceStop()" title="${__('Send voice note')}"
+        style="padding:6px 14px;border:none;border-radius:7px;background:#25D366;color:#fff;font-size:12.5px;font-weight:600;cursor:pointer;">${__('Send voice note')}</button>
+      <button onclick="waVoiceCancel()" title="${__('Cancel')}"
+        style="padding:6px 12px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:transparent;color:var(--text-main,#1a241d);font-size:12.5px;cursor:pointer;">${__('Cancel')}</button>
+    </div>
     <div id="wa-inbox-form">
       <input id="wa-inbox-text" type="text" dir="auto" autocomplete="off" placeholder="${__('Type a message')}"
         onkeydown="if(event.key==='Enter'){waInboxSend();}"
         style="flex:1;min-width:0;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;">
       <button onclick="waShareOpen()" title="${__('Share products')}" aria-label="${__('Share products')}"
         style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('package')}</button>
+      <button id="wa-voice-btn" onclick="waVoiceToggle()" title="${__('Record voice note')}" aria-label="${__('Record voice note')}"
+        style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('mic')}</button>
       <button class="btn-primary" onclick="waInboxSend()" style="padding:9px 18px;border-radius:8px;font-size:13.5px;cursor:pointer;">${__('Send')}</button>
     </div>`;
 }
@@ -465,6 +477,112 @@ async function waInboxSend() {
   }
   waInboxLoad();
   waBizReload();
+}
+
+// ── Voice notes: record in the composer, send as ogg/opus ──────────
+// MediaRecorder gives webm/opus (Chrome) or mp4 (Safari); the server
+// transcodes to ogg/opus (ffmpeg) and sends ptt:true, so the phone
+// shows a real voice-note bubble. Cancel never uploads anything.
+const _waVoice = { rec: null, chunks: [], stream: null, mime: 'audio/webm', startedAt: 0, timer: null, discard: false };
+
+function _waVoiceUi(state) {
+  const bar = document.getElementById('wa-voice-rec');
+  if (bar) bar.style.display = state === 'recording' ? 'flex' : 'none';
+  const btn = document.getElementById('wa-voice-btn');
+  if (btn) {
+    btn.style.background = state === 'recording' ? '#c62828' : '';
+    btn.style.color = state === 'recording' ? '#fff' : '';
+    btn.title = state === 'recording' ? __('Send voice note') : __('Record voice note');
+  }
+}
+
+function _waVoiceTick() {
+  const el = document.getElementById('wa-voice-time');
+  if (el) {
+    const s = Math.max(0, Math.floor((Date.now() - _waVoice.startedAt) / 1000));
+    el.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+  // A self-scheduling UI clock, NOT polling: the module's invariant is
+  // "no setInterval" (data arrives over SSE), and a recording timer has
+  // no business being an interval anyway — it stops when recording does.
+  if (_waVoice.rec && _waVoice.rec.state === 'recording') {
+    _waVoice.timer = setTimeout(_waVoiceTick, 1000);
+  }
+}
+
+function _waVoiceCleanup() {
+  if (_waVoice.timer) { clearTimeout(_waVoice.timer); _waVoice.timer = null; }
+  if (_waVoice.stream) { try { _waVoice.stream.getTracks().forEach((t) => t.stop()); } catch (_) {} _waVoice.stream = null; }
+  _waVoice.rec = null;
+  _waVoice.chunks = [];
+}
+
+async function waVoiceToggle() {
+  if (_waVoice.rec && _waVoice.rec.state === 'recording') { waVoiceStop(); return; }
+  if (!_waInbox.jid) { toast(__('Open a chat with any number'), 'warn'); return; }
+  if (!navigator.mediaDevices || typeof MediaRecorder === 'undefined') {
+    toast(__('Voice recording is not supported in this browser'), 'error'); return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    _waVoice.stream = stream;
+    const mime = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+      .find((m) => MediaRecorder.isTypeSupported(m)) || '';
+    const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    _waVoice.rec = rec;
+    _waVoice.chunks = [];
+    _waVoice.mime = rec.mimeType || mime || 'audio/webm';
+    _waVoice.discard = false;
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) _waVoice.chunks.push(e.data); };
+    rec.onstop = _waVoiceFinish;
+    rec.start(250);
+    _waVoice.startedAt = Date.now();
+    _waVoiceUi('recording');
+    _waVoiceTick();
+  } catch (e) {
+    toast(__('Microphone permission denied'), 'error');
+    _waVoiceCleanup();
+    _waVoiceUi('idle');
+  }
+}
+
+function waVoiceStop() {
+  _waVoice.discard = false;
+  if (_waVoice.rec && _waVoice.rec.state !== 'inactive') _waVoice.rec.stop();
+}
+
+function waVoiceCancel() {
+  _waVoice.discard = true;
+  if (_waVoice.rec && _waVoice.rec.state !== 'inactive') _waVoice.rec.stop();
+  else { _waVoiceCleanup(); _waVoiceUi('idle'); }
+}
+
+async function _waVoiceFinish() {
+  const discard = _waVoice.discard;
+  const seconds = Math.max(1, Math.round((Date.now() - _waVoice.startedAt) / 1000));
+  const mime = _waVoice.mime;
+  const blob = new Blob(_waVoice.chunks, { type: mime });
+  _waVoiceCleanup();
+  _waVoiceUi('idle');
+  if (discard) return;
+  if (!blob.size) { toast(__('Could not send voice note'), 'error'); return; }
+  const data = await new Promise((resolve) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || '').split(',')[1] || '');
+    fr.onerror = () => resolve('');
+    fr.readAsDataURL(blob);
+  });
+  if (!data) { toast(__('Could not send voice note'), 'error'); return; }
+  const r = await _waLocalPost('/send-voice', { jid: _waInbox.jid, seconds, audio: { data, mime } });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not send voice note'), 'error'); return; }
+  toast(__('Voice note sent'), 'success');
+  // Optimistic bubble keyed by the server id — the SSE event carries
+  // the same id with the cached url and upgrades it in place.
+  if (r.waMessageId && !_waInbox.msgs.some((m) => m.id === r.waMessageId)) {
+    _waInbox.msgs.push({ id: r.waMessageId, fromMe: true, label: '🎤', ts: Math.floor(Date.now() / 1000), status: 'sent', media: { kind: 'audio', mime: 'audio/ogg; codecs=opus' } });
+    _waInboxPaintMsgs();
+  }
+  waInboxLoad();
 }
 
 // ── Product share: photo + caption into the open chat ───────────

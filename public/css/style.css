@@ -1286,6 +1286,20 @@ body.dark-mode #ai-float-window textarea {
     #wa-inbox-msgs { min-height: 320px; }
 }
 
+/* Voice-note recording indicator: a soft pulsing red dot. */
+.wa-rec-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #dc3c3c;
+    flex: 0 0 10px;
+    animation: wa-rec-pulse 1.1s ease-in-out infinite;
+}
+@keyframes wa-rec-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .35; transform: scale(.82); }
+}
+
 /* Customer labels: small chips under the customer's name in the
    Customers table, and the same text rides in the WhatsApp bell. */
 .cust-labels {

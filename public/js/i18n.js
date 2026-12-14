@@ -1,5 +1,12 @@
 (function() {
   window._LANG_AR = {
+    "Record voice note": "تسجيل رسالة صوتية",
+    "Send voice note": "إرسال الرسالة الصوتية",
+    "Recording": "جارٍ التسجيل",
+    "Microphone permission denied": "تم رفض إذن الميكروفون",
+    "Voice note sent": "تم إرسال الرسالة الصوتية",
+    "Could not send voice note": "تعذّر إرسال الرسالة الصوتية",
+    "Voice recording is not supported in this browser": "تسجيل الصوت غير مدعوم في هذا المتصفح",
     "Labels": "التصنيفات",
     "Labels (comma separated)": "التصنيفات (مفصولة بفواصل)",
     "Purchase Costs": "المشتريات",
