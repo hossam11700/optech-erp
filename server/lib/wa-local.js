@@ -1267,5 +1267,5 @@ module.exports = {
   customerContacts, normalizeJid,
   phoneJidOf, displayPhone, contactFor, resolveName, autoStart,
   removeMessage, shutdown, markRead, markAllRead, fetchMedia, sendImage, sendDocument,
-  sendVoice, _voiceToOgg
+  sendVoice, _voiceToOgg, emitChat
 };

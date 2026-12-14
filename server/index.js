@@ -173,6 +173,7 @@ app.use('/api/images', require('./routes/images'));
 // ── WhatsApp Business Cloud API (official Meta API + public webhook) ──
 app.use('/api/wa-business', require('./routes/wa-business'));
 app.use('/api/wa-local', require('./routes/wa-local'));
+app.use('/api/wa-local/campaigns', require('./routes/wa-campaign'));
 // Resume the linked device on boot: without this a restart silently
 // stops incoming messages until someone presses Start again.
 setTimeout(() => { try { require('./lib/wa-local').autoStart(); } catch (_) {} }, 2000);

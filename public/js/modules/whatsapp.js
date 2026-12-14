@@ -792,6 +792,8 @@ function _waCustomerLabels(phone) {
 }
 
 function _waInboxEvent(d) {
+  // Campaign progress rides the same SSE stream as chat events.
+  if (d && d.campaign) { _waCampEvent(d.campaign); return; }
   if (!d) return;
   if (Array.isArray(d.avatars)) {
     for (const p of d.avatars) {
@@ -1097,11 +1099,223 @@ async function waBizSync() {
   }
 }
 
+// ── Campaigns: one promotion to a group of customers ────────────────
+// The server does the throttled sending; the UI just composes, then
+// follows progress over the SSE stream ({ campaign }) — no polling.
+const _waCamp = { sel: new Set(), current: null, open: false };
+
+function _waCampCustomers() {
+  const q = String((document.getElementById('wa-camp-search') || {}).value || '').trim().toLowerCase();
+  const label = String((document.getElementById('wa-camp-label-filter') || {}).value || '');
+  const all = (typeof db !== 'undefined' && Array.isArray(db.customers) ? db.customers : [])
+    .filter((c) => String(c.phone || '').replace(/\D/g, '').length >= 8);
+  return all.filter((c) => {
+    if (label && !(Array.isArray(c.labels) && c.labels.includes(label))) return false;
+    if (!q) return true;
+    return [c.name, c.phone, c.company, (c.labels || []).join(' ')].join(' ').toLowerCase().includes(q);
+  });
+}
+
+function waCampaignOpen() {
+  _waCamp.open = !_waCamp.open;
+  const el = document.getElementById('wa-camp-compose');
+  if (el) el.style.display = _waCamp.open ? 'block' : 'none';
+  if (!_waCamp.open) return;
+  // Label filter: every distinct label on any customer, plus "all".
+  const labels = [...new Set(((typeof db !== 'undefined' && db.customers) || []).flatMap((c) => c.labels || []))].sort();
+  const lf = document.getElementById('wa-camp-label-filter');
+  if (lf) lf.innerHTML = `<option value="">${__('All labels')}</option>` + labels.map((l) => `<option value="${esc(l)}">${esc(l)}</option>`).join('');
+  // Optional product photo: only products that actually have one.
+  const prod = document.getElementById('wa-camp-product');
+  if (prod) {
+    const items = ((typeof db !== 'undefined' && db.inventory) || []).filter((p) => p.imgBase64);
+    prod.innerHTML = `<option value="">${__('No product photo')}</option>` + items.map((p) => `<option value="${esc(String(p.id))}">${esc(p.name)}</option>`).join('');
+  }
+  waCampFilter();
+}
+
+function waCampFilter() {
+  const rows = _waCampCustomers();
+  const el = document.getElementById('wa-camp-list');
+  if (el) {
+    el.innerHTML = rows.slice(0, 60).map((c) => {
+      const phone = String(c.phone).replace(/\D/g, '');
+      const on = _waCamp.sel.has(phone);
+      const chips = (c.labels || []).map((l) => `<span class="cust-label">${esc(l)}</span>`).join('');
+      return `<label class="wa-camp-row${on ? ' on' : ''}">
+        <input type="checkbox" ${on ? 'checked' : ''} onchange="waCampToggle('${esc(phone)}')" style="accent-color:#25D366;">
+        <span style="flex:1;min-width:0;">
+          <span style="display:block;font-size:12.5px;font-weight:600;color:var(--text-main,#1a241d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.name)}</span>
+          <span dir="ltr" style="display:block;font-size:11px;color:var(--text-muted,#6b7c71);">${esc(c.phone)}</span>
+        </span>${chips}</label>`;
+    }).join('') || `<p style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:8px 2px;">${__('No customers match')}</p>`;
+  }
+  const count = document.getElementById('wa-camp-count');
+  if (count) count.textContent = _waCamp.sel.size + ' / ' + rows.length + ' ' + __('selected');
+}
+
+function waCampToggle(phone) {
+  if (_waCamp.sel.has(phone)) _waCamp.sel.delete(phone); else _waCamp.sel.add(phone);
+  waCampFilter();
+}
+
+function waCampToggleAll() {
+  const rows = _waCampCustomers();
+  const phones = rows.map((c) => String(c.phone).replace(/\D/g, ''));
+  const allSelected = phones.length && phones.every((p) => _waCamp.sel.has(p));
+  if (allSelected) phones.forEach((p) => _waCamp.sel.delete(p));
+  else phones.forEach((p) => { if (_waCamp.sel.size < 50) _waCamp.sel.add(p); });
+  waCampFilter();
+}
+
+async function waCampaignSend() {
+  const text = String((document.getElementById('wa-camp-text') || {}).value || '').trim();
+  if (!text) { toast(__('Type a message'), 'warn'); return; }
+  if (!_waCamp.sel.size) { toast(__('Select at least one recipient'), 'warn'); return; }
+  if (_waCamp.sel.size > 50) { toast(__('Max 50 recipients per batch'), 'warn'); return; }
+  const delaySec = Math.min(30, Math.max(2, Number((document.getElementById('wa-camp-delay') || {}).value) || 5));
+  const productId = String((document.getElementById('wa-camp-product') || {}).value || '');
+  const product = ((typeof db !== 'undefined' && db.inventory) || []).find((p) => String(p.id) === productId);
+  const recipients = _waCampCustomers()
+    .filter((c) => _waCamp.sel.has(String(c.phone).replace(/\D/g, '')))
+    .map((c) => ({ phone: String(c.phone).replace(/\D/g, ''), name: c.name || '' }));
+  const body = { recipients, text, delayMs: delaySec * 1000 };
+  if (product) body.image = String(product.imgBase64 || '');
+  const r = await DbClient.fetch('/api/wa-local/campaigns', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  if (!r || !r.ok || !r.campaign) { toast((r && r.error) || __('Could not start the campaign'), 'error'); return; }
+  _waCamp.current = r.campaign;
+  _waCamp.open = false;
+  const compose = document.getElementById('wa-camp-compose');
+  if (compose) compose.style.display = 'none';
+  _waCampPaint();
+  toast(__('Campaign created'), 'success');
+}
+
+async function waCampaignStop() {
+  if (!_waCamp.current) return;
+  await DbClient.fetch('/api/wa-local/campaigns/' + encodeURIComponent(_waCamp.current.id) + '/stop', { method: 'POST' });
+}
+
+function _waCampPaint() {
+  const c = _waCamp.current;
+  const box = document.getElementById('wa-camp-progress');
+  if (!box) return;
+  if (!c) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const total = c.total || c.recipients.length || 1;
+  const done = (c.sent || 0) + (c.failed || 0);
+  const status = document.getElementById('wa-camp-status');
+  if (status) {
+    status.textContent = (c.status === 'running' ? __('Sending…') : c.status === 'done' ? __('Completed') : c.status === 'stopped' ? __('Stopped') : c.status)
+      + ' — ' + (c.sent || 0) + ' ' + __('sent') + ' / ' + (c.failed || 0) + ' ' + __('failed') + ' / ' + total;
+  }
+  const bar = document.getElementById('wa-camp-bar');
+  if (bar) bar.style.width = Math.round((done / total) * 100) + '%';
+  const stopBtn = document.getElementById('wa-camp-stop-btn');
+  if (stopBtn) stopBtn.style.display = c.status === 'running' ? '' : 'none';
+  const list = document.getElementById('wa-camp-recipients');
+  if (list) {
+    list.innerHTML = (c.recipients || []).map((r) => `<div class="wa-camp-result ${esc(r.status)}">
+      <span style="flex:1;min-width:0;">${esc(r.name || r.phone)} <span dir="ltr" style="color:var(--text-muted,#6b7c71);font-size:11px;">${esc(r.phone)}</span></span>
+      <span class="wa-camp-badge ${esc(r.status)}">${esc(__(r.status))}</span>
+      ${r.error ? `<span style="font-size:11px;color:#c62828;">${esc(r.error).slice(0, 60)}</span>` : ''}
+    </div>`).join('');
+  }
+}
+
+function _waCampEvent(c) {
+  if (_waCamp.current && c && c.id === _waCamp.current.id) {
+    _waCamp.current = c;
+    _waCampPaint();
+  }
+  if (c && c.status && c.status !== 'running') waCampaignsLoad();
+}
+
+async function waCampaignsLoad() {
+  const el = document.getElementById('wa-camp-history');
+  if (!el) return;
+  const r = await DbClient.fetch('/api/wa-local/campaigns');
+  const list = (r && r.campaigns) || [];
+  el.innerHTML = list.length ? `<div style="font-size:12.5px;font-weight:700;color:var(--text-main,#1a241d);margin:12px 0 6px;">${__('Previous campaigns')}</div>` + list.slice(0, 8).map((c) => `
+    <div class="wa-camp-history-row" onclick="waCampaignShow('${esc(c.id)}')">
+      <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.text || '').slice(0, 60)}</span>
+      <span style="font-size:11.5px;color:var(--text-muted,#6b7c71);">${(c.created || '').slice(0, 10)}</span>
+      <span class="wa-camp-badge ${esc(c.status)}">${esc(__(c.status))}</span>
+      <span style="font-size:11.5px;color:var(--text-main,#1a241d);">${c.sent || 0}/${c.total || 0} ✓ · ${c.failed || 0} ✗</span>
+    </div>`).join('') : '';
+}
+
+function waCampaignShow(id) {
+  DbClient.fetch('/api/wa-local/campaigns').then((r) => {
+    const c = ((r && r.campaigns) || []).find((x) => x.id === id);
+    if (c) { _waCamp.current = c; _waCampPaint(); }
+  });
+}
+
 function renderWhatsApp(container) {
   container.innerHTML = `
     <div id="wa-inbox-wrap">
       <div id="wa-local-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:26px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-local-body">${_waLocalBody()}</div>
+      </div>
+      <div id="wa-campaign-card" class="wa-camp-card">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="width:40px;height:40px;border-radius:12px;background:#25D366;display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 40px;">${icon('megaphone')}</div>
+          <div style="flex:1;min-width:200px;text-align:start;">
+            <div style="font-size:15px;font-weight:700;color:var(--text-main,#1a241d);">${__('Campaigns')}</div>
+            <div style="font-size:12px;color:var(--text-muted,#6b7c71);margin-top:2px;">${__('Promotions and notifications to a group of customers')}</div>
+          </div>
+          <button class="btn-primary" onclick="waCampaignOpen()" style="padding:9px 16px;border-radius:8px;font-size:13px;cursor:pointer;">${__('New campaign')}</button>
+        </div>
+
+        <div id="wa-camp-compose" style="display:none;margin-top:16px;padding-top:16px;border-top:1px solid var(--border-color,#e2e8e4);">
+          <div class="wa-camp-grid">
+            <div>
+              <div style="font-size:13px;font-weight:700;color:var(--text-main,#1a241d);margin-bottom:8px;">${__('Recipients')}</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                <input id="wa-camp-search" type="text" placeholder="${__('Search customers...')}" oninput="waCampFilter()"
+                  style="flex:1;min-width:140px;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;outline:none;">
+                <select id="wa-camp-label-filter" onchange="waCampFilter()"
+                  style="padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;"></select>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+                <button onclick="waCampToggleAll()" style="padding:5px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:12px;cursor:pointer;">${__('Select all')}</button>
+                <span id="wa-camp-count" style="font-size:12px;color:var(--text-muted,#6b7c71);"></span>
+              </div>
+              <div id="wa-camp-list" class="wa-camp-list"></div>
+            </div>
+            <div>
+              <div style="font-size:13px;font-weight:700;color:var(--text-main,#1a241d);margin-bottom:8px;">${__('Message')}</div>
+              <textarea id="wa-camp-text" rows="5" dir="auto" placeholder="${__('Write your promotion...')}"
+                style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13px;outline:none;resize:vertical;font-family:inherit;"></textarea>
+              <select id="wa-camp-product" style="width:100%;margin-top:8px;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;"></select>
+              <div style="display:flex;align-items:center;gap:8px;margin-top:10px;">
+                <label for="wa-camp-delay" style="font-size:12.5px;color:var(--text-main,#1a241d);">${__('Delay (seconds)')}</label>
+                <input id="wa-camp-delay" type="number" value="5" min="2" max="30" step="1"
+                  style="width:70px;padding:7px 9px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:13px;outline:none;">
+              </div>
+              <div class="wa-camp-warn">${__('This engine is unofficial: bulk sends may trigger WhatsApp restrictions. Batches are capped at 50 with a delay between messages.')}</div>
+              <div style="display:flex;gap:8px;margin-top:12px;">
+                <button class="btn-primary" onclick="waCampaignSend()" style="padding:10px 18px;border-radius:8px;font-size:13.5px;cursor:pointer;">${__('Send campaign')}</button>
+                <button onclick="waCampaignOpen()" style="padding:10px 14px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:transparent;color:var(--text-main,#1a241d);font-size:13px;cursor:pointer;">${__('Cancel')}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="wa-camp-progress" style="display:none;margin-top:16px;padding-top:16px;border-top:1px solid var(--border-color,#e2e8e4);">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span id="wa-camp-status" style="font-size:13px;font-weight:700;color:var(--text-main,#1a241d);"></span>
+            <span style="flex:1;"></span>
+            <button id="wa-camp-stop-btn" onclick="waCampaignStop()" style="padding:6px 14px;border:1px solid #e5b4b4;border-radius:7px;background:rgba(220,60,60,.08);color:#c62828;font-size:12.5px;cursor:pointer;">${__('Stop')}</button>
+          </div>
+          <div class="wa-camp-track"><div id="wa-camp-bar" class="wa-camp-bar"></div></div>
+          <div id="wa-camp-recipients" class="wa-camp-recipients"></div>
+        </div>
+
+        <div id="wa-camp-history" style="margin-top:14px;"></div>
       </div>
       <div id="wa-biz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:26px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-biz-body">${_waBizBody()}</div>
@@ -1122,6 +1336,7 @@ function renderWhatsApp(container) {
       </div>
     </div>`;
   waBizReload();
+  waCampaignsLoad();
   waLocalLoad().then(_waLocalPaint).then(() => {
     _waInboxResyncOpen();
     // A chat requested from a bell click or the CRM while we were
