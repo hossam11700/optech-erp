@@ -324,7 +324,7 @@ function _waInboxHead() {
 
 function _waInboxThread() {
   if (!_waInbox.jid) {
-    return `<div style="min-height:300px;display:flex;align-items:center;justify-content:center;font-size:13.5px;color:var(--text-muted,#6b7c71);text-align:center;padding:24px;">${__('Open a chat with any number')}</div>`;
+    return `<div style="min-height:150px;display:flex;align-items:center;justify-content:center;font-size:13.5px;color:var(--text-muted,#6b7c71);text-align:center;padding:12px;">${__('Open a chat with any number')}</div>`;
   }
   return `<div id="wa-inbox-head" style="display:flex;gap:9px;align-items:center;padding-bottom:9px;border-bottom:1px solid var(--border-color,#e2e8e4);">${_waInboxHead()}</div>
     <div id="wa-inbox-msgs">${_waInboxMsgs()}</div>
@@ -1542,7 +1542,7 @@ async function waAiApply() {
 function renderWhatsApp(container) {
   container.innerHTML = `
     <div id="wa-inbox-wrap">
-      <div id="wa-local-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:26px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
+      <div id="wa-local-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:18px 22px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-local-body">${_waLocalBody()}</div>
       </div>
       <div id="wa-campaign-card" class="wa-camp-card">
@@ -1621,10 +1621,10 @@ function renderWhatsApp(container) {
           style="width:100%;box-sizing:border-box;margin-top:12px;padding:10px 12px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:12.5px;outline:none;resize:vertical;font-family:inherit;"></textarea>
         <div id="wa-ai-status" style="font-size:11.5px;color:var(--text-muted,#6b7c71);margin-top:6px;"></div>
       </div>
-      <div id="wa-biz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:26px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
+      <div id="wa-biz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:18px 22px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-biz-body">${_waBizBody()}</div>
       </div>
-      <div id="wa-launch-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:30px 28px;box-shadow:0 6px 24px rgba(0,0,0,.08);text-align:center;">
+      <div id="wa-launch-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:18px 22px;box-shadow:0 6px 24px rgba(0,0,0,.08);text-align:center;">
         <h2 style="margin:0 0 8px;font-size:17px;color:var(--text-main,#1a241d);">${__('WhatsApp Web')}</h2>
         <p style="margin:0 0 20px;font-size:13.5px;line-height:1.7;color:var(--text-muted,#6b7c71);">${__('Everything — chats, files and replies — happens in WhatsApp Web itself. This screen only opens it.')}</p>
         <button class="btn-primary" style="font-size:15px;padding:12px 26px;border-radius:9px;" onclick="waOpenHome()">${__('Open WhatsApp Web')}</button>

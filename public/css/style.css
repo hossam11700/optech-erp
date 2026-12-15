@@ -1190,8 +1190,8 @@ body.dark-mode #ai-float-window textarea {
 #wa-inbox-wrap {
     width: 100%;
     max-width: none;
-    margin: 26px auto 0;
-    padding: 0 24px;
+    margin: 14px auto 0;
+    padding: 0 18px;
     box-sizing: border-box;
 }
 /* The launcher panels stay readable when the page widens; the local
@@ -1211,10 +1211,10 @@ body.dark-mode #ai-float-window textarea {
        right, like WhatsApp Web — even when the whole app is RTL. */
     direction: ltr;
     margin-top: 6px;
-    padding-top: 16px;
+    padding-top: 12px;
     border-top: 1px solid var(--border-color, #e2e8e4);
-    min-height: 440px;
-    height: clamp(500px, calc(100vh - 300px), 940px);
+    min-height: 340px;
+    height: clamp(440px, calc(100vh - 300px), 940px);
 }
 #wa-inbox-pane {
     flex: 0 0 clamp(250px, 26vw, 380px);
@@ -1229,7 +1229,7 @@ body.dark-mode #ai-float-window textarea {
        content height (13728px of rows) becomes the flex line's cross
        size and the whole pane grows past the shell (found live). */
     max-height: 100%;
-    min-height: 320px;
+    min-height: 240px;
 }
 #wa-inbox-thread {
     flex: 1 1 360px;
@@ -1241,7 +1241,7 @@ body.dark-mode #ai-float-window textarea {
     padding: 10px;
     background: var(--card-bg, #fff);
     max-height: 100%;
-    min-height: 320px;
+    min-height: 240px;
     /* A little depth: an inset shadow plus a faint chat-wallpaper
        texture behind the bubbles (WhatsApp-like, still theme-aware). */
     box-shadow: inset 0 2px 6px rgba(0, 0, 0, .06);
@@ -1254,7 +1254,7 @@ body.dark-mode #ai-float-window textarea {
 }
 #wa-inbox-msgs {
     flex: 1 1 0;
-    min-height: 160px;
+    min-height: 120px;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 8px 6px;
@@ -1384,7 +1384,7 @@ body.dark-mode #wa-inbox-msgs {
     background: var(--card-bg, #fff);
     border: 1px solid var(--border-color, #e2e8e4);
     border-radius: 14px;
-    padding: 22px 26px;
+    padding: 16px 20px;
     box-shadow: 0 6px 24px rgba(0, 0, 0, .08);
     margin-bottom: 20px;
 }
