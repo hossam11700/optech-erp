@@ -355,7 +355,8 @@ test('unread: only live messages count, and the count survives a restart', () =>
   const load = libSrc.slice(libSrc.indexOf('function loadInbox('), libSrc.indexOf('loadInbox();'));
   assert.match(load, /unread: c\.unread \|\| 0/, 'load restores the count');
   const upc = libSrc.slice(libSrc.indexOf('function upsertChat('), libSrc.indexOf('function addThreadMessage('));
-  assert.match(upc, /unread: prev\.unread \|\| 0/, 'a WhatsApp chat refresh must not zero the count');
+  assert.match(upc, /: \(prev\.unread \|\| 0\)/, 'an update with NO count keeps the previous unread');
+  assert.match(upc, /typeof c\.unreadCount === 'number'/, '…but WhatsApp’s own count wins when present — reading/replying in the phone app clears the badge (2026-12-15)');
   const atm = libSrc.slice(libSrc.indexOf('function addThreadMessage('), libSrc.indexOf('function messageRec('));
   assert.match(atm, /unread: 0/, 'a brand-new chat starts at zero');
   const gc = libSrc.slice(libSrc.indexOf('async function getChats('), libSrc.indexOf('async function getChatInfo('));

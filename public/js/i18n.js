@@ -1,5 +1,18 @@
 (function() {
   window._LANG_AR = {
+    "Attach files": "إرفاق ملفات",
+    "Search chats and messages": "ابحث في المحادثات والرسائل",
+    "No results for": "لا توجد نتائج لـ",
+    "Pin chat": "تثبيت المحادثة",
+    "Unpin chat": "إلغاء تثبيت المحادثة",
+    "Could not pin chat": "تعذّر تثبيت المحادثة",
+    "Contact info": "بيانات جهة الاتصال",
+    "About": "نبذة",
+    "This contact has a CRM record": "جهة الاتصال مسجّلة في إدارة العملاء",
+    "No CRM record for this number": "لا يوجد سجل لهذا الرقم في إدارة العملاء",
+    "File too large": "الملف كبير جدًا",
+    "Could not read file": "تعذّرت قراءة الملف",
+    "Could not send file": "تعذّر إرسال الملف",
     "AI assistant": "المساعد الذكي",
     "Off": "إيقاف",
     "Suggest replies": "اقتراح الردود",

@@ -217,7 +217,9 @@ function _waInboxTime(ts) {
   const pad = (x) => String(x).padStart(2, '0');
   const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
   const now = new Date();
-  return d.toDateString() === now.toDateString() ? hm : pad(d.getDate()) + '/' + pad(d.getMonth() + 1);
+  // Today shows the time; older messages show the date AND the time —
+  // the user asked to always see when a message was actually sent.
+  return d.toDateString() === now.toDateString() ? hm : pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + ' ' + hm;
 }
 
 // Avatar as an <img> when we have the data URL, else an initials circle.
@@ -248,6 +250,7 @@ function _waInboxRow(c) {
       </div>
       <div class="wa-row-sub">${esc(sub)}</div>
     </div>
+    <button class="wa-pin-btn${c.pinned ? ' on' : ''}" onclick="waTogglePin('${esc(c.jid)}', event)" title="${c.pinned ? __('Unpin chat') : __('Pin chat')}" aria-label="${c.pinned ? __('Unpin chat') : __('Pin chat')}">${icon('pin')}</button>
     ${c.unread ? `<span title="${__('Unread messages')}" style="min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#25D366;color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}
     ${c.isGroup ? `<span style="font-size:10px;font-weight:700;background:#e8f0fe;color:#1a4fa0;padding:2px 6px;border-radius:999px;flex:0 0 auto;">${__('Group')}</span>` : ''}
   </div>`;
@@ -288,7 +291,7 @@ function _waInboxMsgHtml(m) {
   // Colours live in style.css (.wa-bubble / .wa-msg.mine): inline
   // theme colours turned near-white in dark mode and sat on the
   // always-light sent bubble — unreadable (user report, 2026-12-12).
-  return `<div class="wa-msg${mine ? ' mine' : ' other'}">
+  return `<div class="wa-msg${mine ? ' mine' : ' other'}" data-mid="${esc(m.id || '')}">
     <div class="wa-bubble">
       ${inner}${caption}
       <div class="wa-bubble-meta">${when}${tick ? `<span class="wa-tick${read ? ' wa-tick-read' : ''}">${tick}</span>` : ''}</div>
@@ -311,10 +314,12 @@ function _waInboxHead() {
   const name = _waInbox.name || row.name || (sub ? '+' + sub : __('Unknown contact'));
   const avatar = _waInbox.avatar || row.avatar || '';
   return `${_waInboxAvatar(name, avatar, 36)}
-    <div style="flex:1;min-width:0;text-align:start;">
+    <div onclick="waProfileOpen()" title="${__('Contact info')}" style="flex:1;min-width:0;text-align:start;cursor:pointer;">
       <div style="font-size:14px;font-weight:700;color:var(--text-main,#1a241d);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(name)}</div>
       <div style="font-size:11.5px;color:var(--text-muted,#6b7c71);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(sub)}</div>
-    </div>`;
+    </div>
+    <button onclick="waProfileOpen()" title="${__('Contact info')}" aria-label="${__('Contact info')}"
+      style="padding:6px 8px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;flex:0 0 auto;">${icon('info')}</button>`;
 }
 
 function _waInboxThread() {
@@ -342,6 +347,9 @@ function _waInboxThread() {
       <input id="wa-inbox-text" type="text" dir="auto" autocomplete="off" placeholder="${__('Type a message')}"
         onkeydown="if(event.key==='Enter'){waInboxSend();}"
         style="flex:1;min-width:0;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;">
+      <button id="wa-attach-btn" onclick="document.getElementById('wa-attach-input').click()" title="${__('Attach files')}" aria-label="${__('Attach files')}"
+        style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('paperclip')}</button>
+      <input id="wa-attach-input" type="file" multiple style="display:none" onchange="waAttachSend(this)">
       <button onclick="waShareOpen()" title="${__('Share products')}" aria-label="${__('Share products')}"
         style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('package')}</button>
       <button id="wa-voice-btn" onclick="waVoiceToggle()" title="${__('Record voice note')}" aria-label="${__('Record voice note')}"
@@ -358,6 +366,11 @@ function _waInboxHtml() {
   // the module tiny on large screens (user report, 2026-12-12).
   return `<div id="wa-inbox-shell">
     <div id="wa-inbox-pane">
+      <div style="position:relative;margin-bottom:8px;">
+        <input id="wa-inbox-search" type="search" dir="auto" autocomplete="off" placeholder="${__('Search chats and messages')}" oninput="waSearchInput(this.value)"
+          style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;outline:none;">
+        <div id="wa-search-results" class="wa-search-results" style="display:none;"></div>
+      </div>
       <div style="display:flex;gap:7px;margin-bottom:8px;">
         <input id="wa-inbox-new" type="tel" dir="ltr" autocomplete="off" placeholder="${__('Phone number')}"
           onkeydown="if(event.key==='Enter'){waInboxNew();}"
@@ -370,7 +383,9 @@ function _waInboxHtml() {
     <div id="wa-inbox-thread">
       ${_waInboxThread()}
     </div>
-  </div>`;
+  </div>
+  <div id="wa-profile-backdrop" class="wa-profile-backdrop" style="display:none;" onclick="waProfileClose()"></div>
+  <aside id="wa-profile" class="wa-profile" style="display:none;" aria-label="${__('Contact info')}"></aside>`;
 }
 
 function _waInboxPaintList() {
@@ -1271,6 +1286,174 @@ function waCampaignShow(id) {
     const c = ((r && r.campaigns) || []).find((x) => x.id === id);
     if (c) { _waCamp.current = c; _waCampPaint(); }
   });
+}
+
+// ── Attachments: any file becomes an image or a document ────────────
+function _waFileToBase64(file) {
+  return new Promise((resolve) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result || '').split(',')[1] || '');
+    fr.onerror = () => resolve('');
+    fr.readAsDataURL(file);
+  });
+}
+
+async function waAttachSend(input) {
+  const files = [...(input.files || [])];
+  input.value = '';
+  if (!files.length) return;
+  if (!_waInbox.jid) { toast(__('Open a chat with any number'), 'warn'); return; }
+  for (const f of files) {
+    if (f.size > 12 * 1024 * 1024) { toast(__('File too large') + ': ' + f.name, 'error'); continue; }
+    const data = await _waFileToBase64(f);
+    if (!data) { toast(__('Could not read file') + ': ' + f.name, 'error'); continue; }
+    const caption = String((document.getElementById('wa-inbox-text') || {}).value || '');
+    const body = { jid: _waInbox.jid, text: caption };
+    if (/^image\//.test(f.type)) body.image = 'data:' + (f.type || 'image/jpeg') + ';base64,' + data;
+    else body.document = { data, name: f.name || 'file', mime: f.type || 'application/octet-stream' };
+    const r = await _waLocalPost('/send', body);
+    if (!r || !r.ok) { toast((r && r.error) || __('Could not send file') + ': ' + f.name, 'error'); continue; }
+    if (r.waMessageId && !_waInbox.msgs.some((m) => m.id === r.waMessageId)) {
+      _waInbox.msgs.push({ id: r.waMessageId, fromMe: true, text: caption, ts: Math.floor(Date.now() / 1000), status: 'sent' });
+      _waInboxPaintMsgs();
+    }
+  }
+  const text = document.getElementById('wa-inbox-text');
+  if (text) text.value = '';
+  waInboxLoad();
+}
+
+// ── Search across chats and message text (server-side, debounced) ────
+let _waSearchTimer = null;
+function waSearchInput(q) {
+  if (_waSearchTimer) clearTimeout(_waSearchTimer);
+  const query = String(q || '').trim();
+  const box = document.getElementById('wa-search-results');
+  if (!query) { if (box) { box.style.display = 'none'; box.innerHTML = ''; } return; }
+  _waSearchTimer = setTimeout(async () => {
+    const r = await DbClient.fetch('/api/wa-local/search?q=' + encodeURIComponent(query));
+    _waSearchRender(r || { chats: [], messages: [] }, query);
+  }, 300);
+}
+
+function _waSearchRender(r, query) {
+  const box = document.getElementById('wa-search-results');
+  if (!box) return;
+  const chats = r.chats || [];
+  const msgs = r.messages || [];
+  if (!chats.length && !msgs.length) {
+    box.innerHTML = `<div class="wa-search-empty">${__('No results for') + ' "' + esc(query) + '"'}</div>`;
+    box.style.display = 'block';
+    return;
+  }
+  let html = '';
+  if (chats.length) {
+    html += `<div class="wa-search-section">${__('Chats')}</div>` + chats.map((c) => `
+      <div class="wa-search-hit" onclick="waSearchOpen('${esc(c.jid)}')">
+        <div style="font-size:13px;font-weight:600;color:var(--text-main,#1a241d);">${esc(c.name)}</div>
+        <div dir="ltr" style="font-size:11.5px;color:var(--text-muted,#6b7c71);">${esc(c.phone || '')}</div>
+      </div>`).join('');
+  }
+  if (msgs.length) {
+    html += `<div class="wa-search-section">${__('Messages')}</div>` + msgs.map((m) => `
+      <div class="wa-search-hit" onclick="waSearchOpenMessage('${esc(m.jid)}','${esc(m.id)}')">
+        <div style="font-size:12px;font-weight:600;color:var(--text-main,#1a241d);">${esc(m.name)}</div>
+        <div style="font-size:12px;color:var(--text-muted,#6b7c71);">${esc(m.snippet)}</div>
+        <div style="font-size:10.5px;color:var(--text-muted,#6b7c71);">${esc(_waInboxTime(m.ts))}</div>
+      </div>`).join('');
+  }
+  box.innerHTML = html;
+  box.style.display = 'block';
+}
+
+function _waSearchClear() {
+  const input = document.getElementById('wa-inbox-search');
+  if (input) input.value = '';
+  const box = document.getElementById('wa-search-results');
+  if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+}
+
+function waSearchOpen(jid) {
+  _waSearchClear();
+  waInboxOpen(jid);
+}
+
+function waSearchOpenMessage(jid, id) {
+  _waSearchClear();
+  waInboxOpen(jid);
+  // The thread loads async; jump to the exact bubble and flash it.
+  setTimeout(() => {
+    const el = document.querySelector('[data-mid="' + id + '"]');
+    if (el) {
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el.classList.add('wa-msg-flash');
+      setTimeout(() => el.classList.remove('wa-msg-flash'), 1600);
+    }
+  }, 900);
+}
+
+// ── Pin / unpin a conversation ───────────────────────────────────────
+async function waTogglePin(jid, ev) {
+  if (ev) { ev.stopPropagation(); ev.preventDefault(); }
+  const row = _waInbox.chats.find((c) => c.jid === jid);
+  const next = !(row && row.pinned);
+  const r = await _waLocalPost('/pin', { jid, pinned: next });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not pin chat'), 'error'); return; }
+  if (row) row.pinned = next;
+  _waInbox.chats.sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || ((b.ts || 0) - (a.ts || 0)));
+  _waInboxPaintList();
+  waInboxLoad();
+}
+
+// ── Contact profile drawer ───────────────────────────────────────────
+function _waProfileCustomer(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 8 || typeof db === 'undefined') return null;
+  const match = (r) => {
+    const p = String((r && r.phone) || '').replace(/\D/g, '');
+    return p.length >= 8 && (p === digits || p.endsWith(digits) || digits.endsWith(p));
+  };
+  return (db.customers || []).find(match) || (db.leads || []).find(match) || null;
+}
+
+async function waProfileOpen() {
+  if (!_waInbox.jid) return;
+  const aside = document.getElementById('wa-profile');
+  const backdrop = document.getElementById('wa-profile-backdrop');
+  if (aside) aside.style.display = 'block';
+  if (backdrop) backdrop.style.display = 'block';
+  const info = await DbClient.fetch('/api/wa-local/chat-info?jid=' + encodeURIComponent(_waInbox.jid));
+  const phone = (info && info.phone) || _waInbox.phone || '';
+  const person = _waProfileCustomer(phone);
+  const name = (info && info.name) || _waInbox.name || __('Unknown contact');
+  const avatar = (info && info.avatar) || _waInbox.avatar || '';
+  const labels = person && Array.isArray(person.labels) ? person.labels : [];
+  if (aside) {
+    aside.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <div style="font-size:15px;font-weight:700;color:var(--text-main,#1a241d);">${__('Contact info')}</div>
+        <button onclick="waProfileClose()" aria-label="${__('Close')}" style="border:none;background:transparent;color:var(--text-main,#1a241d);font-size:18px;cursor:pointer;">✕</button>
+      </div>
+      <div style="text-align:center;margin-bottom:16px;">${_waInboxAvatar(name, avatar, 96)}
+        <div style="font-size:17px;font-weight:700;color:var(--text-main,#1a241d);margin-top:10px;">${esc(name)}</div>
+        <div dir="ltr" style="font-size:13px;color:var(--text-muted,#6b7c71);margin-top:4px;">${esc(phone ? '+' + phone : '')}</div>
+      </div>
+      ${info && info.about ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('About')}</div><div style="font-size:13px;color:var(--text-main,#1a241d);">${esc(info.about)}</div></div>` : ''}
+      ${labels.length ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('Labels')}</div><div class="cust-labels">${labels.map((l) => `<span class="cust-label">${esc(l)}</span>`).join('')}</div></div>` : ''}
+      ${person && person.company ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('Company')}</div><div style="font-size:13px;color:var(--text-main,#1a241d);">${esc(person.company)}</div></div>` : ''}
+      ${person && person.email ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('Email')}</div><div dir="ltr" style="font-size:13px;color:var(--text-main,#1a241d);">${esc(person.email)}</div></div>` : ''}
+      ${person && person.city ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('City')}</div><div style="font-size:13px;color:var(--text-main,#1a241d);">${esc(person.city)}</div></div>` : ''}
+      ${person && person.notes ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('Notes')}</div><div style="font-size:12.5px;color:var(--text-muted,#6b7c71);white-space:pre-wrap;">${esc(person.notes)}</div></div>` : ''}
+      ${person ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('CRM')}</div><div style="font-size:12.5px;color:var(--text-main,#1a241d);">${__('This contact has a CRM record')}</div></div>` : `<div class="wa-profile-section"><div style="font-size:12.5px;color:var(--text-muted,#6b7c71);">${__('No CRM record for this number')}</div></div>`}
+    `;
+  }
+}
+
+function waProfileClose() {
+  const aside = document.getElementById('wa-profile');
+  const backdrop = document.getElementById('wa-profile-backdrop');
+  if (aside) aside.style.display = 'none';
+  if (backdrop) backdrop.style.display = 'none';
 }
 
 // ── AI assistant: draft replies and proposed CRM actions ────────────

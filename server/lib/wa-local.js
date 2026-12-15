@@ -404,8 +404,11 @@ function upsertChat(c) {
     name: c.name || prev.name || '',
     ts: Math.max(secs(c.conversationTimestamp), prev.ts || 0),
     last: prev.last || null,
-    // The list refresh must never wipe what the user has not read yet.
-    unread: prev.unread || 0
+    // Honor WhatsApp's own count when it is present: reading or
+    // replying in the phone app syncs unreadCount 0, and that must
+    // clear our badge too (the old code kept prev.unread forever).
+    // An update without a count (name change etc.) keeps the old one.
+    unread: (typeof c.unreadCount === 'number') ? c.unreadCount : (prev.unread || 0)
   });
   if (c.pnJid && isLidJid(c.id)) lidMap.set(phoneFromJid(c.id), phoneFromJid(c.pnJid));
   saveInbox();
@@ -693,6 +696,7 @@ async function getChats() {
       preview: previewOf(last),
       avatar: cached.done ? cached.data : null,
       unread: chat.unread || 0,
+      pinned: isPinned(jid),
       // Real number when we know it — serials are not for humans.
       phone: displayPhone(jid) || displayPhone(chat.pnJid)
     });
@@ -709,12 +713,14 @@ async function getChats() {
       preview: '',
       avatar: cached.done ? cached.data : null,
       unread: 0,
+      pinned: isPinned(p.jid),
       phone: phoneFromJid(p.jid),
       source: 'contacts'
     });
     seen.add(p.jid);
   }
-  list.sort((a, b) => (b.ts - a.ts) || String(a.name).localeCompare(String(b.name)));
+  // Pinned chats first (newest inside each group), like WhatsApp Web.
+  list.sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || (b.ts - a.ts) || String(a.name).localeCompare(String(b.name)));
   const top = list.slice(0, MAX_CHATS);
   const missing = top.filter((row) => !cachedAvatar(row.phone ? row.phone + '@s.whatsapp.net' : row.jid).done);
   if (missing.length) {
@@ -741,14 +747,92 @@ async function getChatInfo(jid) {
   const chat = T.chats.get(j) || T.chats.get(phoneJid);
   const contact = contactFor(j) || contactFor((chat && chat.pnJid) || '');
   const name = resolveName(contact, chat, j, customerContacts());
+  // Best-effort "about" (the person's WhatsApp status line): a slow or
+  // unsupported lookup must never block the profile panel.
+  let about = '';
+  if (S.sock && S.state === 'connected' && typeof S.sock.fetchStatus === 'function') {
+    try {
+      const st = await Promise.race([
+        S.sock.fetchStatus(phoneJid),
+        new Promise((r) => setTimeout(() => r(null), 5000))
+      ]);
+      if (st && st.status) about = String(st.status);
+    } catch (_) { about = ''; }
+  }
   return {
     jid: j,
     name,
     isGroup: isGroupJid(j),
     phone: displayPhone(j) || displayPhone((chat && chat.pnJid) || ''),
-    avatar: await avatarFor(phoneJid)
+    avatar: await avatarFor(phoneJid),
+    about
   };
 }
+
+// ── Search across chats (name/number) AND message text ─────────────
+function searchChats(q) {
+  const query = String(q || '').trim().toLowerCase();
+  if (!query) return { chats: [], messages: [] };
+  const digits = query.replace(/\D/g, '');
+  const people = customerContacts();
+  const chats = [];
+  for (const chat of T.chats.values()) {
+    if (chat.jid === 'status@broadcast') continue;
+    const contact = contactFor(chat.jid);
+    const name = String(resolveName(contact, chat, chat.jid, people) || '').toLowerCase();
+    const phone = String(displayPhone(chat.jid) || displayPhone(chat.pnJid) || chat.jid.split('@')[0]);
+    if (name.includes(query) || (digits && phone.includes(digits)) || chat.jid.toLowerCase().includes(query)) {
+      chats.push({
+        jid: chat.jid,
+        name: resolveName(contact, chat, chat.jid, people),
+        phone,
+        preview: previewOf(chat.last),
+        ts: Math.max(chat.ts || 0, chat.last ? chat.last.ts : 0)
+      });
+    }
+    if (chats.length >= 8) break;
+  }
+  const messages = [];
+  for (const [jid, msgs] of T.threads.entries()) {
+    // Each thread is a Map(messageId → message), NOT an array:
+    // iterating the Map itself yields [id, msg] pairs with no .text.
+    const list = msgs && typeof msgs.values === 'function' ? [...msgs.values()] : (Array.isArray(msgs) ? msgs : []);
+    for (const m of list) {
+      const text = String(m.text || m.label || '');
+      if (!text || !text.toLowerCase().includes(query)) continue;
+      const at = text.toLowerCase().indexOf(query);
+      const contact = contactFor(jid);
+      messages.push({
+        jid,
+        id: m.id,
+        ts: m.ts || 0,
+        fromMe: !!m.fromMe,
+        name: resolveName(contact, T.chats.get(jid), jid, people),
+        snippet: (at > 30 ? '…' : '') + text.slice(Math.max(0, at - 30), at + query.length + 40)
+      });
+      if (messages.length >= 20) break;
+    }
+    if (messages.length >= 20) break;
+  }
+  messages.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  return { chats, messages };
+}
+
+// ── Pinned chats: a user preference stored next to the rest of the DB ──
+function pinsGet() {
+  const p = db.collection('wa_pins');
+  return Array.isArray(p) ? p : [];
+}
+async function setPin(jid, pinned) {
+  const j = String(jid || '');
+  if (!j) throw new Error('jid is required');
+  const pins = new Set(pinsGet());
+  if (pinned) pins.add(j); else pins.delete(j);
+  await db.setCollection('wa_pins', [...pins]);
+  emitChat({ refresh: true });
+  return { jid: j, pinned: !!pinned };
+}
+function isPinned(jid) { return pinsGet().includes(jid); }
 
 // One conversation, oldest message first.
 // What leaves the server for one message: the record minus the raw
@@ -1267,5 +1351,5 @@ module.exports = {
   customerContacts, normalizeJid,
   phoneJidOf, displayPhone, contactFor, resolveName, autoStart,
   removeMessage, shutdown, markRead, markAllRead, fetchMedia, sendImage, sendDocument,
-  sendVoice, _voiceToOgg, emitChat
+  sendVoice, _voiceToOgg, emitChat, searchChats, setPin, isPinned, pinsGet
 };

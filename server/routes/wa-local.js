@@ -248,6 +248,42 @@ router.post('/send-voice', requireWa, async (req, res) => {
   }
 });
 
+// Search across chat names/numbers AND message text.
+router.get('/search', (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) return res.json({ ok: true, chats: [], messages: [] });
+  try {
+    const r = waLocal.searchChats(q);
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
+// Pin / unpin a conversation (a user preference, not engine data).
+router.post('/pin', requireWa, async (req, res) => {
+  const { jid, pinned } = req.body || {};
+  if (!jid) return res.status(400).json({ ok: false, error: 'jid is required' });
+  try {
+    const r = await waLocal.setPin(jid, pinned !== false);
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+// The profile panel: photo, name, number and (best-effort) about line.
+router.get('/chat-info', async (req, res) => {
+  const jid = String(req.query.jid || '').trim();
+  if (!jid) return res.status(400).json({ ok: false, error: 'jid is required' });
+  try {
+    const info = await waLocal.getChatInfo(jid);
+    res.json({ ok: true, ...info });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e.message });
+  }
+});
+
 router.get('/messages', (req, res) => {
   const limit = Math.min(parseInt(req.query.limit, 10) || 30, 200);
   const col = db.collection('whatsapp_messages');
