@@ -149,6 +149,8 @@ test('frontend: attach, search, pin, data-mid, LTR, depth, date+time, profile', 
   assert.match(cssSrc, /\.wa-msg\.mine \.wa-bubble\s*\{[^}]*border-radius:\s*12px 12px 4px 12px/, '…mirrored on the sent side');
   assert.match(cssSrc, /body\.dark-mode \.wa-msg\.other \.wa-bubble\s*\{[^}]*background:\s*#202c33/, 'received bubbles use WhatsApp dark’s own #202c33');
   assert.match(cssSrc, /\.wa-bubble\s*\{[^}]*max-width:\s*72%/, 'bubbles stay compact like WhatsApp Web');
+  assert.match(waSrc, /wa-bubble">\$\{inner\}\$\{caption\}<div class="wa-bubble-meta"/,
+    'the bubble template carries no whitespace — pre-wrap would turn it into phantom line boxes (a voice note measured 215px instead of 81)');
   assert.match(waSrc, /pad\(d\.getMonth\(\) \+ 1\) \+ ' ' \+ hm/, 'older messages show date AND time');
 
   assert.match(waSrc, /wa-profile-backdrop/, 'the profile drawer has a backdrop');
@@ -162,7 +164,7 @@ test('frontend: i18n and cache-busts', () => {
   for (const key of ['Attach files', 'Search chats and messages', 'Pin chat', 'Unpin chat', 'Contact info', 'About']) {
     assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
   }
-  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261215c/, 'whatsapp.js cache-busted');
+  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261215d/, 'whatsapp.js cache-busted');
   assert.match(indexHtml, /css\/style\.css\?v=20261215e/, 'style.css cache-busted');
   assert.match(indexHtml, /js\/i18n\.js\?v=20261215a/, 'i18n.js cache-busted');
 });

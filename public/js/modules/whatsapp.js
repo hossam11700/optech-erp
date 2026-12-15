@@ -293,12 +293,12 @@ function _waInboxMsgHtml(m) {
   // Colours live in style.css (.wa-bubble / .wa-msg.mine): inline
   // theme colours turned near-white in dark mode and sat on the
   // always-light sent bubble — unreadable (user report, 2026-12-12).
-  return `<div class="wa-msg${mine ? ' mine' : ' other'}" data-mid="${esc(m.id || '')}">
-    <div class="wa-bubble">
-      ${inner}${caption}
-      <div class="wa-bubble-meta">${when}${tick ? `<span class="wa-tick${read ? ' wa-tick-read' : ''}">${tick}</span>` : ''}</div>
-    </div>
-  </div>`;
+  // ONE line, no whitespace inside the bubble: .wa-bubble keeps
+  // white-space: pre-wrap (real newlines in a message must render),
+  // so the template's own indentation would become visible line
+  // boxes — a voice note rendered 215px tall instead of 81, and text
+  // bubbles sat with a phantom gap above the timestamp (found live).
+  return `<div class="wa-msg${mine ? ' mine' : ' other'}" data-mid="${esc(m.id || '')}"><div class="wa-bubble">${inner}${caption}<div class="wa-bubble-meta">${when}${tick ? `<span class="wa-tick${read ? ' wa-tick-read' : ''}">${tick}</span>` : ''}</div></div></div>`;
 }
 
 function _waInboxMsgs() {
