@@ -133,7 +133,12 @@ test('frontend: attach, search, pin, data-mid, LTR, depth, date+time, profile', 
   assert.match(cssSrc, /#wa-inbox-thread\s*\{[^}]*box-shadow:\s*inset/, 'the thread has depth (inset shadow)');
   assert.match(cssSrc, /#wa-inbox-msgs\s*\{[^}]*background-image:\s*radial-gradient/, '…and a chat-wallpaper texture');
   assert.match(cssSrc, /\.wa-bubble\s*\{[^}]*padding:\s*6px 10px 4px/, 'bubble padding is tightened');
-  assert.match(cssSrc, /\.wa-msg\s*\{[^}]*margin:\s*3px 0/, '…and the message gap too');
+  assert.match(cssSrc, /\.wa-msg\s*\{[^}]*margin:\s*4px 0/, '…and the message gap too');
+  assert.match(cssSrc, /\.wa-msg\.mine \+ \.wa-msg\.mine,[\s\S]*?margin-top:\s*1px/, 'consecutive same-sender bubbles group tightly (WhatsApp grouping)');
+  assert.match(cssSrc, /\.wa-bubble\s*\{[^}]*border-radius:\s*12px 12px 12px 4px/, 'rounder corners with a small tail');
+  assert.match(cssSrc, /\.wa-msg\.mine \.wa-bubble\s*\{[^}]*border-radius:\s*12px 12px 4px 12px/, '…mirrored on the sent side');
+  assert.match(cssSrc, /body\.dark-mode \.wa-msg\.other \.wa-bubble\s*\{[^}]*background:\s*#202c33/, 'received bubbles use WhatsApp dark’s own #202c33');
+  assert.match(cssSrc, /\.wa-bubble\s*\{[^}]*max-width:\s*72%/, 'bubbles stay compact like WhatsApp Web');
   assert.match(waSrc, /pad\(d\.getMonth\(\) \+ 1\) \+ ' ' \+ hm/, 'older messages show date AND time');
 
   assert.match(waSrc, /wa-profile-backdrop/, 'the profile drawer has a backdrop');

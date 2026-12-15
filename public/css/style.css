@@ -1579,7 +1579,13 @@ body.dark-mode .wa-row.sel .wa-row-time { color: #9cc3ae; }
 /* Message bubbles — colors live here, never inline (see above). */
 .wa-msg {
     display: flex;
-    margin: 3px 0;
+    margin: 4px 0;
+}
+/* WhatsApp grouping: consecutive bubbles from the SAME sender sit
+   almost touching (1px), while a sender change gets real separation. */
+.wa-msg.mine + .wa-msg.mine,
+.wa-msg.other + .wa-msg.other {
+    margin-top: 1px;
 }
 /* A message jumped to from search flashes briefly so the eye finds it. */
 .wa-msg-flash > .wa-bubble {
@@ -1590,9 +1596,9 @@ body.dark-mode .wa-row.sel .wa-row-time { color: #9cc3ae; }
 .wa-msg.mine { justify-content: flex-end; }
 .wa-msg.other { justify-content: flex-start; }
 .wa-bubble {
-    max-width: 80%;
+    max-width: 72%;
     padding: 6px 10px 4px;
-    border-radius: 10px 10px 10px 3px;
+    border-radius: 12px 12px 12px 4px;
     background: var(--bg-gray, #f1f3f2);
     color: var(--text-main, #1a241d);
     font-size: 13.5px;
@@ -1602,10 +1608,16 @@ body.dark-mode .wa-row.sel .wa-row-time { color: #9cc3ae; }
     word-break: break-word;
     box-shadow: 0 1px 1.5px rgba(0, 0, 0, .12);
 }
+/* WhatsApp dark's actual received-bubble color (#202c33), not the
+   near-black page background — it reads as a bubble, not a void. */
+body.dark-mode .wa-msg.other .wa-bubble {
+    background: #202c33;
+    color: #e9edef;
+}
 .wa-msg.mine .wa-bubble {
     background: #dcf8c6;
     color: #12281c;
-    border-radius: 10px 10px 3px 10px;
+    border-radius: 12px 12px 4px 12px;
 }
 .wa-bubble-meta {
     margin-top: 1px;
