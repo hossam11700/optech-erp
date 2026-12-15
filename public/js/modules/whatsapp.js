@@ -324,7 +324,7 @@ function _waInboxHead() {
 
 function _waInboxThread() {
   if (!_waInbox.jid) {
-    return `<div style="min-height:150px;display:flex;align-items:center;justify-content:center;font-size:13.5px;color:var(--text-muted,#6b7c71);text-align:center;padding:12px;">${__('Open a chat with any number')}</div>`;
+    return `<div style="min-height:120px;display:flex;align-items:center;justify-content:center;font-size:13.5px;color:var(--text-muted,#6b7c71);text-align:center;padding:12px;">${__('Open a chat with any number')}</div>`;
   }
   return `<div id="wa-inbox-head" style="display:flex;gap:9px;align-items:center;padding-bottom:9px;border-bottom:1px solid var(--border-color,#e2e8e4);">${_waInboxHead()}</div>
     <div id="wa-inbox-msgs">${_waInboxMsgs()}</div>
@@ -364,7 +364,7 @@ function _waInboxHtml() {
   // ids only — every dimension lives in style.css (#wa-inbox-*): the
   // old fixed 250px/370px/330px caps and the 720px page column made
   // the module tiny on large screens (user report, 2026-12-12).
-  return `<div id="wa-inbox-shell">
+  return `<div id="wa-inbox-shell"${_waInbox.jid ? '' : ' class="wa-shell-empty"'}>
     <div id="wa-inbox-pane">
       <div style="position:relative;margin-bottom:8px;">
         <input id="wa-inbox-search" type="search" dir="auto" autocomplete="off" placeholder="${__('Search chats and messages')}" oninput="waSearchInput(this.value)"

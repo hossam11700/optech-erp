@@ -137,5 +137,5 @@ test('labels: i18n and cache-busts', () => {
   const css = read('public', 'css', 'style.css');
   assert.match(css, /\.cust-label/, 'the chip has theme-aware styling');
   assert.match(css, /body\.dark-mode \.cust-label/, '…including dark mode');
-  assert.match(indexHtml, /css\/style\.css\?v=20261215c/, 'style.css cache-busted');
+  assert.match(indexHtml, /css\/style\.css\?v=20261215d/, 'style.css cache-busted');
 });

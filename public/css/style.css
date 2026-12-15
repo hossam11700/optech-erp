@@ -1214,7 +1214,14 @@ body.dark-mode #ai-float-window textarea {
     padding-top: 12px;
     border-top: 1px solid var(--border-color, #e2e8e4);
     min-height: 340px;
-    height: clamp(440px, calc(100vh - 300px), 940px);
+    height: clamp(360px, calc(100vh - 320px), 720px);
+}
+/* No chat selected: collapse to the content instead of forcing a tall
+   empty thread — that was the "too much padding above and below" the
+   user kept seeing. An open chat keeps the viewport-sized height. */
+#wa-inbox-shell.wa-shell-empty {
+    height: auto;
+    min-height: 0;
 }
 #wa-inbox-pane {
     flex: 0 0 clamp(250px, 26vw, 380px);
