@@ -246,11 +246,13 @@ function _waInboxRow(c) {
     <div style="flex:1;min-width:0;text-align:start;">
       <div class="wa-row-top">
         <span class="wa-row-name">${esc(label)}</span>
-        <span class="wa-row-time">${esc(_waInboxTime(c.ts))}</span>
+        <span class="wa-row-meta">
+          <button class="wa-pin-btn${c.pinned ? ' on' : ''}" onclick="waTogglePin('${esc(c.jid)}', event)" title="${c.pinned ? __('Unpin chat') : __('Pin chat')}" aria-label="${c.pinned ? __('Unpin chat') : __('Pin chat')}">${icon('pin')}</button>
+          <span class="wa-row-time">${esc(_waInboxTime(c.ts))}</span>
+        </span>
       </div>
       <div class="wa-row-sub">${esc(sub)}</div>
     </div>
-    <button class="wa-pin-btn${c.pinned ? ' on' : ''}" onclick="waTogglePin('${esc(c.jid)}', event)" title="${c.pinned ? __('Unpin chat') : __('Pin chat')}" aria-label="${c.pinned ? __('Unpin chat') : __('Pin chat')}">${icon('pin')}</button>
     ${c.unread ? `<span title="${__('Unread messages')}" style="min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#25D366;color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}
     ${c.isGroup ? `<span style="font-size:10px;font-weight:700;background:#e8f0fe;color:#1a4fa0;padding:2px 6px;border-radius:999px;flex:0 0 auto;">${__('Group')}</span>` : ''}
   </div>`;
@@ -1547,7 +1549,7 @@ function renderWhatsApp(container) {
       </div>
       <div id="wa-campaign-card" class="wa-camp-card">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-          <div style="width:40px;height:40px;border-radius:12px;background:#25D366;display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 40px;">${icon('megaphone')}</div>
+          <div style="width:44px;height:44px;border-radius:50%;background:#25D366;display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 44px;">${icon('megaphone')}</div>
           <div style="flex:1;min-width:200px;text-align:start;">
             <div style="font-size:15px;font-weight:700;color:var(--text-main,#1a241d);">${__('Campaigns')}</div>
             <div style="font-size:12px;color:var(--text-muted,#6b7c71);margin-top:2px;">${__('Promotions and notifications to a group of customers')}</div>
@@ -1604,7 +1606,7 @@ function renderWhatsApp(container) {
       </div>
       <div id="wa-ai-card" class="wa-camp-card">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-          <div style="width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#7c3aed,#25D366);display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 40px;">${icon('sparkles')}</div>
+          <div style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#25D366);display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 44px;"><span style="display:flex;transform:scale(1.35);">${icon('sparkles')}</span></div>
           <div style="flex:1;min-width:200px;text-align:start;">
             <div style="font-size:15px;font-weight:700;color:var(--text-main,#1a241d);">${__('AI assistant')}</div>
             <div style="font-size:12px;color:var(--text-muted,#6b7c71);margin-top:2px;">${__('Draft replies, follow-ups and order confirmations in your CRM')}</div>

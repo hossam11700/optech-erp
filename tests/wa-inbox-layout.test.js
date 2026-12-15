@@ -67,10 +67,10 @@ test('bubble css: light mode dark ink, dark mode WhatsApp green', () => {
   assert.match(css, /#wa-inbox-wrap\s*\{[^}]*max-width:\s*none/, 'the wrapper spans the page');
   assert.match(css, /#wa-inbox-shell\s*\{[^}]*height:\s*clamp\(/, 'the shell height follows the viewport');
   assert.match(css, /#wa-local-body\s*\{[^}]*container-type:\s*inline-size/, 'the pane row measures ITSELF (a container cannot restyle itself)');
-  assert.match(css, /@container \(max-width: 600px\)/, 'and stacks when its own width cannot hold two panes');
+  assert.match(css, /@container \(max-width: 625px\)/, 'and stacks one px below the row minimum (250+16+360=626) so it never wraps');
   // The container block must come AFTER the base pane/thread rules or
   // equal specificity lets the base `flex` values win (found live).
-  assert.ok(css.indexOf('@container (max-width: 600px)') > css.indexOf('#wa-inbox-thread {'), 'the stack overrides are declared after the base rules');
+  assert.ok(css.indexOf('@container (max-width: 625px)') > css.indexOf('#wa-inbox-thread {'), 'the stack overrides are declared after the base rules');
   assert.match(css, /#wa-inbox-pane\s*\{[^}]*flex:\s*0 0 clamp\(/, 'the list pane scales with the window');
   assert.match(css, /#wa-inbox-msgs\s*\{[^}]*overflow-y:\s*auto/, 'the thread scrolls');
   assert.match(css, /@media \(max-width: 900px\)[\s\S]*?#wa-inbox-shell\s*\{\s*height:\s*auto/, 'phones stack instead of clamping');
@@ -102,6 +102,6 @@ test('bubble css: light mode dark ink, dark mode WhatsApp green', () => {
 });
 
 test('cache-busts: the fixed files are re-fetched', () => {
-  assert.match(indexHtml, /css\/style\.css\?v=20261215d/, 'style.css cache-busted (bubble + layout CSS)');
-  assert.match(indexHtml, /js\/modules\/whatsapp\.js\?v=20261215b/, 'whatsapp.js cache-busted (markup moved to classes)');
+  assert.match(indexHtml, /css\/style\.css\?v=20261215e/, 'style.css cache-busted (bubble + layout CSS)');
+  assert.match(indexHtml, /js\/modules\/whatsapp\.js\?v=20261215c/, 'whatsapp.js cache-busted (markup moved to classes)');
 });

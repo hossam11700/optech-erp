@@ -128,6 +128,16 @@ test('frontend: attach, search, pin, data-mid, LTR, depth, date+time, profile', 
   assert.match(waSrc, /wa-pin-btn/, 'every row has a pin button');
   assert.match(waSrc, /waTogglePin\(/, '…that toggles through the API');
   assert.match(waSrc, /Number\(b\.pinned\) - Number\(a\.pinned\)/, '…and the UI re-sorts pinned first');
+  // Visual harmony pass (user: الشكل مش متناسق):
+  assert.match(waSrc, /wa-row-meta[\s\S]{0,400}?wa-pin-btn[\s\S]{0,600}?wa-row-time/,
+    'the pin leads the timestamp at the top-right, WhatsApp order');
+  assert.match(cssSrc, /\.wa-row:hover \.wa-pin-btn,\s*\.wa-pin-btn\.on\s*\{\s*opacity:\s*\.7/,
+    'the pin stays hidden until hover — only a pinned chat shows it');
+  assert.match(cssSrc, /#wa-inbox-msgs::before\s*\{\s*content:\s*'';\s*margin-top:\s*auto/,
+    'a short conversation hugs the bottom instead of floating under a void');
+  assert.match(iconsSrc, /'megaphone':/, 'the campaigns card has a real icon (it rendered an empty square)');
+  assert.match(waSrc, /border-radius:50%;background:#25D366[\s\S]{0,200}?icon\('megaphone'\)/,
+    '…in a circle like the other card icons');
 
   assert.match(cssSrc, /#wa-inbox-shell\s*\{[^}]*direction:\s*ltr/, 'the shell is LTR: list left, thread right, even in RTL');
   assert.match(cssSrc, /#wa-inbox-thread\s*\{[^}]*box-shadow:\s*inset/, 'the thread has depth (inset shadow)');
@@ -145,14 +155,14 @@ test('frontend: attach, search, pin, data-mid, LTR, depth, date+time, profile', 
   assert.match(waSrc, /waProfileOpen\(\)/, '…opened from the contact header');
   assert.match(waSrc, /_waProfileCustomer\(/, '…merged with the CRM record');
   assert.match(iconsSrc, /'paperclip'/, 'the paperclip icon exists');
-  assert.match(indexHtml, /js\/icons\.js\?v=20261215c/, 'icons.js is cache-busted');
+  assert.match(indexHtml, /js\/icons\.js\?v=20261215d/, 'icons.js is cache-busted');
 });
 
 test('frontend: i18n and cache-busts', () => {
   for (const key of ['Attach files', 'Search chats and messages', 'Pin chat', 'Unpin chat', 'Contact info', 'About']) {
     assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
   }
-  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261215b/, 'whatsapp.js cache-busted');
-  assert.match(indexHtml, /css\/style\.css\?v=20261215d/, 'style.css cache-busted');
+  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261215c/, 'whatsapp.js cache-busted');
+  assert.match(indexHtml, /css\/style\.css\?v=20261215e/, 'style.css cache-busted');
   assert.match(indexHtml, /js\/i18n\.js\?v=20261215a/, 'i18n.js cache-busted');
 });
