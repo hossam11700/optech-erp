@@ -148,6 +148,7 @@ test('an outgoing message clears that chat unread count', () => {
     extractText: (m) => (m && m.conversation) || '',
     mediaLabel: () => '',
     mediaOf: () => null,
+    replyOf: () => null,
     secs: (x) => x || 0,
     saveInbox: () => { saves += 1; }
   };

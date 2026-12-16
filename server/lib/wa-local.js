@@ -454,6 +454,20 @@ function mediaOf(message) {
   return null;
 }
 
+// A reply's quoted original lives in the actual message subtype's
+// contextInfo. Keep only the id and a one-line preview — the UI already
+// knows how to render rec.replyTo, and no raw protobuf leaves the store.
+function replyOf(message) {
+  const kinds = ['extendedTextMessage', 'imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage'];
+  for (const kind of kinds) {
+    const ci = message && message[kind] && message[kind].contextInfo;
+    if (!ci || !ci.stanzaId) continue;
+    const text = extractText(ci.quotedMessage) || mediaLabel(ci.quotedMessage) || '';
+    return { id: String(ci.stanzaId), text: String(text) };
+  }
+  return null;
+}
+
 // Store one message in its thread (deduped by id) and refresh the chat
 // preview. Returns the stored record, or null when there is nothing to
 // show (protocol-only messages, status broadcasts, duplicates).
@@ -488,6 +502,8 @@ function addThreadMessage(m) {
     status: m.key.fromMe ? 'sent' : 'received'
   };
   if (media) rec.media = media;
+  const replyTo = replyOf(m.message);
+  if (replyTo) rec.replyTo = replyTo;
   t.set(rec.id, rec);
   if (t.size > MAX_THREAD_MSGS + 100) {
     const oldest = [...t.values()].sort((a, b) => a.ts - b.ts).slice(0, t.size - MAX_THREAD_MSGS);
