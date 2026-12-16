@@ -13,6 +13,7 @@
     "Message not in this conversation": "الرسالة غير موجودة في هذه المحادثة",
     "Search chats": "ابحث في المحادثات",
     "No labels yet": "لا توجد تصنيفات بعد",
+    "Available labels": "التصنيفات المتاحة",
     "Add label": "إضافة تصنيف",
     "Remove label": "إزالة التصنيف",
     "Labels saved": "تم حفظ التصنيفات",

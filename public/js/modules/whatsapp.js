@@ -266,7 +266,7 @@ function _waInboxRow(c) {
         </span>
       </div>
       <div class="wa-row-sub">${esc(sub)}</div>
-      ${labels.length ? `<div class="wa-row-labels">${labels.slice(0, 3).map((l) => `<span class="cust-label">${esc(l)}</span>`).join('')}${labels.length > 3 ? `<span class="cust-label">+${labels.length - 3}</span>` : ''}</div>` : ''}
+      ${labels.length ? `<div class="wa-row-labels">${labels.slice(0, 3).map(_waLabelChip).join('')}${labels.length > 3 ? `<span class="cust-label">+${labels.length - 3}</span>` : ''}</div>` : ''}
     </div>
     ${c.unread ? `<span title="${__('Unread messages')}" style="min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#25D366;color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}
     ${c.isGroup ? `<span style="font-size:10px;font-weight:700;background:#e8f0fe;color:#1a4fa0;padding:2px 6px;border-radius:999px;flex:0 0 auto;">${__('Group')}</span>` : ''}
@@ -1620,7 +1620,7 @@ function waCampFilter() {
     el.innerHTML = rows.slice(0, 60).map((c) => {
       const phone = String(c.phone).replace(/\D/g, '');
       const on = _waCamp.sel.has(phone);
-      const chips = (c.labels || []).map((l) => `<span class="cust-label">${esc(l)}</span>`).join('');
+      const chips = (c.labels || []).map(_waLabelChip).join('');
       return `<label class="wa-camp-row${on ? ' on' : ''}">
         <input type="checkbox" ${on ? 'checked' : ''} onchange="waCampToggle('${esc(phone)}')" style="accent-color:#25D366;">
         <span style="flex:1;min-width:0;">
@@ -1857,6 +1857,18 @@ async function waTogglePin(jid, ev) {
 }
 
 // ── Labels: the chips you file a chat under ─────────────────────────
+// A stable hash gives the same label the same hue everywhere without
+// storing presentation data in CRM. Only the numeric hue enters CSS.
+function waLabelHue(label) {
+  let h = 0;
+  for (const ch of String(label || '')) h = (Math.imul(h, 31) + ch.codePointAt(0)) >>> 0;
+  return h % 360;
+}
+function waLabelStyle(label) { return '--wa-label-h:' + waLabelHue(label); }
+function _waLabelChip(label) {
+  return `<span class="cust-label wa-label-colored" style="${waLabelStyle(label)}">${esc(label)}</span>`;
+}
+
 // One POST writes wa_labels (a preference collection like pins — the
 // engine's own data is never touched), then the SAME list is mirrored
 // onto the matching CRM customer record, so a label set here shows up
@@ -1883,6 +1895,21 @@ function waLabelRemove(btn) {
   const crm = person && Array.isArray(person.labels) ? person.labels : [];
   const chat = Array.isArray(row.labels) ? row.labels : [];
   const next = [...new Set([...chat, ...crm])].filter((l) => l !== val);
+  _waLabelsSave(next, person);
+}
+
+// Every known label is a toggle in Contact info: one click selects or
+// deselects it, while the same CRM-compatible save path does the rest.
+function waLabelToggle(btn) {
+  const val = String((btn && btn.getAttribute('data-l')) || '').trim();
+  if (!val || !_waInbox.jid) return;
+  const row = _waInboxFind(_waInbox.jid) || {};
+  const person = _waProfileCustomer(_waInbox.phone || row.phone || '');
+  const current = [...new Set([
+    ...(Array.isArray(row.labels) ? row.labels : []),
+    ...(person && Array.isArray(person.labels) ? person.labels : [])
+  ])];
+  const next = current.includes(val) ? current.filter((l) => l !== val) : [...current, val];
   _waLabelsSave(next, person);
 }
 
@@ -1926,13 +1953,14 @@ async function waProfileOpen() {
   // Labels are ONE set with the CRM record for this number: what you
   // see is the union of the chat's own labels and the customer's, and
   // an add/remove lands on both sides (user: "صنف المحادثات بليبلز ...
-  // وتكون متوافقة مع CRM"). The vocabulary in the datalist is every
-  // label any customer already carries.
+  // وتكون متوافقة مع CRM"). The vocabulary includes every label used
+  // on any chat or CRM customer, so nothing is hidden from the picker.
   const chatRow = _waInboxFind(_waInbox.jid) || {};
   const chatLabels = Array.isArray(chatRow.labels) ? chatRow.labels : [];
   const crmLabels = person && Array.isArray(person.labels) ? person.labels : [];
   const labels = [...new Set([...chatLabels, ...crmLabels])];
-  const vocab = [...new Set(((typeof db !== 'undefined' && db.customers) || []).flatMap((c) => c.labels || []))].sort();
+  const vocab = [...new Set([..._waInboxLabelVocab(), ...labels])].sort();
+  const options = vocab.map((l) => `<button class="wa-label-option wa-label-colored${labels.includes(l) ? ' on' : ''}" style="${waLabelStyle(l)}" data-l="${esc(l)}" aria-pressed="${labels.includes(l)}" onclick="waLabelToggle(this)">${esc(l)}</button>`).join('');
   if (aside) {
     aside.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
@@ -1946,8 +1974,10 @@ async function waProfileOpen() {
       ${info && info.about ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('About')}</div><div style="font-size:13px;color:var(--text-main,#1a241d);">${esc(info.about)}</div></div>` : ''}
       <div class="wa-profile-section"><div class="wa-profile-label">${__('Labels')}</div>
         <div class="cust-labels" id="wa-prof-labels">${labels.length
-          ? labels.map((l) => `<span class="cust-label">${esc(l)}<button data-l="${esc(l)}" onclick="waLabelRemove(this)" title="${__('Remove label')}" aria-label="${__('Remove label')}" style="border:none;background:transparent;cursor:pointer;font-size:11px;padding:0 2px 0 4px;color:inherit;line-height:1;">✕</button></span>`).join('')
+          ? labels.map((l) => `<span class="cust-label wa-label-colored" style="${waLabelStyle(l)}">${esc(l)}<button data-l="${esc(l)}" onclick="waLabelRemove(this)" title="${__('Remove label')}" aria-label="${__('Remove label')}" style="border:none;background:transparent;cursor:pointer;font-size:11px;padding:0 2px 0 4px;color:inherit;line-height:1;">✕</button></span>`).join('')
           : `<span style="font-size:12.5px;color:var(--text-muted,#6b7c71);">${__('No labels yet')}</span>`}</div>
+        <div class="wa-profile-label" style="margin-top:10px;">${__('Available labels')}</div>
+        <div id="wa-prof-label-options" class="wa-label-options">${options}</div>
         <div style="display:flex;gap:6px;margin-top:7px;">
           <input id="wa-prof-label-in" list="wa-label-vocab" dir="auto" autocomplete="off" placeholder="${__('Add label')}"
             onkeydown="if(event.key==='Enter'){waLabelAdd();}"
