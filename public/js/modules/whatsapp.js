@@ -128,6 +128,7 @@ function _waLocalPaint() {
     _waInboxResizeInit();
     _waInboxWireMsgs();
     _waComposerMenusWire();
+    _waMediaViewerWire();
     waComposerInput();
   }
 }
@@ -339,15 +340,17 @@ function _waInboxMsgHtml(m) {
   // A tile whose bytes have not arrived yet carries the message id so
   // the paint can pull it and patch this exact element in place.
   const pend = media && !media.url ? ' data-wa-media="' + esc(m.id) + '"' : '';
+  const isPdf = media && media.kind === 'document'
+    && (media.mime === 'application/pdf' || /\.pdf$/i.test(String(media.name || '')));
   let inner;
   if (media && (media.kind === 'image' || media.kind === 'sticker')) {
-    inner = `<img class="wa-media-img${media.url ? '' : ' wa-media-pending'}"${media.url ? ` src="${esc(media.url)}"` : ''}${pend} alt="">`;
+    inner = `<img class="wa-media-img${media.url ? ' wa-media-clickable' : ' wa-media-pending'}"${media.url ? ` src="${esc(media.url)}" data-act="view-media" data-kind="image" data-url="${esc(media.url)}" data-name="${esc(media.name || '')}"` : ''}${pend} alt="">`;
   } else if (media && media.kind === 'video') {
     inner = `<video class="wa-media-video" controls${media.url ? ` src="${esc(media.url)}"` : ''}${pend}></video>`;
   } else if (media && media.kind === 'audio') {
     inner = `<audio class="wa-media-audio" controls${media.url ? ` src="${esc(media.url)}"` : ''}${pend}></audio>`;
   } else if (media && media.kind === 'document') {
-    inner = `<a class="wa-media-doc" target="_blank" rel="noopener"${media.url ? ` href="${esc(media.url)}"` : ''}${pend}>📄 ${esc(media.name || __('Document'))}</a>`;
+    inner = `<a class="wa-media-doc" target="_blank" rel="noopener"${media.url ? ` href="${esc(media.url)}"` : ''}${isPdf && media.url ? ` data-act="view-media" data-kind="pdf" data-url="${esc(media.url)}" data-name="${esc(media.name || __('Document'))}"` : ''}${pend}>📄 ${esc(media.name || __('Document'))}</a>`;
   } else {
     inner = esc(String(m.text || m.label || ''));
   }
@@ -517,6 +520,7 @@ function _waInboxPaintThread() {
   _waInboxWireMsgs();
   _waInboxResizeInit();
   _waComposerMenusWire();
+  _waMediaViewerWire();
   waComposerInput();
 }
 
@@ -774,6 +778,11 @@ function _waInboxWireMsgs() {
     const mid = row && row.getAttribute('data-mid');
     const kind = act.getAttribute('data-act');
     if (kind === 'jump') { waJumpToQuote(act.getAttribute('data-jump')); return; }
+    if (kind === 'view-media') {
+      e.preventDefault();
+      waMediaView(act.getAttribute('data-kind'), act.getAttribute('data-url'), act.getAttribute('data-name'));
+      return;
+    }
     if (!mid) return;
     if (kind === 'menu') { _waMsgMenuToggle(row); return; }
     _waMsgMenuClose();
@@ -781,6 +790,38 @@ function _waInboxWireMsgs() {
     else if (kind === 'forward') waForwardOpen(mid);
     else if (kind === 'react') waReactToggle(mid, act);
   });
+}
+
+// ── Image / PDF preview inside the ERP ──────────────────────────────
+// One modal for both types. URLs are the same signed media URLs used by
+// the bubble; closing clears the frame so a PDF does not keep running.
+function waMediaView(kind, url, name) {
+  if (!url) return;
+  let modal = document.getElementById('wa-media-viewer');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'wa-media-viewer';
+    modal.className = 'wa-media-viewer';
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => { if (e.target === modal) waMediaViewClose(); });
+  }
+  const body = kind === 'pdf'
+    ? `<iframe class="wa-media-pdf" src="${esc(url)}" title="${esc(name || __('Media preview'))}"></iframe>`
+    : `<img class="wa-media-full" src="${esc(url)}" alt="${esc(name || __('Media preview'))}">`;
+  modal.innerHTML = `<div class="wa-media-viewer-frame" role="dialog" aria-modal="true" aria-label="${__('Media preview')}">
+    <button class="wa-media-viewer-close" onclick="waMediaViewClose()" aria-label="${__('Close preview')}">✕</button>${body}</div>`;
+  modal.classList.add('wa-on');
+}
+
+function waMediaViewClose() {
+  const modal = document.getElementById('wa-media-viewer');
+  if (modal) { modal.classList.remove('wa-on'); modal.innerHTML = ''; }
+}
+
+function _waMediaViewerWire() {
+  if (document.body.dataset.waMediaViewerWired) return;
+  document.body.dataset.waMediaViewerWired = '1';
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') waMediaViewClose(); });
 }
 
 function _waMsgMenuToggle(row) {

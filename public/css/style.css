@@ -2109,6 +2109,43 @@ body.wa-resizing { user-select: none; cursor: col-resize; }
     padding: 1px 5px;
 }
 
+.wa-media-clickable { cursor: zoom-in; }
+.wa-media-viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 1600;
+    background: rgba(0, 0, 0, .82);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    box-sizing: border-box;
+}
+.wa-media-viewer.wa-on { display: flex; }
+.wa-media-viewer-frame {
+    position: relative;
+    width: min(1100px, 92vw);
+    max-height: 92vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.wa-media-full { max-width: 100%; max-height: 88vh; object-fit: contain; border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, .4); }
+.wa-media-pdf { width: 100%; height: min(860px, 90vh); border: 0; border-radius: 8px; background: #fff; }
+.wa-media-viewer-close {
+    position: absolute;
+    top: -42px;
+    inset-inline-end: 0;
+    width: 34px;
+    height: 34px;
+    border: 1px solid rgba(255, 255, 255, .35);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, .35);
+    color: #fff;
+    font-size: 18px;
+    cursor: pointer;
+    z-index: 2;
+}
 .notif-content { flex: 1; min-width: 0; }
 .notif-title {
     font-size: 13px;

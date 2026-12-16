@@ -24,6 +24,8 @@
     "Photos and videos": "الصور والفيديوهات",
     "File": "ملف",
     "Choose emoji": "اختر إيموجي",
+    "Media preview": "معاينة الملف",
+    "Close preview": "إغلاق المعاينة",
     "Attach files": "إرفاق ملفات",
     "Search chats and messages": "ابحث في المحادثات والرسائل",
     "No results for": "لا توجد نتائج لـ",
