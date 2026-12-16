@@ -63,7 +63,8 @@ test('search: names, numbers and message text all match', () => {
     contactFor: () => null,
     resolveName: (c, chat) => (chat && chat.name) || '',
     displayPhone: (j) => String(j || '').split('@')[0],
-    previewOf: (m) => (m && m.text) || ''
+    previewOf: (m) => (m && m.text) || '',
+    getLabels: () => []
   };
   vm.runInNewContext(fnSrc, sb);
   const byName = sb.searchChats('ahmed');
@@ -149,7 +150,7 @@ test('frontend: attach, search, pin, data-mid, LTR, depth, date+time, profile', 
   assert.match(cssSrc, /\.wa-msg\.mine \.wa-bubble\s*\{[^}]*border-radius:\s*12px 12px 4px 12px/, '…mirrored on the sent side');
   assert.match(cssSrc, /body\.dark-mode \.wa-msg\.other \.wa-bubble\s*\{[^}]*background:\s*#202c33/, 'received bubbles use WhatsApp dark’s own #202c33');
   assert.match(cssSrc, /\.wa-bubble\s*\{[^}]*max-width:\s*72%/, 'bubbles stay compact like WhatsApp Web');
-  assert.match(waSrc, /wa-bubble">\$\{inner\}\$\{caption\}<div class="wa-bubble-meta"/,
+  assert.match(waSrc, /wa-bubble">\$\{quote\}\$\{inner\}\$\{caption\}<div class="wa-bubble-meta"/,
     'the bubble template carries no whitespace — pre-wrap would turn it into phantom line boxes (a voice note measured 215px instead of 81)');
   assert.match(waSrc, /pad\(d\.getMonth\(\) \+ 1\) \+ ' ' \+ hm/, 'older messages show date AND time');
 
@@ -157,14 +158,14 @@ test('frontend: attach, search, pin, data-mid, LTR, depth, date+time, profile', 
   assert.match(waSrc, /waProfileOpen\(\)/, '…opened from the contact header');
   assert.match(waSrc, /_waProfileCustomer\(/, '…merged with the CRM record');
   assert.match(iconsSrc, /'paperclip'/, 'the paperclip icon exists');
-  assert.match(indexHtml, /js\/icons\.js\?v=20261215d/, 'icons.js is cache-busted');
+  assert.match(indexHtml, /js\/icons\.js\?v=20261215e/, 'icons.js is cache-busted');
 });
 
 test('frontend: i18n and cache-busts', () => {
   for (const key of ['Attach files', 'Search chats and messages', 'Pin chat', 'Unpin chat', 'Contact info', 'About']) {
     assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
   }
-  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261215d/, 'whatsapp.js cache-busted');
-  assert.match(indexHtml, /css\/style\.css\?v=20261215e/, 'style.css cache-busted');
-  assert.match(indexHtml, /js\/i18n\.js\?v=20261215a/, 'i18n.js cache-busted');
+  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261215e/, 'whatsapp.js cache-busted');
+  assert.match(indexHtml, /css\/style\.css\?v=20261215f/, 'style.css cache-busted');
+  assert.match(indexHtml, /js\/i18n\.js\?v=20261215b/, 'i18n.js cache-busted');
 });

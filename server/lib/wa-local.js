@@ -496,6 +496,11 @@ function addThreadMessage(m) {
   let chat = T.chats.get(jid);
   if (!chat) { chat = { jid, name: '', ts: 0, last: null, unread: 0 }; T.chats.set(jid, chat); }
   if (!chat.last || rec.ts >= chat.last.ts) { chat.last = rec; chat.ts = rec.ts; }
+  // Anything sent from this account — from the ERP or echoed by the
+  // phone — answers the conversation, so there is nothing left unread
+  // for us. Keeping this in the one storage path covers text, media,
+  // voice and forwards without per-send badges going stale.
+  if (rec.fromMe) chat.unread = 0;
   saveInbox();
   return rec;
 }
@@ -585,7 +590,9 @@ function chatEvent(jid, rec) {
     ts: (rec && rec.ts) || (chat && chat.ts) || 0,
     // Every chat event carries the fresh count so the badges follow
     // the stream instead of waiting for a reload.
-    unread: (chat && chat.unread) || 0
+    unread: (chat && chat.unread) || 0,
+    // …and the labels, so a tagging done elsewhere lands in the list.
+    labels: getLabels(s)
   };
   if (rec) ev.msg = publicMsg(rec);
   return ev;
@@ -697,6 +704,7 @@ async function getChats() {
       avatar: cached.done ? cached.data : null,
       unread: chat.unread || 0,
       pinned: isPinned(jid),
+      labels: getLabels(jid),
       // Real number when we know it — serials are not for humans.
       phone: displayPhone(jid) || displayPhone(chat.pnJid)
     });
@@ -714,6 +722,7 @@ async function getChats() {
       avatar: cached.done ? cached.data : null,
       unread: 0,
       pinned: isPinned(p.jid),
+      labels: getLabels(p.jid),
       phone: phoneFromJid(p.jid),
       source: 'contacts'
     });
@@ -781,11 +790,16 @@ function searchChats(q) {
     const contact = contactFor(chat.jid);
     const name = String(resolveName(contact, chat, chat.jid, people) || '').toLowerCase();
     const phone = String(displayPhone(chat.jid) || displayPhone(chat.pnJid) || chat.jid.split('@')[0]);
-    if (name.includes(query) || (digits && phone.includes(digits)) || chat.jid.toLowerCase().includes(query)) {
+    // A chat is findable by its LABELS too — that is the point of
+    // tagging them: type "vip" and every VIP conversation is there.
+    const labels = getLabels(chat.jid);
+    if (name.includes(query) || (digits && phone.includes(digits)) || chat.jid.toLowerCase().includes(query)
+      || labels.some((l) => String(l).toLowerCase().includes(query))) {
       chats.push({
         jid: chat.jid,
         name: resolveName(contact, chat, chat.jid, people),
         phone,
+        labels,
         preview: previewOf(chat.last),
         ts: Math.max(chat.ts || 0, chat.last ? chat.last.ts : 0)
       });
@@ -833,6 +847,127 @@ async function setPin(jid, pinned) {
   return { jid: j, pinned: !!pinned };
 }
 function isPinned(jid) { return pinsGet().includes(jid); }
+
+// ── Reactions: an emoji on a message, like WhatsApp ─────────────────
+// OUR reaction rides in `myReaction` (the echo comes back with fromMe,
+// so it is unmistakably ours), other people's land in `reactions` as
+// emoji → count. Reacting sends the real protocol reaction, so the
+// phone shows it too — and a reaction is never a thread message.
+async function react(jid, id, emoji) {
+  if (!S.sock || S.state !== 'connected') throw new Error('Local WhatsApp is not connected');
+  const j = String(jid || '');
+  const t = T.threads.get(j);
+  const rec = t && t.get(String(id || ''));
+  if (!rec) throw new Error('Message not found');
+  const text = String(emoji || '').slice(0, 8); // one emoji, never a payload
+  await S.sock.sendMessage(j, { react: { text, key: { remoteJid: j, id: rec.id, fromMe: !!rec.fromMe } } });
+  if (text) rec.myReaction = text; else delete rec.myReaction;
+  saveInbox();
+  emitChat({ jid: j, react: { id: rec.id, reactions: rec.reactions || {}, myReaction: rec.myReaction || '' } });
+  return { id: rec.id, reactions: rec.reactions || {}, myReaction: rec.myReaction || '' };
+}
+
+// A reaction (ours echoed, or someone else's) arrives as a
+// reactionMessage — handled BEFORE addThreadMessage, which would drop
+// it for having no text of its own.
+function applyReaction(m) {
+  const rm = m && m.message && m.message.reactionMessage;
+  if (!rm || !rm.key || !m.key || !m.key.remoteJid) return false;
+  const t = T.threads.get(m.key.remoteJid);
+  const rec = t && t.get(rm.key.id);
+  if (!rec) return false;
+  const text = String(rm.text || '');
+  if (m.key.fromMe) {
+    // Our own reaction echoed back by WhatsApp — the authority on ours.
+    if (text) rec.myReaction = text; else delete rec.myReaction;
+  } else if (text) {
+    // Someone else's: one count per emoji (senders are not tracked).
+    rec.reactions = { ...(rec.reactions || {}), [text]: 1 };
+  }
+  // A removal from someone else carries no emoji to attribute — the
+  // map stays; ours is cleared above.
+  saveInbox();
+  emitChat({ jid: m.key.remoteJid, react: { id: rec.id, reactions: rec.reactions || {}, myReaction: rec.myReaction || '' } });
+  return true;
+}
+
+// ── Forward: the same message into another conversation ─────────────
+// Text is re-sent as text; media bytes are pulled once (fetchMedia
+// caches them under wa_media exactly like any viewer) and re-sent with
+// the matching WhatsApp content type, so the receiver gets a real
+// bubble — not a link, not a re-upload from the browser.
+async function forward(to, fromJid, mid) {
+  if (!S.sock || S.state !== 'connected') throw new Error('Local WhatsApp is not connected');
+  const src = String(fromJid || '');
+  const t = T.threads.get(src);
+  const rec = t && t.get(String(mid || ''));
+  if (!rec) throw new Error('Message not found');
+  const raw = String(to || '').trim();
+  const jid = raw.includes('@') ? raw : normalizePhone(raw) + '@s.whatsapp.net';
+  if (!jid.split('@')[0]) throw new Error('A valid phone number is required');
+  if (jid === src) throw new Error('The message is already in that chat');
+  if (!rec.media) return sendText(jid, rec.text || rec.label || '');
+  const url = await fetchMedia(src, rec.id);
+  if (!url) throw new Error('Media not available');
+  const file = path.basename(String(url).split('?')[0]);
+  let buf = null;
+  try { buf = fs.readFileSync(path.join(AUTH_DIR, '..', 'wa_media', file)); } catch (_) { buf = null; }
+  if (!buf || !buf.length) throw new Error('Media not available');
+  const kind = rec.media.kind === 'sticker' ? 'image' : rec.media.kind;
+  const type = ['image', 'video', 'audio', 'document'].includes(kind) ? kind : 'document';
+  const content = { [type]: buf, mimetype: rec.media.mime || '' };
+  if (type === 'document') content.fileName = rec.media.name || file;
+  // A voice note stays a voice note: ogg bytes in an ogg file came from
+  // the ptt recorder, so ptt travels with them.
+  if (type === 'audio') content.ptt = /\.ogg$/i.test(file) && /ogg|opus/.test(String(rec.media.mime || ''));
+  if (rec.text && type !== 'document') content.caption = rec.text;
+  const res = await S.sock.sendMessage(jid, content);
+  const id = (res && res.key && res.key.id) || '';
+  const mirror = { [type + 'Message']: { mimetype: rec.media.mime || '', caption: rec.text || '' } };
+  if (type === 'document') mirror.documentMessage.fileName = content.fileName;
+  const nrec = addThreadMessage({
+    key: { remoteJid: jid, fromMe: true, id },
+    messageTimestamp: Math.floor(Date.now() / 1000),
+    message: mirror
+  });
+  if (nrec && nrec.media) {
+    try {
+      const dir = path.join(AUTH_DIR, '..', 'wa_media');
+      fs.mkdirSync(dir, { recursive: true });
+      const out = 'sent-' + (id || String(Date.now())) + '.' + ((path.extname(file).slice(1) || 'bin').toLowerCase());
+      fs.writeFileSync(path.join(dir, out), buf, { mode: 0o600 });
+      nrec.media.url = '/media/wa/' + out;
+      saveInbox();
+    } catch (e) { logger.warn('wa-local.forward.cache.failed', e.message); }
+  }
+  emitChat(chatEvent(jid, nrec));
+  return { waMessageId: id };
+}
+
+// ── Chat labels: filing on conversations, CRM-compatible ────────────
+// Stored per jid in their own collection (like pins — engine data is
+// never written). The vocabulary is the CRM's: the browser mirrors a
+// change onto the matching customer record, and the chips show in
+// rows, search and the bell.
+function labelsGet() {
+  const p = db.collection('wa_labels');
+  // db.collection() initializes an unknown name to []. Labels are a
+  // jid → list map; keeping that array would silently drop every named
+  // property when JSON.stringify persisted it.
+  return p && typeof p === 'object' && !Array.isArray(p) ? p : {};
+}
+async function setLabels(jid, labels) {
+  const j = String(jid || '');
+  if (!j) throw new Error('jid is required');
+  const all = labelsGet();
+  const list = [...new Set((Array.isArray(labels) ? labels : [])
+    .map((l) => String(l || '').trim()).filter(Boolean))].slice(0, 12);
+  if (list.length) all[j] = list; else delete all[j];
+  await db.setCollection('wa_labels', all);
+  emitChat({ jid: j, labels: list });
+  return { jid: j, labels: list };
+}
+function getLabels(jid) { return labelsGet()[String(jid || '')] || []; }
 
 // One conversation, oldest message first.
 // What leaves the server for one message: the record minus the raw
@@ -1048,6 +1183,9 @@ async function start() {
       const live = upsert.type === 'notify';
       for (const m of upsert.messages || []) {
         if (!m || !m.key) continue;
+        // A reaction targets an existing message — it is never a
+        // thread message of its own, so it is handled first.
+        if (applyReaction(m)) continue;
         const rec = addThreadMessage(m);
         // A message that arrived live and is not mine is unread —
         // before the event announces the chat, so the count is fresh.
@@ -1160,18 +1298,39 @@ function shutdown() {
 
 // Accepts a raw JID (thread target, e.g. `...@s.whatsapp.net` or a
 // group `...@g.us`) or a bare phone number (normalized 01… → 201…).
-async function sendText(to, text) {
+async function sendText(to, text, replyTo) {
   if (!S.sock || S.state !== 'connected') throw new Error('Local WhatsApp is not connected');
   const raw = String(to || '').trim();
   const jid = raw.includes('@') ? raw : normalizePhone(raw) + '@s.whatsapp.net';
   if (!jid.split('@')[0]) throw new Error('A valid phone number is required');
-  const res = await S.sock.sendMessage(jid, { text: String(text || '') });
+  // A reply quotes the original on WhatsApp. The quoted record comes
+  // from OUR store by id — nothing the client sends is trusted as
+  // content, so a forged replyTo can only ever quote a real message.
+  const content = { text: String(text || '') };
+  let quoted = null;
+  if (replyTo) {
+    const t = T.threads.get(jid);
+    const q = t && t.get(String(replyTo));
+    if (q) {
+      quoted = {
+        id: q.id,
+        fromMe: !!q.fromMe,
+        text: q.text || q.label || '',
+        key: { remoteJid: jid, id: q.id, fromMe: !!q.fromMe },
+        message: { conversation: q.text || q.label || ' ' }
+      };
+    }
+  }
+  // Baileys reads `quoted` from the THIRD argument (send options). Putting
+  // it in `content` silently sends an ordinary, unquoted text message.
+  const res = await S.sock.sendMessage(jid, content, quoted ? { quoted } : undefined);
   // Mirror the outgoing message into its thread so the UI sees it at once.
   const rec = addThreadMessage({
     key: { remoteJid: jid, fromMe: true, id: (res && res.key && res.key.id) || '' },
     messageTimestamp: Math.floor(Date.now() / 1000),
     message: { conversation: String(text || '') }
   });
+  if (rec && quoted) { rec.replyTo = { id: quoted.id, text: quoted.text }; saveInbox(); }
   emitChat(chatEvent(jid, rec));
   return { waMessageId: (res && res.key && res.key.id) || '' };
 }
@@ -1351,5 +1510,6 @@ module.exports = {
   customerContacts, normalizeJid,
   phoneJidOf, displayPhone, contactFor, resolveName, autoStart,
   removeMessage, shutdown, markRead, markAllRead, fetchMedia, sendImage, sendDocument,
-  sendVoice, _voiceToOgg, emitChat, searchChats, setPin, isPinned, pinsGet
+  sendVoice, _voiceToOgg, emitChat, searchChats, setPin, isPinned, pinsGet,
+  react, applyReaction, forward, setLabels, getLabels, labelsGet
 };

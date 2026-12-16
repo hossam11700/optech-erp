@@ -153,7 +153,7 @@ router.post('/stop', requireWa, (req, res) => {
 });
 
 router.post('/send', requireWa, async (req, res) => {
-  const { to, text, jid, image } = req.body || {};
+  const { to, text, jid, image, replyTo } = req.body || {};
   // Thread target: a raw jid (from the inbox) or a bare phone number.
   const target = String(jid || to || '').trim();
   const digitsOrJid = target.includes('@') ? target.split('@')[0] : target.replace(/[^0-9]/g, '');
@@ -181,9 +181,11 @@ router.post('/send', requireWa, async (req, res) => {
     return res.status(400).json({ ok: false, error: 'Document too large' });
   }
   try {
+    // replyTo is a message id from OUR thread — sendText resolves the
+    // quoted record itself, so the client never supplies content.
     const r = doc ? await waLocal.sendDocument(target, doc, text)
       : img ? await waLocal.sendImage(target, img, text)
-        : await waLocal.sendText(target, text);
+        : await waLocal.sendText(target, text, replyTo);
     try {
       await db.insert('whatsapp_messages', {
         direction: 'out',
@@ -266,6 +268,46 @@ router.post('/pin', requireWa, async (req, res) => {
   if (!jid) return res.status(400).json({ ok: false, error: 'jid is required' });
   try {
     const r = await waLocal.setPin(jid, pinned !== false);
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+// An emoji on a message (empty emoji = remove ours). The reaction
+// travels over the real protocol, so the phone shows it too.
+router.post('/react', requireWa, async (req, res) => {
+  const { jid, id, emoji } = req.body || {};
+  if (!jid || !id) return res.status(400).json({ ok: false, error: 'jid and id are required' });
+  try {
+    const r = await waLocal.react(jid, id, emoji);
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+// Forward an existing message into another chat: `from` is the thread
+// it lives in, `mid` its id, `jid` the destination.
+router.post('/forward', requireWa, async (req, res) => {
+  const { jid, from, mid } = req.body || {};
+  if (!jid || !from || !mid) return res.status(400).json({ ok: false, error: 'jid, from and mid are required' });
+  try {
+    const r = await waLocal.forward(jid, from, mid);
+    res.json({ ok: true, ...r });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
+
+// Labels on a conversation (a filing preference like pins). The client
+// mirrors the same list onto the matching CRM customer record.
+router.post('/labels', requireWa, async (req, res) => {
+  const { jid, labels } = req.body || {};
+  if (!jid) return res.status(400).json({ ok: false, error: 'jid is required' });
+  if (labels != null && !Array.isArray(labels)) return res.status(400).json({ ok: false, error: 'labels must be an array' });
+  try {
+    const r = await waLocal.setLabels(jid, labels || []);
     res.json({ ok: true, ...r });
   } catch (e) {
     res.status(400).json({ ok: false, error: e.message });

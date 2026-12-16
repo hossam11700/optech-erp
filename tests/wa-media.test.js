@@ -99,7 +99,7 @@ test('routes: GET /api/wa-local/media signs the url behind requireAuth', () => {
 test('frontend: bubbles render media with the caption, pending tiles ask for it', () => {
   const html = waSrc.slice(waSrc.indexOf('function _waInboxMsgHtml('), waSrc.indexOf('function _waInboxMsgs('));
   const run = (m) => {
-    const sb = { esc: escMark, __: (s) => s, _waInboxTime: () => '12:00' };
+    const sb = { esc: escMark, __: (s) => s, _waInboxTime: () => '12:00', icon: () => '' };
     vm.runInNewContext(html, sb);
     return sb._waInboxMsgHtml(m);
   };

@@ -1039,6 +1039,20 @@ body.dark-mode #ai-float-window textarea {
     60% { transform: scale(1.3); }
     100% { transform: scale(1); }
 }
+/* The module's unread count flows INSIDE its sidebar row instead of
+   hanging off the corner: .notif-badge is absolutely positioned for
+   the bell, and on the nav row that clipped it against the scroll
+   container (user: "بادج الاشعارات علي تاب المديول مقصوص"). Same pill,
+   now always fully visible at the row's right end — the way WhatsApp
+   Web shows a sidebar count. */
+#wa-unread-badge {
+    position: static;
+    margin-inline-start: auto;
+    flex: 0 0 auto;
+    min-width: 20px;
+    height: 18px;
+    border-radius: 9px;
+}
 .notif-panel {
     position: fixed;
     bottom: 70px;
@@ -1253,12 +1267,29 @@ body.dark-mode #ai-float-window textarea {
     border: 1px solid var(--border-color, #e2e8e4);
     border-radius: 10px;
     padding: 10px;
-    background: var(--card-bg, #fff);
+    /* The chat field sits DEEPER than the card around it — a light
+       header and composer bar frame it top and bottom, so the
+       conversation reads as a sunken area (the depth the user asked
+       for: "خلي خلفية المحادثة اغمق شوية علشان يكون فيه عمق"). */
+    background: #e6e1d8;
     max-height: 100%;
     min-height: 240px;
     /* A little depth: an inset shadow plus a faint chat-wallpaper
        texture behind the bubbles (WhatsApp-like, still theme-aware). */
-    box-shadow: inset 0 2px 6px rgba(0, 0, 0, .06);
+    box-shadow: inset 0 2px 10px rgba(0, 0, 0, .13);
+}
+body.dark-mode #wa-inbox-thread {
+    background: #0b141a;
+}
+/* Header and composer are light bars ON the card colour, bleeding to
+   the card's edges (negative margins against the thread's 10px pad) —
+   the WhatsApp Web frame around the sunken chat field. */
+#wa-inbox-head {
+    margin: -10px -10px 0;
+    padding: 8px 10px 9px;
+    background: var(--card-bg, #fff);
+    border-radius: 9px 9px 0 0;
+    border-bottom: 1px solid var(--border-color, #e2e8e4);
 }
 #wa-inbox-list {
     flex: 1 1 0;
@@ -1274,7 +1305,9 @@ body.dark-mode #ai-float-window textarea {
     padding: 8px 6px;
     display: flex;
     flex-direction: column;
-    background-image: radial-gradient(rgba(37, 211, 102, .07) 1px, transparent 1.4px);
+    /* Neutral dots on the deeper field — the old green tint disappeared
+       into the beige, and WhatsApp's own texture is grey-on-colour. */
+    background-image: radial-gradient(rgba(17, 27, 33, .055) 1px, transparent 1.4px);
     background-size: 20px 20px;
 }
 /* The conversation hugs the bottom of the chat like WhatsApp: the
@@ -1292,10 +1325,27 @@ body.dark-mode #wa-inbox-msgs {
 #wa-inbox-form {
     display: flex;
     gap: 8px;
-    padding-top: 10px;
-    margin-top: 4px;
+    /* The composer is the bottom light bar of the frame: it bleeds to
+       the card's edges the way the header does, so the chat field is
+       clearly sunken between them. */
+    margin: 6px -10px -10px;
+    padding: 8px 10px 10px;
+    background: var(--card-bg, #fff);
+    border-radius: 0 0 9px 9px;
     border-top: 1px solid var(--border-color, #e2e8e4);
 }
+/* The reply preview that sits above the composer when a message is
+   being answered — hidden until Reply is chosen. */
+#wa-reply-bar {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    margin: 6px -10px 0;
+    padding: 6px 10px;
+    background: var(--card-bg, #fff);
+    border-top: 1px solid var(--border-color, #e2e8e4);
+}
+#wa-reply-bar.wa-on { display: flex; }
 /* The container lives on #wa-local-body — its width IS the pane row's
    width (the card's padding is already inside it), and a container
    cannot restyle itself, so the shell must be a descendant. Two panes
@@ -1315,6 +1365,8 @@ body.dark-mode #wa-inbox-msgs {
     #wa-inbox-list { max-height: 250px; }
     #wa-inbox-thread { flex: 1 1 100%; min-height: 420px; max-height: none; }
     #wa-inbox-msgs { max-height: 55vh; }
+    /* Stacked panes have nothing to resize between. */
+    #wa-inbox-resizer { display: none; }
 }
 @media (max-width: 900px) {
     #wa-inbox-wrap { padding: 0 12px; }
@@ -1621,6 +1673,9 @@ body.dark-mode .wa-row.sel .wa-row-time { color: #9cc3ae; }
 .wa-msg {
     display: flex;
     margin: 4px 0;
+    /* Anchors the hover menu and the reaction chips to this row. */
+    position: relative;
+    flex-wrap: wrap;
 }
 /* WhatsApp grouping: consecutive bubbles from the SAME sender sit
    almost touching (1px), while a sender change gets real separation. */
@@ -1678,6 +1733,244 @@ body.dark-mode .wa-msg.mine .wa-bubble-meta { color: rgba(255, 255, 255, .65); }
 body.dark-mode .wa-msg.mine .wa-bubble .wa-tick:not(.wa-tick-read) { color: rgba(255, 255, 255, .7); }
 body.dark-mode .wa-media-img.wa-media-pending { background: #1c2b23; }
 body.dark-mode .wa-media-doc { background: rgba(255, 255, 255, .08); }
+
+/* ── Message actions: Reply / Forward / React (user request) ────────
+   WhatsApp Web's own model — one ⋯ chevron at the bubble's outer top
+   corner on hover, opening a small menu. Never in the way at rest. */
+.wa-msg-more {
+    position: absolute;
+    top: -7px;
+    border: none;
+    background: var(--card-bg, #fff);
+    color: var(--text-muted, #6b7c71);
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .18);
+    opacity: 0;
+    transition: opacity .15s;
+    z-index: 6;
+    padding: 0;
+}
+.wa-msg.mine .wa-msg-more { right: -8px; }
+.wa-msg.other .wa-msg-more { left: -8px; }
+.wa-msg:hover .wa-msg-more,
+.wa-msg-more:focus-visible { opacity: 1; }
+.wa-msg-more:hover { color: var(--text-main, #1a241d); }
+.wa-msg-menu {
+    position: absolute;
+    top: 4px;
+    z-index: 40;
+    min-width: 158px;
+    background: var(--card-bg, #fff);
+    border: 1px solid var(--border-color, #e2e8e4);
+    border-radius: 9px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .2);
+    padding: 4px;
+    display: none;
+    flex-direction: column;
+}
+.wa-msg-menu.wa-on { display: flex; }
+.wa-msg.mine .wa-msg-menu { right: -8px; }
+.wa-msg.other .wa-msg-menu { left: -8px; }
+.wa-msg-menu button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    border: none;
+    background: transparent;
+    color: var(--text-main, #1a241d);
+    font-size: 13px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    text-align: start;
+}
+.wa-msg-menu button:hover { background: var(--bg-gray, #f1f3f2); }
+body.dark-mode .wa-msg-menu button:hover { background: rgba(255, 255, 255, .08); }
+
+/* The quoted message inside a reply — a green bar and one truncated
+   line, exactly how WhatsApp stacks it above the text. */
+.wa-quote {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(0, 0, 0, .06);
+    border-radius: 6px;
+    padding: 3px 6px;
+    margin-bottom: 3px;
+    cursor: pointer;
+    max-width: 100%;
+}
+.wa-msg.mine .wa-quote { background: rgba(255, 255, 255, .38); }
+body.dark-mode .wa-msg.mine .wa-quote { background: rgba(255, 255, 255, .14); }
+.wa-quote-bar {
+    width: 3px;
+    align-self: stretch;
+    min-height: 16px;
+    border-radius: 2px;
+    background: #25D366;
+    flex: 0 0 auto;
+}
+.wa-quote-text {
+    font-size: 12px;
+    color: var(--text-muted, #6b7c71);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+/* Reaction chips hang off the bubble's bottom edge (WhatsApp). The row
+   wraps so the chips get their own line under the bubble. */
+.wa-reactions {
+    display: flex;
+    gap: 3px;
+    flex-wrap: wrap;
+    width: 100%;
+    margin-top: -7px;
+    padding-inline: 4px;
+    position: relative;
+    z-index: 3;
+}
+.wa-msg.mine .wa-reactions { justify-content: flex-end; }
+.wa-reactions button {
+    border: 1px solid var(--border-color, #e2e8e4);
+    background: var(--card-bg, #fff);
+    border-radius: 999px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    padding: 0 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .12);
+}
+.wa-reactions button.wa-mine { border-color: #25D366; background: #e7f8ee; }
+body.dark-mode .wa-reactions button { background: #1f2c33; }
+body.dark-mode .wa-reactions button.wa-mine { background: #0d3b2c; }
+
+/* The emoji strip for reactions — a floating pill of large glyphs. */
+.wa-react-picker {
+    position: fixed;
+    z-index: 1400;
+    background: var(--card-bg, #fff);
+    border: 1px solid var(--border-color, #e2e8e4);
+    border-radius: 26px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+    padding: 8px 10px;
+    display: none;
+    gap: 2px;
+    max-width: 340px;
+    flex-wrap: wrap;
+}
+.wa-react-picker.wa-on { display: flex; }
+.wa-react-picker button {
+    border: none;
+    background: transparent;
+    font-size: 21px;
+    line-height: 1;
+    padding: 5px 6px;
+    border-radius: 10px;
+    cursor: pointer;
+}
+.wa-react-picker button:hover { background: var(--bg-gray, #f1f3f2); transform: scale(1.18); }
+body.dark-mode .wa-react-picker button:hover { background: rgba(255, 255, 255, .1); }
+
+/* Forward: pick the destination chat from the list. */
+.wa-fwd-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1300;
+    background: rgba(0, 0, 0, .45);
+    display: none;
+    align-items: center;
+    justify-content: center;
+}
+.wa-fwd-modal.wa-on { display: flex; }
+.wa-fwd-card {
+    background: var(--card-bg, #fff);
+    border-radius: 12px;
+    width: min(420px, 92vw);
+    max-height: 78vh;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .35);
+}
+.wa-fwd-list {
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.wa-fwd-item {
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    padding: 8px;
+    border-radius: 8px;
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    text-align: start;
+    width: 100%;
+    font-size: 13.5px;
+    color: var(--text-main, #1a241d);
+}
+.wa-fwd-item:hover { background: var(--bg-gray, #f1f3f2); }
+body.dark-mode .wa-fwd-item:hover { background: rgba(255, 255, 255, .08); }
+
+/* The grip between the list and the thread — drag to resize, the
+   width persists per browser (user request: اوسعها او اضيقها). */
+#wa-inbox-resizer {
+    flex: 0 0 7px;
+    cursor: col-resize;
+    position: relative;
+    background: transparent;
+    align-self: stretch;
+    touch-action: none;
+}
+#wa-inbox-resizer::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 2px;
+    right: 2px;
+    height: 46px;
+    transform: translateY(-50%);
+    border-radius: 4px;
+    background: var(--border-color, #e2e8e4);
+    opacity: .6;
+    transition: opacity .15s, background .15s;
+}
+#wa-inbox-resizer:hover::after,
+#wa-inbox-resizer.wa-dragging::after {
+    opacity: 1;
+    background: #25D366;
+}
+body.wa-resizing { user-select: none; cursor: col-resize; }
+
+/* Labels on a chat row — the filing chips under the preview. */
+.wa-row-labels {
+    display: flex;
+    gap: 3px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+}
+.wa-row-labels .cust-label {
+    font-size: 9.5px;
+    padding: 1px 5px;
+}
+
 .notif-content { flex: 1; min-width: 0; }
 .notif-title {
     font-size: 13px;

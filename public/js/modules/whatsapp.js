@@ -122,6 +122,13 @@ async function waLocalLoad() {
 function _waLocalPaint() {
   const el = document.getElementById('wa-local-body');
   if (el) el.innerHTML = _waLocalBody();
+  // A fresh inbox has fresh DOM: restore its saved pane width and wire
+  // the grip immediately, not only after the first chat is opened.
+  if (document.getElementById('wa-inbox-shell')) {
+    _waInboxResizeInit();
+    _waInboxWireMsgs();
+    waComposerInput();
+  }
 }
 
 function _waLocalEvent(ev, data) {
@@ -203,7 +210,7 @@ async function waLocalStop() {
 // ── Inbox: every chat with name + picture, open and talk ─────────
 // State only; all painting goes through the small _waInboxPaint* helpers
 // so a new message never rebuilds the composer under the user's fingers.
-const _waInbox = { chats: [], jid: '', name: '', phone: '', avatar: '', msgs: [] };
+const _waInbox = { chats: [], jid: '', name: '', phone: '', avatar: '', msgs: [], reply: null, filter: 'all', labelFilter: '' };
 
 function _waInboxFind(jid) {
   return _waInbox.chats.find((c) => c.jid === jid);
@@ -238,11 +245,16 @@ function _waInboxRow(c) {
   // number instead — a serial is not something to read.
   const label = c.name || (c.phone ? '+' + c.phone : __('Unknown contact'));
   const sub = c.preview || (c.phone ? '+' + c.phone : (c.source === 'contacts' ? '+' + String(c.jid || '').split('@')[0] : ''));
+  // One filing system, not two: chips filed on the chat plus labels on
+  // the matching CRM customer. The union means a label added in
+  // Customers is visible here without opening Contact info first.
+  const chatLabels = Array.isArray(c.labels) ? c.labels : [];
+  const labels = [...new Set([...chatLabels, ..._waCustomerLabels(c.phone)])];
   // Row colours live in style.css (.wa-row): the selected row's light
   // background made the name invisible in dark mode, same bug as the
   // sent bubble (seen in the live screenshot, 2026-12-12).
   return `<div data-jid="${esc(c.jid)}" onclick="waInboxOpen(this.dataset.jid)" class="wa-row${active ? ' sel' : ''}">
-    ${_waInboxAvatar(label, c.avatar, 36)}
+    ${_waInboxAvatar(label, c.avatar, 48)}
     <div style="flex:1;min-width:0;text-align:start;">
       <div class="wa-row-top">
         <span class="wa-row-name">${esc(label)}</span>
@@ -252,17 +264,69 @@ function _waInboxRow(c) {
         </span>
       </div>
       <div class="wa-row-sub">${esc(sub)}</div>
+      ${labels.length ? `<div class="wa-row-labels">${labels.slice(0, 3).map((l) => `<span class="cust-label">${esc(l)}</span>`).join('')}${labels.length > 3 ? `<span class="cust-label">+${labels.length - 3}</span>` : ''}</div>` : ''}
     </div>
     ${c.unread ? `<span title="${__('Unread messages')}" style="min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#25D366;color:#fff;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto;">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}
     ${c.isGroup ? `<span style="font-size:10px;font-weight:700;background:#e8f0fe;color:#1a4fa0;padding:2px 6px;border-radius:999px;flex:0 0 auto;">${__('Group')}</span>` : ''}
   </div>`;
 }
 
-function _waInboxListRows() {
-  if (!_waInbox.chats.length) {
-    return `<p style="margin:16px 4px;font-size:13px;color:var(--text-muted,#6b7c71);text-align:center;">${__('No chats yet')}</p>`;
+function _waInboxMatchesFilter(c) {
+  const filter = _waInbox.filter || 'all';
+  if (filter === 'unread') return Number(c.unread) > 0;
+  if (filter === 'favorites') return !!c.pinned;
+  if (filter === 'groups') return !!c.isGroup;
+  if (filter === 'labels') {
+    const labels = [...new Set([...(Array.isArray(c.labels) ? c.labels : []), ..._waCustomerLabels(c.phone)])];
+    return labels.length > 0 && (!_waInbox.labelFilter || labels.includes(_waInbox.labelFilter));
   }
-  return _waInbox.chats.map(_waInboxRow).join('');
+  return true;
+}
+
+function _waInboxLabelVocab() {
+  const all = _waInbox.chats.flatMap((c) => [
+    ...(Array.isArray(c.labels) ? c.labels : []),
+    ..._waCustomerLabels(c.phone)
+  ]);
+  return [...new Set(all.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b)));
+}
+
+function waInboxFilter(filter, label) {
+  _waInbox.filter = ['all', 'unread', 'favorites', 'groups', 'labels'].includes(filter) ? filter : 'all';
+  _waInbox.labelFilter = _waInbox.filter === 'labels' ? String(label || '') : '';
+  _waInboxPaintList();
+}
+
+function waInboxNewFocus() {
+  const row = document.getElementById('wa-inbox-new-row');
+  const input = document.getElementById('wa-inbox-new');
+  if (!row) return;
+  const show = row.style.display === 'none';
+  row.style.display = show ? 'flex' : 'none';
+  if (show && input) input.focus();
+}
+
+function _waInboxFilterBar() {
+  const filters = [['all', 'All'], ['unread', 'Unread'], ['favorites', 'Favorites'], ['groups', 'Groups'], ['labels', 'Labels']];
+  const buttons = filters.map(([id, text]) => `<button class="wa-filter-chip${_waInbox.filter === id ? ' on' : ''}" data-filter="${id}" aria-pressed="${_waInbox.filter === id}" onclick="waInboxFilter('${id}')">${__(text)}</button>`).join('');
+  const labels = _waInbox.filter === 'labels'
+    ? `<div class="wa-label-filters">${_waInboxLabelVocab().map((l) => `<button class="wa-filter-chip wa-label-chip${_waInbox.labelFilter === l ? ' on' : ''}" data-label="${esc(l)}" onclick="waInboxFilter('labels', this.dataset.label)">${esc(l)}</button>`).join('')}</div>`
+    : '';
+  return buttons + labels;
+}
+
+function _waInboxPaintFilters() {
+  const el = document.getElementById('wa-inbox-filters');
+  if (el) el.innerHTML = _waInboxFilterBar();
+}
+
+function _waInboxListRows() {
+  const rows = _waInbox.chats.filter(_waInboxMatchesFilter);
+  if (!rows.length) {
+    const empty = _waInbox.chats.length ? __('No chats match this filter') : __('No chats yet');
+    return `<p class="wa-list-empty">${esc(empty)}</p>`;
+  }
+  return rows.map(_waInboxRow).join('');
 }
 
 function _waInboxMsgHtml(m) {
@@ -290,6 +354,19 @@ function _waInboxMsgHtml(m) {
   // document already shows its file name — no repeat of the text).
   const caption = media && m.text && media.kind !== 'document'
     ? `<div class="wa-media-caption">${esc(m.text)}</div>` : '';
+  // A reply quotes the original above the content — one truncated
+  // line with the green bar, click to jump to it.
+  const quote = m.replyTo && m.replyTo.id
+    ? `<div class="wa-quote" data-act="jump" data-jump="${esc(m.replyTo.id)}" title="${__('Jump to quoted message')}"><div class="wa-quote-bar"></div><div class="wa-quote-text">${esc(m.replyTo.text || __('Message'))}</div></div>` : '';
+  // Reaction chips hang under the bubble: other people's first, ours
+  // highlighted (the echo tells us the sender is us — nothing else
+  // marks it).
+  const myR = m.myReaction || '';
+  const rmap = m.reactions || {};
+  const otherChips = Object.keys(rmap).filter((e) => e !== myR).map((e) =>
+    `<button data-act="react" title="${__('React')}">${esc(e)}${rmap[e] > 1 ? rmap[e] : ''}</button>`).join('');
+  const reactions = (myR || otherChips)
+    ? `<div class="wa-reactions">${myR ? `<button class="wa-mine" data-act="react" title="${__('React')}">${esc(myR)}</button>` : ''}${otherChips}</div>` : '';
   // Colours live in style.css (.wa-bubble / .wa-msg.mine): inline
   // theme colours turned near-white in dark mode and sat on the
   // always-light sent bubble — unreadable (user report, 2026-12-12).
@@ -298,7 +375,8 @@ function _waInboxMsgHtml(m) {
   // so the template's own indentation would become visible line
   // boxes — a voice note rendered 215px tall instead of 81, and text
   // bubbles sat with a phantom gap above the timestamp (found live).
-  return `<div class="wa-msg${mine ? ' mine' : ' other'}" data-mid="${esc(m.id || '')}"><div class="wa-bubble">${inner}${caption}<div class="wa-bubble-meta">${when}${tick ? `<span class="wa-tick${read ? ' wa-tick-read' : ''}">${tick}</span>` : ''}</div></div></div>`;
+  // Reply/Forward/React live in one hover menu (WhatsApp Web's model).
+  return `<div class="wa-msg${mine ? ' mine' : ' other'}" data-mid="${esc(m.id || '')}"><div class="wa-bubble">${quote}${inner}${caption}<div class="wa-bubble-meta">${when}${tick ? `<span class="wa-tick${read ? ' wa-tick-read' : ''}">${tick}</span>` : ''}</div></div><button class="wa-msg-more" data-act="menu" aria-label="${__('Message actions')}" aria-haspopup="menu">${icon('dots')}</button><div class="wa-msg-menu" data-menu><button data-act="reply">${icon('reply')}<span>${__('Reply')}</span></button><button data-act="forward">${icon('forward')}<span>${__('Forward')}</span></button><button data-act="react">${icon('smile')}<span>${__('React')}</span></button></div>${reactions}</div>`;
 }
 
 function _waInboxMsgs() {
@@ -328,7 +406,7 @@ function _waInboxThread() {
   if (!_waInbox.jid) {
     return `<div style="min-height:120px;display:flex;align-items:center;justify-content:center;font-size:13.5px;color:var(--text-muted,#6b7c71);text-align:center;padding:12px;">${__('Open a chat with any number')}</div>`;
   }
-  return `<div id="wa-inbox-head" style="display:flex;gap:9px;align-items:center;padding-bottom:9px;border-bottom:1px solid var(--border-color,#e2e8e4);">${_waInboxHead()}</div>
+  return `<div id="wa-inbox-head" style="display:flex;gap:9px;align-items:center;">${_waInboxHead()}</div>
     <div id="wa-inbox-msgs">${_waInboxMsgs()}</div>
     <div id="wa-voice-rec" style="display:none;align-items:center;gap:10px;padding:8px 10px;margin-top:6px;border:1px solid #e5b4b4;background:rgba(220,60,60,.08);border-radius:9px;">
       <span class="wa-rec-dot"></span>
@@ -345,9 +423,17 @@ function _waInboxThread() {
       <button id="wa-ai-apply" onclick="waAiApply()" style="padding:6px 12px;border:none;border-radius:7px;background:#7c3aed;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">${__('Apply action')}</button>
       <button onclick="_waAiDismissAction()" style="padding:6px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:transparent;color:var(--text-main,#1a241d);font-size:12px;cursor:pointer;">${__('Dismiss')}</button>
     </div>
+    <div id="wa-reply-bar">
+      <div class="wa-quote" style="flex:1;min-width:0;cursor:default;">
+        <div class="wa-quote-bar"></div>
+        <div class="wa-quote-text" id="wa-reply-bar-text"></div>
+      </div>
+      <button onclick="waReplyCancel()" title="${__('Cancel')}" aria-label="${__('Cancel')}"
+        style="border:none;background:transparent;color:var(--text-muted,#6b7c71);font-size:16px;cursor:pointer;padding:4px 6px;">✕</button>
+    </div>
     <div id="wa-inbox-form">
       <input id="wa-inbox-text" type="text" dir="auto" autocomplete="off" placeholder="${__('Type a message')}"
-        onkeydown="if(event.key==='Enter'){waInboxSend();}"
+        onkeydown="if(event.key==='Enter'){waInboxSend();}" oninput="waComposerInput()"
         style="flex:1;min-width:0;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;">
       <button id="wa-attach-btn" onclick="document.getElementById('wa-attach-input').click()" title="${__('Attach files')}" aria-label="${__('Attach files')}"
         style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('paperclip')}</button>
@@ -358,7 +444,8 @@ function _waInboxThread() {
         style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('mic')}</button>
       <button id="wa-ai-suggest-btn" onclick="waAiSuggest()" title="${__('Suggest reply')}" aria-label="${__('Suggest reply')}"
         style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:#7c3aed;cursor:pointer;display:flex;align-items:center;">${icon('sparkles')}</button>
-      <button class="btn-primary" onclick="waInboxSend()" style="padding:9px 18px;border-radius:8px;font-size:13.5px;cursor:pointer;">${__('Send')}</button>
+      <button id="wa-send-btn" onclick="waInboxSend()" title="${__('Send')}" aria-label="${__('Send')}"
+        style="display:none;width:42px;height:42px;border:none;border-radius:50%;background:#25D366;color:#fff;cursor:pointer;align-items:center;justify-content:center;flex:0 0 auto;box-shadow:0 1px 3px rgba(0,0,0,.2);">${icon('send')}</button>
     </div>`;
 }
 
@@ -368,12 +455,17 @@ function _waInboxHtml() {
   // the module tiny on large screens (user report, 2026-12-12).
   return `<div id="wa-inbox-shell"${_waInbox.jid ? '' : ' class="wa-shell-empty"'}>
     <div id="wa-inbox-pane">
-      <div style="position:relative;margin-bottom:8px;">
+      <div class="wa-chats-head">
+        <div class="wa-chats-title">${__('Chats')}</div>
+        <button id="wa-inbox-new-toggle" class="wa-circle-action" onclick="waInboxNewFocus()" title="${__('New chat')}" aria-label="${__('New chat')}">${icon('plus')}</button>
+      </div>
+      <div class="wa-inbox-search-wrap">
         <input id="wa-inbox-search" type="search" dir="auto" autocomplete="off" placeholder="${__('Search chats and messages')}" oninput="waSearchInput(this.value)"
           style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;outline:none;">
         <div id="wa-search-results" class="wa-search-results" style="display:none;"></div>
       </div>
-      <div style="display:flex;gap:7px;margin-bottom:8px;">
+      <div id="wa-inbox-filters" class="wa-inbox-filters">${_waInboxFilterBar()}</div>
+      <div id="wa-inbox-new-row" style="display:none;gap:7px;margin:0 12px 10px;">
         <input id="wa-inbox-new" type="tel" dir="ltr" autocomplete="off" placeholder="${__('Phone number')}"
           onkeydown="if(event.key==='Enter'){waInboxNew();}"
           style="flex:1;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:13px;outline:none;">
@@ -382,6 +474,7 @@ function _waInboxHtml() {
       </div>
       <div id="wa-inbox-list">${_waInboxListRows()}</div>
     </div>
+    <div id="wa-inbox-resizer" title="${__('Drag to resize')}" role="separator" aria-orientation="vertical"></div>
     <div id="wa-inbox-thread">
       ${_waInboxThread()}
     </div>
@@ -393,6 +486,7 @@ function _waInboxHtml() {
 function _waInboxPaintList() {
   const el = document.getElementById('wa-inbox-list');
   if (el) el.innerHTML = _waInboxListRows();
+  _waInboxPaintFilters();
 }
 
 function _waInboxPaintMsgs() {
@@ -420,6 +514,52 @@ function _waInboxPaintThread() {
   if (el) el.innerHTML = _waInboxThread();
   const msgs = document.getElementById('wa-inbox-msgs');
   if (msgs) msgs.scrollTop = msgs.scrollHeight;
+  _waInboxWireMsgs();
+  _waInboxResizeInit();
+  waComposerInput();
+}
+
+// ── Mouse resize between the list and the thread ────────────────────
+// The grip sets the pane's flex-basis in px while dragged and the
+// width persists per browser (user: "اعمل ريزايز بالماوس اوسعها او
+// اضيقها"). Saved widths come back on every open.
+function _waInboxResizeInit() {
+  const pane = document.getElementById('wa-inbox-pane');
+  const grip = document.getElementById('wa-inbox-resizer');
+  if (pane && !pane.dataset.restored) {
+    pane.dataset.restored = '1';
+    let saved = 0;
+    try { saved = parseInt(localStorage.getItem('waPaneW') || '0', 10); } catch (_) { saved = 0; }
+    if (saved >= 200) pane.style.flex = '0 0 ' + saved + 'px';
+  }
+  if (!grip || grip.dataset.wired) return;
+  grip.dataset.wired = '1';
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const shell = document.getElementById('wa-inbox-shell');
+    const paneEl = document.getElementById('wa-inbox-pane');
+    if (!shell || !paneEl) return;
+    const rect = shell.getBoundingClientRect();
+    grip.classList.add('wa-dragging');
+    document.body.classList.add('wa-resizing');
+    const move = (ev) => {
+      // Min 200 keeps the list usable; max keeps the thread's 320px
+      // floor (200 + 7 grip + 16 gap + 320 = 543 fits any wide row).
+      const min = 200;
+      const max = Math.max(min, Math.round(rect.width) - 343);
+      const w = Math.min(Math.max(Math.round(ev.clientX - rect.left), min), max);
+      paneEl.style.flex = '0 0 ' + w + 'px';
+    };
+    const up = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      grip.classList.remove('wa-dragging');
+      document.body.classList.remove('wa-resizing');
+      try { localStorage.setItem('waPaneW', String(Math.round(paneEl.getBoundingClientRect().width))); } catch (_) { /* private mode */ }
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+  });
 }
 
 async function waInboxLoad() {
@@ -448,6 +588,9 @@ async function waInboxOpen(jid, name) {
   _waInbox.phone = (row && row.phone) || '';
   _waInbox.avatar = (row && row.avatar) || '';
   _waInbox.msgs = [];
+  // A reply never survives a chat switch — its id belongs to the
+  // previous thread (the bar is rebuilt hidden with the composer).
+  _waInbox.reply = null;
   _waInboxPaintThread();
   // Opening a conversation is reading it.
   if (row && row.unread) { row.unread = 0; _waPaintUnreadBadge(); _waInboxMarkRead(jid); }
@@ -485,14 +628,25 @@ async function waInboxSend() {
   const text = String((input && input.value) || '').trim();
   if (!_waInbox.jid) { toast(__('Open a chat with any number'), 'warn'); return; }
   if (!text) { toast(__('Type a message'), 'warn'); return; }
-  const r = await _waLocalPost('/send', { jid: _waInbox.jid, text });
+  const body = { jid: _waInbox.jid, text };
+  // A pending reply rides along as the quoted message id — the server
+  // resolves the record itself, so only the id travels.
+  if (_waInbox.reply && _waInbox.reply.id) body.replyTo = _waInbox.reply.id;
+  const r = await _waLocalPost('/send', body);
   if (!r || !r.ok) { toast((r && r.error) || __('Error sending message'), 'error'); return; }
   if (input) input.value = '';
+  waReplyCancel();
+  waComposerInput();
   if (r.waMessageId) {
     // Optimistic bubble keyed by the server's message id — the SSE `chat`
     // event carries the same id, so it de-dupes instead of doubling.
     if (!_waInbox.msgs.some((m) => m.id === r.waMessageId)) {
-      _waInbox.msgs.push({ id: r.waMessageId, fromMe: true, text, ts: Math.floor(Date.now() / 1000), status: 'sent' });
+      const opt = { id: r.waMessageId, fromMe: true, text, ts: Math.floor(Date.now() / 1000), status: 'sent' };
+      if (body.replyTo) {
+        const q = _waInbox.msgs.find((m) => m.id === body.replyTo);
+        opt.replyTo = { id: body.replyTo, text: (q && (q.text || q.label)) || '' };
+      }
+      _waInbox.msgs.push(opt);
       _waInboxPaintMsgs();
     }
   } else {
@@ -501,6 +655,184 @@ async function waInboxSend() {
   }
   waInboxLoad();
   waBizReload();
+}
+
+// ── Composer: the mic/send swap WhatsApp itself does ────────────────
+// Empty composer → mic (record a voice note); anything typed → the
+// round green send button. The word "Send" is gone (user request).
+function waComposerInput() {
+  const input = document.getElementById('wa-inbox-text');
+  const has = !!(input && String(input.value || '').trim());
+  const send = document.getElementById('wa-send-btn');
+  const mic = document.getElementById('wa-voice-btn');
+  if (send) send.style.display = has ? 'flex' : 'none';
+  if (mic) mic.style.display = has ? 'none' : 'flex';
+}
+
+// ── Reply ───────────────────────────────────────────────────────────
+// The chosen message parks in _waInbox.reply; the preview bar sits
+// above the composer and waInboxSend() carries its id.
+function waReplyTo(mid) {
+  const m = _waInbox.msgs.find((x) => x.id === mid);
+  if (!m) return;
+  _waInbox.reply = { id: mid, text: m.text || m.label || __('Message') };
+  _waMsgMenuClose();
+  const bar = document.getElementById('wa-reply-bar');
+  const txt = document.getElementById('wa-reply-bar-text');
+  if (txt) txt.textContent = String(_waInbox.reply.text).slice(0, 160);
+  if (bar) bar.classList.add('wa-on');
+  const input = document.getElementById('wa-inbox-text');
+  if (input) input.focus();
+}
+
+function waReplyCancel() {
+  _waInbox.reply = null;
+  const bar = document.getElementById('wa-reply-bar');
+  if (bar) bar.classList.remove('wa-on');
+}
+
+// Jump to the quoted message (click the quote) and flash it.
+function waJumpToQuote(mid) {
+  const el = document.querySelector('#wa-inbox-msgs .wa-msg[data-mid="' + CSS.escape(String(mid || '')) + '"]');
+  if (!el) { toast(__('Message not in this conversation'), 'warn'); return; }
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.add('wa-msg-flash');
+  setTimeout(() => el.classList.remove('wa-msg-flash'), 1200);
+}
+
+// ── The hover menu on every bubble: Reply / Forward / React ─────────
+// One delegated listener on the message area — the markup is rebuilt
+// on every repaint, so per-button handlers would not survive it.
+function _waInboxWireMsgs() {
+  const box = document.getElementById('wa-inbox-msgs');
+  if (!box || box.dataset.wired) return;
+  box.dataset.wired = '1';
+  box.addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]');
+    if (!act) return;
+    const row = act.closest('.wa-msg');
+    const mid = row && row.getAttribute('data-mid');
+    const kind = act.getAttribute('data-act');
+    if (kind === 'jump') { waJumpToQuote(act.getAttribute('data-jump')); return; }
+    if (!mid) return;
+    if (kind === 'menu') { _waMsgMenuToggle(row); return; }
+    _waMsgMenuClose();
+    if (kind === 'reply') waReplyTo(mid);
+    else if (kind === 'forward') waForwardOpen(mid);
+    else if (kind === 'react') waReactToggle(mid, act);
+  });
+}
+
+function _waMsgMenuToggle(row) {
+  const open = row.querySelector('[data-menu].wa-on');
+  _waMsgMenuClose();
+  if (!open) { const menu = row.querySelector('[data-menu]'); if (menu) menu.classList.add('wa-on'); }
+}
+function _waMsgMenuClose() {
+  document.querySelectorAll('#wa-inbox-msgs [data-menu].wa-on').forEach((m) => m.classList.remove('wa-on'));
+}
+
+// ── Forward: pick a destination chat, the server re-sends ───────────
+const _waFwd = { mid: '' };
+
+function waForwardOpen(mid) {
+  if (!mid) return;
+  _waFwd.mid = mid;
+  _waMsgMenuClose();
+  let modal = document.getElementById('wa-fwd-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'wa-fwd-modal';
+    modal.className = 'wa-fwd-modal';
+    modal.addEventListener('click', (e) => { if (e.target === modal) waForwardClose(); });
+    document.body.appendChild(modal);
+  }
+  const rows = _waInbox.chats.filter((c) => c.jid !== _waInbox.jid);
+  modal.innerHTML = `<div class="wa-fwd-card" role="dialog" aria-label="${__('Forward message')}">
+    <div style="display:flex;align-items:center;justify-content:space-between;">
+      <div style="font-size:14.5px;font-weight:700;color:var(--text-main,#1a241d);">${__('Forward message')}</div>
+      <button onclick="waForwardClose()" aria-label="${__('Close')}" style="border:none;background:transparent;color:var(--text-main,#1a241d);font-size:17px;cursor:pointer;">✕</button>
+    </div>
+    <input id="wa-fwd-search" type="search" dir="auto" autocomplete="off" placeholder="${__('Search chats')}" oninput="waForwardFilter()"
+      style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13px;outline:none;">
+    <div class="wa-fwd-list" id="wa-fwd-list">${rows.map((c) => {
+      const label = c.name || (c.phone ? '+' + c.phone : c.jid);
+      return `<button class="wa-fwd-item" data-jid="${esc(c.jid)}" data-name="${esc(String(label).toLowerCase())}" onclick="waForwardPick('${esc(c.jid)}')">
+        ${_waInboxAvatar(label, c.avatar, 34)}
+        <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(label)}</span>
+      </button>`;
+    }).join('')}</div>
+  </div>`;
+  modal.classList.add('wa-on');
+}
+
+function waForwardFilter() {
+  const q = String((document.getElementById('wa-fwd-search') || {}).value || '').trim().toLowerCase();
+  document.querySelectorAll('#wa-fwd-list .wa-fwd-item').forEach((it) => {
+    it.style.display = !q || String(it.getAttribute('data-name') || '').includes(q) ? '' : 'none';
+  });
+}
+
+function waForwardClose() {
+  const modal = document.getElementById('wa-fwd-modal');
+  if (modal) modal.classList.remove('wa-on');
+  _waFwd.mid = '';
+}
+
+async function waForwardPick(jid) {
+  const mid = _waFwd.mid;
+  const from = _waInbox.jid;
+  if (!mid || !from) { waForwardClose(); return; }
+  waForwardClose();
+  const r = await _waLocalPost('/forward', { jid, from, mid });
+  if (!r || !r.ok) { toast((r && r.error) || __('Error forwarding message'), 'error'); return; }
+  toast(__('Forwarded'), 'success');
+}
+
+// ── Reactions: an emoji strip on any message ────────────────────────
+const _waReact = { mid: '' };
+const _WA_REACT_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏', '✅', '🎉', '😍', '💪', '👌', '🤝', '📦', '⏰', '❓', '👍🏽'];
+
+function waReactToggle(mid, anchor) {
+  if (!mid) return;
+  let picker = document.getElementById('wa-react-picker');
+  if (!picker) {
+    picker = document.createElement('div');
+    picker.id = 'wa-react-picker';
+    picker.className = 'wa-react-picker';
+    document.body.appendChild(picker);
+    picker.innerHTML = _WA_REACT_EMOJI.map((e) => `<button onclick="waReactPick(this.textContent)" title="${__('React')}">${e}</button>`).join('')
+      + `<button onclick="waReactPick('')" title="${__('Remove reaction')}" style="font-size:15px;">✕</button>`;
+    document.addEventListener('click', (e) => {
+      if (picker.classList.contains('wa-on') && !picker.contains(e.target) && !e.target.closest('[data-act="react"]')) {
+        picker.classList.remove('wa-on');
+      }
+    });
+  }
+  if (_waReact.mid === mid && picker.classList.contains('wa-on')) { picker.classList.remove('wa-on'); _waReact.mid = ''; return; }
+  _waReact.mid = mid;
+  const box = (anchor && anchor.closest('.wa-msg')) || document.querySelector('.wa-msg[data-mid="' + CSS.escape(mid) + '"]');
+  const r = box ? box.getBoundingClientRect() : null;
+  picker.classList.add('wa-on');
+  const pw = picker.offsetWidth || 300;
+  let x = r ? Math.min(Math.max(8, r.left), window.innerWidth - pw - 8) : 100;
+  let y = r && r.top > 140 ? r.top - 56 : (r ? r.bottom + 8 : 100);
+  picker.style.left = x + 'px';
+  picker.style.top = Math.min(y, window.innerHeight - 70) + 'px';
+}
+
+async function waReactPick(emoji) {
+  const mid = _waReact.mid;
+  const picker = document.getElementById('wa-react-picker');
+  if (picker) picker.classList.remove('wa-on');
+  _waReact.mid = '';
+  if (!mid || !_waInbox.jid) return;
+  const r = await _waLocalPost('/react', { jid: _waInbox.jid, id: mid, emoji: String(emoji || '') });
+  if (!r || !r.ok) { toast((r && r.error) || __('Error reacting'), 'error'); return; }
+  // The stream carries the same payload — patch locally so the chip
+  // lands even before it arrives.
+  const m = _waInbox.msgs.find((x) => x.id === mid);
+  if (m) { m.reactions = r.reactions || {}; m.myReaction = r.myReaction || ''; _waInboxPaintMsgs(); }
 }
 
 // ── Voice notes: record in the composer, send as ogg/opus ──────────
@@ -852,6 +1184,10 @@ function _waInboxEvent(d) {
   // The count travels with every chat event — the badges follow the
   // stream instead of waiting for a reload.
   if (typeof d.unread === 'number') row.unread = d.unread;
+  // …and the labels, BEFORE the repaint below, so a tagging done
+  // elsewhere lands in the row's chips on this very event. This rides
+  // along on every chat event — it must never return early.
+  if (Array.isArray(d.labels)) row.labels = d.labels;
   _waInbox.chats.sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0));
   _waInboxPaintList();
   _waPaintUnreadBadge();
@@ -883,6 +1219,18 @@ function _waInboxEvent(d) {
   if (d.edit && d.edit.id) {
     const edited = _waInbox.msgs.find((x) => x.id === d.edit.id);
     if (edited && open) { edited.text = d.edit.text || ''; _waInboxPaintMsgs(); }
+    return;
+  }
+  // A reaction landed on a message (ours echoed, or someone else's).
+  if (d.react && d.react.id) {
+    if (open) {
+      const m = _waInbox.msgs.find((x) => x.id === d.react.id);
+      if (m) {
+        m.reactions = d.react.reactions || {};
+        m.myReaction = d.react.myReaction || '';
+        _waInboxPaintMsgs();
+      }
+    }
     return;
   }
   if (!open) return;
@@ -1407,6 +1755,51 @@ async function waTogglePin(jid, ev) {
   waInboxLoad();
 }
 
+// ── Labels: the chips you file a chat under ─────────────────────────
+// One POST writes wa_labels (a preference collection like pins — the
+// engine's own data is never touched), then the SAME list is mirrored
+// onto the matching CRM customer record, so a label set here shows up
+// in Customers and a label set there shows up here (user: "ليبلز ...
+// وتكون متوافقة مع CRM").
+async function waLabelAdd() {
+  const input = document.getElementById('wa-prof-label-in');
+  const val = String((input && input.value) || '').trim();
+  if (!val || !_waInbox.jid) return;
+  const row = _waInboxFind(_waInbox.jid) || {};
+  const person = _waProfileCustomer(_waInbox.phone || row.phone || '');
+  const crm = person && Array.isArray(person.labels) ? person.labels : [];
+  const chat = Array.isArray(row.labels) ? row.labels : [];
+  const next = [...new Set([...chat, ...crm, val])];
+  if (input) input.value = '';
+  await _waLabelsSave(next, person);
+}
+
+function waLabelRemove(btn) {
+  const val = String((btn && btn.getAttribute('data-l')) || '').trim();
+  if (!val || !_waInbox.jid) return;
+  const row = _waInboxFind(_waInbox.jid) || {};
+  const person = _waProfileCustomer(_waInbox.phone || row.phone || '');
+  const crm = person && Array.isArray(person.labels) ? person.labels : [];
+  const chat = Array.isArray(row.labels) ? row.labels : [];
+  const next = [...new Set([...chat, ...crm])].filter((l) => l !== val);
+  _waLabelsSave(next, person);
+}
+
+async function _waLabelsSave(list, person) {
+  const r = await _waLocalPost('/labels', { jid: _waInbox.jid, labels: list });
+  if (!r || !r.ok) { toast((r && r.error) || __('Error'), 'error'); return; }
+  const row = _waInboxFind(_waInbox.jid);
+  if (row) { row.labels = r.labels || []; _waInboxPaintList(); }
+  // CRM mirror: the customer record for this number carries the same
+  // list (best-effort — the chat stays filed even if no record exists).
+  if (person) {
+    person.labels = [...(r.labels || [])];
+    try { if (typeof saveDB === 'function') saveDB('customers'); } catch (_) { /* noop */ }
+  }
+  waProfileOpen();
+  toast(__('Labels saved'), 'success');
+}
+
 // ── Contact profile drawer ───────────────────────────────────────────
 function _waProfileCustomer(phone) {
   const digits = String(phone || '').replace(/\D/g, '');
@@ -1429,7 +1822,16 @@ async function waProfileOpen() {
   const person = _waProfileCustomer(phone);
   const name = (info && info.name) || _waInbox.name || __('Unknown contact');
   const avatar = (info && info.avatar) || _waInbox.avatar || '';
-  const labels = person && Array.isArray(person.labels) ? person.labels : [];
+  // Labels are ONE set with the CRM record for this number: what you
+  // see is the union of the chat's own labels and the customer's, and
+  // an add/remove lands on both sides (user: "صنف المحادثات بليبلز ...
+  // وتكون متوافقة مع CRM"). The vocabulary in the datalist is every
+  // label any customer already carries.
+  const chatRow = _waInboxFind(_waInbox.jid) || {};
+  const chatLabels = Array.isArray(chatRow.labels) ? chatRow.labels : [];
+  const crmLabels = person && Array.isArray(person.labels) ? person.labels : [];
+  const labels = [...new Set([...chatLabels, ...crmLabels])];
+  const vocab = [...new Set(((typeof db !== 'undefined' && db.customers) || []).flatMap((c) => c.labels || []))].sort();
   if (aside) {
     aside.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
@@ -1441,7 +1843,18 @@ async function waProfileOpen() {
         <div dir="ltr" style="font-size:13px;color:var(--text-muted,#6b7c71);margin-top:4px;">${esc(phone ? '+' + phone : '')}</div>
       </div>
       ${info && info.about ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('About')}</div><div style="font-size:13px;color:var(--text-main,#1a241d);">${esc(info.about)}</div></div>` : ''}
-      ${labels.length ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('Labels')}</div><div class="cust-labels">${labels.map((l) => `<span class="cust-label">${esc(l)}</span>`).join('')}</div></div>` : ''}
+      <div class="wa-profile-section"><div class="wa-profile-label">${__('Labels')}</div>
+        <div class="cust-labels" id="wa-prof-labels">${labels.length
+          ? labels.map((l) => `<span class="cust-label">${esc(l)}<button data-l="${esc(l)}" onclick="waLabelRemove(this)" title="${__('Remove label')}" aria-label="${__('Remove label')}" style="border:none;background:transparent;cursor:pointer;font-size:11px;padding:0 2px 0 4px;color:inherit;line-height:1;">✕</button></span>`).join('')
+          : `<span style="font-size:12.5px;color:var(--text-muted,#6b7c71);">${__('No labels yet')}</span>`}</div>
+        <div style="display:flex;gap:6px;margin-top:7px;">
+          <input id="wa-prof-label-in" list="wa-label-vocab" dir="auto" autocomplete="off" placeholder="${__('Add label')}"
+            onkeydown="if(event.key==='Enter'){waLabelAdd();}"
+            style="flex:1;min-width:0;padding:6px 8px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:12.5px;outline:none;">
+          <button class="btn-primary" onclick="waLabelAdd()" style="padding:6px 11px;border-radius:7px;font-size:12.5px;cursor:pointer;">${__('Add')}</button>
+        </div>
+        <datalist id="wa-label-vocab">${vocab.map((l) => `<option value="${esc(l)}"></option>`).join('')}</datalist>
+      </div>
       ${person && person.company ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('Company')}</div><div style="font-size:13px;color:var(--text-main,#1a241d);">${esc(person.company)}</div></div>` : ''}
       ${person && person.email ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('Email')}</div><div dir="ltr" style="font-size:13px;color:var(--text-main,#1a241d);">${esc(person.email)}</div></div>` : ''}
       ${person && person.city ? `<div class="wa-profile-section"><div class="wa-profile-label">${__('City')}</div><div style="font-size:13px;color:var(--text-main,#1a241d);">${esc(person.city)}</div></div>` : ''}
