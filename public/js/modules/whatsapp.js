@@ -127,6 +127,7 @@ function _waLocalPaint() {
   if (document.getElementById('wa-inbox-shell')) {
     _waInboxResizeInit();
     _waInboxWireMsgs();
+    _waComposerMenusWire();
     waComposerInput();
   }
 }
@@ -432,18 +433,19 @@ function _waInboxThread() {
         style="border:none;background:transparent;color:var(--text-muted,#6b7c71);font-size:16px;cursor:pointer;padding:4px 6px;">✕</button>
     </div>
     <div id="wa-inbox-form">
-      <input id="wa-inbox-text" type="text" dir="auto" autocomplete="off" placeholder="${__('Type a message')}"
-        onkeydown="if(event.key==='Enter'){waInboxSend();}" oninput="waComposerInput()"
-        style="flex:1;min-width:0;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;">
-      <button id="wa-attach-btn" onclick="document.getElementById('wa-attach-input').click()" title="${__('Attach files')}" aria-label="${__('Attach files')}"
-        style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('paperclip')}</button>
+      <button id="wa-attach-menu-btn" class="wa-composer-icon" onclick="waAttachMenuToggle()" title="${__('Attach files')}" aria-label="${__('Attach files')}">${icon('plus')}</button>
+      <div id="wa-attach-menu" class="wa-attach-menu">
+        <button onclick="waAttachPick('media')">${icon('image')}<span>${__('Photos and videos')}</span></button>
+        <button onclick="waAttachPick('file')">${icon('file')}<span>${__('File')}</span></button>
+        <button onclick="waAttachPick('product')">${icon('package')}<span>${__('Product')}</span></button>
+      </div>
       <input id="wa-attach-input" type="file" multiple style="display:none" onchange="waAttachSend(this)">
-      <button onclick="waShareOpen()" title="${__('Share products')}" aria-label="${__('Share products')}"
-        style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('package')}</button>
-      <button id="wa-voice-btn" onclick="waVoiceToggle()" title="${__('Record voice note')}" aria-label="${__('Record voice note')}"
-        style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);cursor:pointer;display:flex;align-items:center;">${icon('mic')}</button>
-      <button id="wa-ai-suggest-btn" onclick="waAiSuggest()" title="${__('Suggest reply')}" aria-label="${__('Suggest reply')}"
-        style="padding:9px 11px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:#7c3aed;cursor:pointer;display:flex;align-items:center;">${icon('sparkles')}</button>
+      <input id="wa-inbox-text" type="text" dir="auto" autocomplete="off" placeholder="${__('Type a message')}"
+        onkeydown="if(event.key==='Enter'){waInboxSend();}" oninput="waComposerInput()">
+      <button id="wa-emoji-btn" class="wa-composer-icon" onclick="waComposerEmojiToggle()" title="${__('Choose emoji')}" aria-label="${__('Choose emoji')}">${icon('smile')}</button>
+      <div id="wa-emoji-panel" class="wa-emoji-panel"></div>
+      <button id="wa-voice-btn" class="wa-composer-icon" onclick="waVoiceToggle()" title="${__('Record voice note')}" aria-label="${__('Record voice note')}">${icon('mic')}</button>
+      <button id="wa-ai-suggest-btn" class="wa-composer-icon wa-ai-btn" onclick="waAiSuggest()" title="${__('Suggest reply')}" aria-label="${__('Suggest reply')}">${icon('sparkles')}</button>
       <button id="wa-send-btn" onclick="waInboxSend()" title="${__('Send')}" aria-label="${__('Send')}"
         style="display:none;width:42px;height:42px;border:none;border-radius:50%;background:#25D366;color:#fff;cursor:pointer;align-items:center;justify-content:center;flex:0 0 auto;box-shadow:0 1px 3px rgba(0,0,0,.2);">${icon('send')}</button>
     </div>`;
@@ -514,6 +516,7 @@ function _waInboxPaintThread() {
   if (msgs) msgs.scrollTop = msgs.scrollHeight;
   _waInboxWireMsgs();
   _waInboxResizeInit();
+  _waComposerMenusWire();
   waComposerInput();
 }
 
@@ -576,6 +579,10 @@ async function waInboxOpen(jid, name) {
   if (!jid) return;
   const row = _waInboxFind(jid);
   _waInbox.jid = jid;
+  // The shell was first rendered empty and collapsed. Opening a real
+  // conversation expands it to the desktop viewport height.
+  const shell = document.getElementById('wa-inbox-shell');
+  if (shell) shell.classList.remove('wa-shell-empty');
   // A phone string is not a name: a contact WhatsApp never resolved
   // comes back as its own number (as a list row, or pushed by the
   // stream after our own send). A real contact name still wins, but
@@ -665,6 +672,61 @@ function waComposerInput() {
   const mic = document.getElementById('wa-voice-btn');
   if (send) send.style.display = has ? 'flex' : 'none';
   if (mic) mic.style.display = has ? 'none' : 'flex';
+}
+
+// ── Composer menus: attachments and emoji, never an automatic send ───
+const _WA_COMPOSER_EMOJI = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏', '✅', '🎉', '😍', '💪', '👌', '🤝', '📦', '⏰'];
+
+function _waComposerMenusClose() {
+  const attach = document.getElementById('wa-attach-menu');
+  const emoji = document.getElementById('wa-emoji-panel');
+  if (attach) attach.classList.remove('wa-on');
+  if (emoji) emoji.classList.remove('wa-on');
+}
+
+function waAttachMenuToggle() {
+  const menu = document.getElementById('wa-attach-menu');
+  const emoji = document.getElementById('wa-emoji-panel');
+  if (emoji) emoji.classList.remove('wa-on');
+  if (menu) menu.classList.toggle('wa-on');
+}
+
+function waAttachPick(kind) {
+  _waComposerMenusClose();
+  if (kind === 'product') { waShareOpen(); return; }
+  const input = document.getElementById('wa-attach-input');
+  if (!input) return;
+  input.accept = kind === 'media' ? 'image/*,video/*' : '';
+  input.click();
+}
+
+function waComposerEmojiToggle() {
+  const panel = document.getElementById('wa-emoji-panel');
+  const attach = document.getElementById('wa-attach-menu');
+  if (attach) attach.classList.remove('wa-on');
+  if (!panel) return;
+  panel.innerHTML = _WA_COMPOSER_EMOJI.map((e) => `<button type="button" onclick="waComposerEmojiPick('${e}')">${e}</button>`).join('');
+  panel.classList.toggle('wa-on');
+}
+
+function waComposerEmojiPick(emoji) {
+  const input = document.getElementById('wa-inbox-text');
+  if (!input) return;
+  const start = Number.isInteger(input.selectionStart) ? input.selectionStart : input.value.length;
+  const end = Number.isInteger(input.selectionEnd) ? input.selectionEnd : input.value.length;
+  input.setRangeText(emoji, start, end, 'end');
+  _waComposerMenusClose();
+  input.focus();
+  waComposerInput();
+}
+
+function _waComposerMenusWire() {
+  if (document.body.dataset.waComposerMenusWired) return;
+  document.body.dataset.waComposerMenusWired = '1';
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#wa-attach-menu, #wa-attach-menu-btn, #wa-emoji-panel, #wa-emoji-btn')) _waComposerMenusClose();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') _waComposerMenusClose(); });
 }
 
 // ── Reply ───────────────────────────────────────────────────────────

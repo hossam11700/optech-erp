@@ -1403,6 +1403,81 @@ body.dark-mode #wa-reply-bar { background: #202c33; border-color: #2a3942; }
     border-top: 1px solid var(--border-color, #e2e8e4);
 }
 #wa-reply-bar.wa-on { display: flex; }
+#wa-inbox-text {
+    flex: 1;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 10px 14px;
+    border: 1px solid var(--border-color, #e2e8e4);
+    border-radius: 999px;
+    background: #fff;
+    color: #111b21;
+    font-size: 13.5px;
+    outline: none;
+}
+body.dark-mode #wa-inbox-text { background: #2a3942; color: #e9edef; border-color: #2a3942; }
+.wa-composer-icon {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-muted, #667781);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+.wa-composer-icon:hover { background: rgba(134, 150, 160, .14); }
+.wa-composer-icon svg { width: 20px; height: 20px; }
+.wa-ai-btn { color: #7c3aed; }
+.wa-attach-menu {
+    position: absolute;
+    inset-inline-start: 10px;
+    bottom: 58px;
+    z-index: 60;
+    display: none;
+    min-width: 205px;
+    padding: 7px;
+    border: 1px solid var(--border-color, #e2e8e4);
+    border-radius: 14px;
+    background: var(--card-bg, #fff);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .28);
+}
+.wa-attach-menu.wa-on { display: flex; flex-direction: column; }
+.wa-attach-menu button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--text-main, #111b21);
+    cursor: pointer;
+    text-align: start;
+}
+.wa-attach-menu button:hover { background: rgba(134, 150, 160, .14); }
+.wa-emoji-panel {
+    position: absolute;
+    inset-inline-end: 76px;
+    bottom: 58px;
+    z-index: 60;
+    display: none;
+    max-width: 300px;
+    padding: 8px;
+    border: 1px solid var(--border-color, #e2e8e4);
+    border-radius: 16px;
+    background: var(--card-bg, #fff);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .28);
+}
+.wa-emoji-panel.wa-on { display: flex; flex-wrap: wrap; }
+.wa-emoji-panel button { border: 0; background: transparent; font-size: 22px; padding: 6px; border-radius: 8px; cursor: pointer; }
+.wa-emoji-panel button:hover { background: rgba(134, 150, 160, .14); }
+body.dark-mode .wa-attach-menu,
+body.dark-mode .wa-emoji-panel { background: #202c33; border-color: #2a3942; }
+body.dark-mode .wa-attach-menu button { color: #e9edef; }
 /* The container lives on #wa-local-body — its width IS the pane row's
    width (the card's padding is already inside it), and a container
    cannot restyle itself, so the shell must be a descendant. Two panes

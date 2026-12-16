@@ -113,7 +113,7 @@ test('chat-info: the about line is best-effort, never blocking', () => {
 
 test('frontend: attach, search, pin, data-mid, LTR, depth, date+time, profile', () => {
   const form = waSrc.slice(waSrc.indexOf('function _waInboxThread('), waSrc.indexOf('function _waInboxHtml('));
-  assert.match(form, /wa-attach-btn/, 'the composer has an attach button');
+  assert.match(form, /wa-attach-menu-btn/, 'the composer has an attach menu button');
   assert.match(form, /wa-attach-input/, '…with a real file input');
   assert.match(waSrc, /waAttachSend\(/, '…handled per file');
   assert.match(waSrc, /body\.document = \{ data, name: f\.name/, '…non-images go as documents');

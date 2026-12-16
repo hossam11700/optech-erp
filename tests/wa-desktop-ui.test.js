@@ -66,3 +66,23 @@ test('desktop panes shrink on one row and wrap only in stacked mode', () => {
   assert.match(cssSrc, /@container \(max-width: 625px\)\s*\{\s*#wa-inbox-shell\s*\{[^}]*flex-wrap:\s*wrap/s,
     'the narrow container query explicitly enables wrapping');
 });
+
+test('attachment and emoji controls perform real composer actions', () => {
+  assert.match(waSrc, /function waAttachMenuToggle\(/);
+  assert.match(waSrc, /function waAttachPick\(kind\)/);
+  assert.ok(waSrc.includes("input.accept = kind === 'media' ? 'image/*,video/*' : '';"), 'media picker accepts images and videos');
+  assert.match(waSrc, /if \(kind === 'product'\) \{ waShareOpen\(\); return; \}/);
+  assert.match(waSrc, /function waComposerEmojiToggle\(/);
+  assert.match(waSrc, /input\.setRangeText\(emoji, start, end, 'end'\)/);
+  assert.match(waSrc, /event\.key === 'Escape'|e\.key === 'Escape'/);
+  assert.match(cssSrc, /\.wa-attach-menu\s*\{[^}]*position:\s*absolute/s);
+  for (const key of ['Photos and videos', 'File', 'Product', 'Choose emoji']) {
+    assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
+  }
+});
+
+test('opening a chat expands the initial empty shell to desktop height', () => {
+  const open = waSrc.slice(waSrc.indexOf('async function waInboxOpen('), waSrc.indexOf('// Start a chat with any number'));
+  assert.match(open, /classList\.remove\('wa-shell-empty'\)/,
+    'the first opened chat must remove the collapsed empty-shell class');
+});
