@@ -180,5 +180,5 @@ test('campaign frontend: card, picker, delay, SSE handler, i18n, cache-bust', ()
   for (const key of ['Campaigns', 'New campaign', 'Recipients', 'Message', 'Send campaign', 'Stop', 'Delay (seconds)', 'sent', 'failed', 'Select all']) {
     assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
   }
-  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261215e/, 'whatsapp.js cache-busted for campaigns');
+  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261216a/, 'whatsapp.js cache-busted for campaigns');
 });

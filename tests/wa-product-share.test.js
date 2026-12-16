@@ -104,8 +104,8 @@ test('frontend: picker modal, multi-select, escaped rows, composer button', () =
   assert.match(tog, /wa-share-count/, 'the counter follows');
 
   const thread = waSrc.slice(waSrc.indexOf('function _waInboxThread('), waSrc.indexOf('function _waInboxHtml('));
-  assert.match(thread, /waShareOpen\(\)/, 'the composer carries the share button');
-  assert.match(thread, /__\('Share products'\)/, 'the button is labelled through __');
+  assert.match(thread, /waAttachPick\('product'\)/, 'the attachment menu carries the product action');
+  assert.match(thread, /__\('Product'\)/, 'the action is labelled through __');
 });
 
 test('frontend: the chain sends local-with-image, then caption-only fallbacks', () => {

@@ -9,6 +9,7 @@ const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const waSrc = read('public', 'js', 'modules', 'whatsapp.js');
 const i18nSrc = read('public', 'js', 'i18n.js');
 const cssSrc = read('public', 'css', 'style.css');
+const indexHtml = read('public', 'index.html');
 
 test('chat filters derive rows without changing the canonical chat list', () => {
   const start = waSrc.indexOf('function _waInboxMatchesFilter(');
@@ -85,4 +86,13 @@ test('opening a chat expands the initial empty shell to desktop height', () => {
   const open = waSrc.slice(waSrc.indexOf('async function waInboxOpen('), waSrc.indexOf('// Start a chat with any number'));
   assert.match(open, /classList\.remove\('wa-shell-empty'\)/,
     'the first opened chat must remove the collapsed empty-shell class');
+});
+
+test('desktop UI assets receive a fresh cache version', () => {
+  for (const match of [
+    /modules\/whatsapp\.js\?v=20261216a/,
+    /css\/style\.css\?v=20261216a/,
+    /js\/icons\.js\?v=20261216a/,
+    /js\/i18n\.js\?v=20261216a/
+  ]) assert.match(indexHtml, match);
 });

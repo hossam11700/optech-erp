@@ -158,14 +158,14 @@ test('frontend: attach, search, pin, data-mid, LTR, depth, date+time, profile', 
   assert.match(waSrc, /waProfileOpen\(\)/, '…opened from the contact header');
   assert.match(waSrc, /_waProfileCustomer\(/, '…merged with the CRM record');
   assert.match(iconsSrc, /'paperclip'/, 'the paperclip icon exists');
-  assert.match(indexHtml, /js\/icons\.js\?v=20261215e/, 'icons.js is cache-busted');
+  assert.match(indexHtml, /js\/icons\.js\?v=20261216a/, 'icons.js is cache-busted');
 });
 
 test('frontend: i18n and cache-busts', () => {
   for (const key of ['Attach files', 'Search chats and messages', 'Pin chat', 'Unpin chat', 'Contact info', 'About']) {
     assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
   }
-  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261215e/, 'whatsapp.js cache-busted');
-  assert.match(indexHtml, /css\/style\.css\?v=20261215f/, 'style.css cache-busted');
-  assert.match(indexHtml, /js\/i18n\.js\?v=20261215b/, 'i18n.js cache-busted');
+  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261216a/, 'whatsapp.js cache-busted');
+  assert.match(indexHtml, /css\/style\.css\?v=20261216a/, 'style.css cache-busted');
+  assert.match(indexHtml, /js\/i18n\.js\?v=20261216a/, 'i18n.js cache-busted');
 });
