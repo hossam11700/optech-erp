@@ -18,6 +18,7 @@
     "Remove label": "إزالة التصنيف",
     "Labels saved": "تم حفظ التصنيفات",
     "Drag to resize": "اسحب لتغيير الحجم",
+    "Drag to resize height": "اسحب لتغيير ارتفاع المحادثة",
     "Unread": "غير المقروء",
     "Favorites": "المفضلة",
     "Groups": "المجموعات",

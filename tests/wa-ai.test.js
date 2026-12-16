@@ -163,5 +163,5 @@ test('wa-ai frontend: card, mode selector, suggest button, i18n, cache-bust', ()
   for (const key of ['AI assistant', 'Off', 'Suggest replies', 'Auto-reply', 'Suggest reply', 'Apply action', 'Save settings']) {
     assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
   }
-  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261216a/, 'whatsapp.js cache-busted for the AI assistant');
+  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261216b/, 'whatsapp.js cache-busted for the AI assistant');
 });

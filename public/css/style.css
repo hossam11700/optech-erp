@@ -2082,6 +2082,28 @@ body.dark-mode .wa-react-picker button:hover { background: rgba(255, 255, 255, .
 .wa-fwd-item:hover { background: var(--bg-gray, #f1f3f2); }
 body.dark-mode .wa-fwd-item:hover { background: rgba(255, 255, 255, .08); }
 
+/* Bottom grip for the whole conversation height (vertical resize). */
+#wa-inbox-vertical-resizer {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    height: 16px;
+    margin: 4px -8px -10px;
+    cursor: row-resize;
+    touch-action: none;
+}
+#wa-inbox-vertical-resizer::after {
+    content: '';
+    width: 54px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-color, #8696a0);
+    opacity: .65;
+}
+#wa-inbox-vertical-resizer:hover::after,
+#wa-inbox-vertical-resizer.wa-dragging::after { background: #00a884; opacity: 1; }
+@media (max-width: 900px) { #wa-inbox-vertical-resizer { display: none !important; } }
+
 /* The grip between the list and the thread — drag to resize, the
    width persists per browser (user request: اوسعها او اضيقها). */
 #wa-inbox-resizer {

@@ -126,6 +126,7 @@ function _waLocalPaint() {
   // the grip immediately, not only after the first chat is opened.
   if (document.getElementById('wa-inbox-shell')) {
     _waInboxResizeInit();
+    _waInboxVerticalInit();
     _waInboxWireMsgs();
     _waComposerMenusWire();
     _waMediaViewerWire();
@@ -519,6 +520,7 @@ function _waInboxPaintThread() {
   if (msgs) msgs.scrollTop = msgs.scrollHeight;
   _waInboxWireMsgs();
   _waInboxResizeInit();
+  _waInboxVerticalInit();
   _waComposerMenusWire();
   _waMediaViewerWire();
   waComposerInput();
@@ -567,6 +569,44 @@ function _waInboxResizeInit() {
   });
 }
 
+// ── Vertical resize for the whole conversation workspace ────────────
+// The bottom grip changes height only; the inner horizontal resizer and
+// the empty-shell collapse keep their independent behavior.
+function _waInboxVerticalInit() {
+  const grip = document.getElementById('wa-inbox-vertical-resizer');
+  const shell = document.getElementById('wa-inbox-shell');
+  if (!grip || !shell) return;
+  let saved = 0;
+  try { saved = parseInt(localStorage.getItem('waInboxH') || '0', 10); } catch (_) { saved = 0; }
+  if (saved >= 340 && !shell.classList.contains('wa-shell-empty')) shell.style.height = saved + 'px';
+  if (grip.dataset.wired) return;
+  grip.dataset.wired = '1';
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    // _waLocalPaint replaces the shell: never drag a stale element from
+    // the initial render (its rect becomes 0×0 and the height collapses).
+    const shell = document.getElementById('wa-inbox-shell');
+    if (!shell) return;
+    const startY = e.clientY;
+    const startH = shell.getBoundingClientRect().height;
+    const top = shell.getBoundingClientRect().top;
+    grip.classList.add('wa-dragging');
+    const move = (ev) => {
+      const max = Math.max(340, window.innerHeight - top - 24);
+      const h = Math.min(Math.max(startH + ev.clientY - startY, 340), max);
+      shell.style.height = h + 'px';
+    };
+    const up = () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      grip.classList.remove('wa-dragging');
+      try { localStorage.setItem('waInboxH', String(Math.round(shell.getBoundingClientRect().height))); } catch (_) { /* private mode */ }
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+  });
+}
+
 async function waInboxLoad() {
   const r = await _waLocal('/chats');
   if (r && r.ok) {
@@ -587,6 +627,8 @@ async function waInboxOpen(jid, name) {
   // conversation expands it to the desktop viewport height.
   const shell = document.getElementById('wa-inbox-shell');
   if (shell) shell.classList.remove('wa-shell-empty');
+  const verticalGrip = document.getElementById('wa-inbox-vertical-resizer');
+  if (verticalGrip) verticalGrip.style.display = 'flex';
   // A phone string is not a name: a contact WhatsApp never resolved
   // comes back as its own number (as a list row, or pushed by the
   // stream after our own send). A real contact name still wins, but
@@ -2090,6 +2132,7 @@ function renderWhatsApp(container) {
     <div id="wa-inbox-wrap">
       <div id="wa-local-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:18px 22px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-local-body">${_waLocalBody()}</div>
+        <div id="wa-inbox-vertical-resizer" title="${__('Drag to resize height')}" role="separator" aria-orientation="horizontal" aria-label="${__('Drag to resize height')}"></div>
       </div>
       <div id="wa-campaign-card" class="wa-camp-card">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
