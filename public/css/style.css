@@ -1218,15 +1218,20 @@ body.dark-mode #ai-float-window textarea {
 }
 #wa-inbox-shell {
     display: flex;
-    gap: 16px;
-    flex-wrap: wrap;
+    gap: 0;
+    /* Desktop shrinks the thread instead of wrapping it below the list:
+       flex bases 297 + 7 + 360 exceed a 640px shell, but the thread can
+       still shrink to 336 and stay beside the list (verified live). */
+    flex-wrap: nowrap;
     align-items: stretch;
+    overflow: hidden;
+    border-radius: 12px;
     /* The chat list is ALWAYS on the left and the open thread on the
        right, like WhatsApp Web — even when the whole app is RTL. */
     direction: ltr;
     margin-top: 6px;
-    padding-top: 12px;
-    border-top: 1px solid var(--border-color, #e2e8e4);
+    padding-top: 0;
+    border: 1px solid var(--border-color, #e2e8e4);
     min-height: 340px;
     height: clamp(360px, calc(100vh - 320px), 720px);
 }
@@ -1238,59 +1243,116 @@ body.dark-mode #ai-float-window textarea {
     min-height: 0;
 }
 #wa-inbox-pane {
-    /* The basis must be a % of the CONTAINER, not vw: the row only
-       fits when pane + gap + thread-basis ≤ the card's width, and a
-       vw-based pane made that sum exceed it at common window sizes —
-       the shell then wrapped into a narrow list above a full-width
-       thread with a dead gap beside it (found in the user's
-       screenshot: "الشكل مش متناسق"). 30% keeps the sum ≤ the
-       container at every width (floor 250 + 16 + 360 = 626). */
+    /* The basis is container-relative: pane + grip + thread-basis must
+       fit the card. 30% leaves the thread its room at every width. */
     flex: 0 0 clamp(250px, 30%, 380px);
     min-width: 250px;
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--border-color, #e2e8e4);
-    border-radius: 10px;
-    padding: 10px;
-    background: var(--bg-gray, #f8faf9);
+    border: 0;
+    border-inline-end: 1px solid var(--border-color, #2a3942);
+    border-radius: 0;
+    padding: 0;
+    background: #fff;
     /* The row's height bounds the pane: without this the chat list's
-       content height (13728px of rows) becomes the flex line's cross
-       size and the whole pane grows past the shell (found live). */
+       content height becomes the flex line's cross size. */
     max-height: 100%;
     min-height: 240px;
 }
+body.dark-mode #wa-inbox-pane { background: #111b21; }
+.wa-chats-head {
+    min-height: 64px;
+    padding: 12px 14px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-sizing: border-box;
+}
+.wa-chats-title { font-size: 18px; font-weight: 700; color: var(--text-main, #111b21); }
+body.dark-mode .wa-chats-title { color: #e9edef; }
+.wa-circle-action {
+    width: 38px;
+    height: 38px;
+    border: 0;
+    border-radius: 50%;
+    background: #00a884;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex: 0 0 38px;
+}
+.wa-circle-action svg { width: 20px; height: 20px; }
+.wa-inbox-search-wrap { position: relative; margin: 0 12px 10px; }
+#wa-inbox-search {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 9px 13px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    background: #f0f2f5;
+    color: #111b21;
+    font-size: 12.5px;
+    outline: none;
+}
+body.dark-mode #wa-inbox-search { background: #202c33; color: #e9edef; border-color: #2a3942; }
+#wa-inbox-new {
+    flex: 1;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 9px 11px;
+    border: 1px solid var(--border-color, #2a3942);
+    border-radius: 999px;
+    background: var(--card-bg, #fff);
+    color: var(--text-main, #111b21);
+    font-size: 13px;
+    outline: none;
+}
+.wa-inbox-filters { display: flex; gap: 7px; flex-wrap: wrap; padding: 0 12px 10px; }
+.wa-filter-chip {
+    border: 1px solid var(--border-color, #d1d7db);
+    background: transparent;
+    color: var(--text-muted, #667781);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 12px;
+    cursor: pointer;
+}
+.wa-filter-chip.on { border-color: #00a884; background: rgba(0, 168, 132, .16); color: #00a884; }
+.wa-label-filters { display: flex; gap: 5px; flex-wrap: wrap; width: 100%; }
+body.dark-mode .wa-filter-chip { border-color: #2a3942; color: #8696a0; }
+body.dark-mode .wa-filter-chip.on { border-color: #00a884; color: #00a884; }
 #wa-inbox-thread {
     flex: 1 1 360px;
     min-width: 320px;
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--border-color, #e2e8e4);
-    border-radius: 10px;
-    padding: 10px;
-    /* The chat field sits DEEPER than the card around it — a light
-       header and composer bar frame it top and bottom, so the
-       conversation reads as a sunken area (the depth the user asked
-       for: "خلي خلفية المحادثة اغمق شوية علشان يكون فيه عمق"). */
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    /* The sunken chat field is framed by the flush header/composer. */
     background: #e6e1d8;
     max-height: 100%;
     min-height: 240px;
-    /* A little depth: an inset shadow plus a faint chat-wallpaper
-       texture behind the bubbles (WhatsApp-like, still theme-aware). */
     box-shadow: inset 0 2px 10px rgba(0, 0, 0, .13);
 }
 body.dark-mode #wa-inbox-thread {
     background: #0b141a;
 }
-/* Header and composer are light bars ON the card colour, bleeding to
-   the card's edges (negative margins against the thread's 10px pad) —
-   the WhatsApp Web frame around the sunken chat field. */
+/* Flush WhatsApp bars frame the wallpapered conversation. */
 #wa-inbox-head {
-    margin: -10px -10px 0;
-    padding: 8px 10px 9px;
-    background: var(--card-bg, #fff);
-    border-radius: 9px 9px 0 0;
+    margin: 0;
+    padding: 10px 14px;
+    min-height: 64px;
+    box-sizing: border-box;
+    background: #f0f2f5;
+    border-radius: 0;
     border-bottom: 1px solid var(--border-color, #e2e8e4);
 }
+body.dark-mode #wa-inbox-head,
+body.dark-mode #wa-inbox-form,
+body.dark-mode #wa-reply-bar { background: #202c33; border-color: #2a3942; }
 #wa-inbox-list {
     flex: 1 1 0;
     min-height: 0;
@@ -1302,13 +1364,12 @@ body.dark-mode #wa-inbox-thread {
     min-height: 120px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 8px 6px;
+    padding: 12px 5.5%;
     display: flex;
     flex-direction: column;
-    /* Neutral dots on the deeper field — the old green tint disappeared
-       into the beige, and WhatsApp's own texture is grey-on-colour. */
-    background-image: radial-gradient(rgba(17, 27, 33, .055) 1px, transparent 1.4px);
-    background-size: 20px 20px;
+    /* Local doodle wallpaper: no remote dependency, same light/dark asset. */
+    background-image: url('../assets/wa-doodle.svg');
+    background-size: 300px 300px;
 }
 /* The conversation hugs the bottom of the chat like WhatsApp: the
    free space goes ABOVE the first message. An auto margin collapses
@@ -1318,21 +1379,17 @@ body.dark-mode #wa-inbox-thread {
     content: '';
     margin-top: auto;
 }
-body.dark-mode #wa-inbox-msgs {
-    background-image: radial-gradient(rgba(255, 255, 255, .045) 1px, transparent 1.4px);
-    background-size: 20px 20px;
-}
+/* The same local doodle SVG stays subtle on both theme backgrounds. */
 #wa-inbox-form {
     display: flex;
+    align-items: center;
     gap: 8px;
-    /* The composer is the bottom light bar of the frame: it bleeds to
-       the card's edges the way the header does, so the chat field is
-       clearly sunken between them. */
-    margin: 6px -10px -10px;
-    padding: 8px 10px 10px;
-    background: var(--card-bg, #fff);
-    border-radius: 0 0 9px 9px;
+    margin: 0;
+    padding: 9px 12px;
+    background: #f0f2f5;
+    border-radius: 0;
     border-top: 1px solid var(--border-color, #e2e8e4);
+    position: relative;
 }
 /* The reply preview that sits above the composer when a message is
    being answered — hidden until Reply is chosen. */
@@ -1340,9 +1397,9 @@ body.dark-mode #wa-inbox-msgs {
     display: none;
     align-items: center;
     gap: 8px;
-    margin: 6px -10px 0;
-    padding: 6px 10px;
-    background: var(--card-bg, #fff);
+    margin: 0;
+    padding: 7px 12px;
+    background: #f0f2f5;
     border-top: 1px solid var(--border-color, #e2e8e4);
 }
 #wa-reply-bar.wa-on { display: flex; }
@@ -1356,11 +1413,11 @@ body.dark-mode #wa-inbox-msgs {
 #wa-local-body {
     container-type: inline-size;
 }
-/* 625px = one pixel below the row's real minimum (pane floor 250 +
-   gap 16 + thread basis 360 = 626): below this the two panes stack
-   cleanly instead of wrapping into the ugly half-and-half layout. */
+/* 625px safely covers the row's real minimum (pane floor 250 + grip 7
+   + thread basis 360 = 617): below this the two panes stack cleanly
+   instead of wrapping into the ugly half-and-half layout. */
 @container (max-width: 625px) {
-    #wa-inbox-shell { height: auto; min-height: 0; }
+    #wa-inbox-shell { height: auto; min-height: 0; flex-wrap: wrap; }
     #wa-inbox-pane { flex: 1 1 100%; max-height: 360px; }
     #wa-inbox-list { max-height: 250px; }
     #wa-inbox-thread { flex: 1 1 100%; min-height: 420px; max-height: none; }
@@ -1370,7 +1427,7 @@ body.dark-mode #wa-inbox-msgs {
 }
 @media (max-width: 900px) {
     #wa-inbox-wrap { padding: 0 12px; }
-    #wa-inbox-shell { height: auto; }
+    #wa-inbox-shell { height: auto; flex-wrap: wrap; }
     #wa-inbox-pane { flex: 1 1 100%; }
     #wa-inbox-thread { flex: 1 1 100%; }
     #wa-inbox-list { max-height: 300px; }
@@ -1617,14 +1674,18 @@ body.dark-mode .cust-label {
    theme's text colour, so the contact's name vanished in dark mode. */
 .wa-row {
     display: flex;
-    gap: 9px;
+    gap: 12px;
     align-items: center;
-    padding: 8px 9px;
-    border-radius: 9px;
+    min-height: 68px;
+    box-sizing: border-box;
+    padding: 9px 12px;
+    border-radius: 0;
+    border-bottom: 1px solid rgba(134, 150, 160, .13);
     cursor: pointer;
     background: transparent;
 }
-.wa-row.sel { background: #e8f7ee; }
+.wa-row:hover { background: rgba(134, 150, 160, .1); }
+.wa-row.sel { background: rgba(134, 150, 160, .18); }
 .wa-row-top {
     display: flex;
     gap: 6px;
@@ -1641,33 +1702,35 @@ body.dark-mode .cust-label {
 }
 .wa-row-name {
     flex: 1;
-    font-size: 13.5px;
-    font-weight: 700;
-    color: var(--text-main, #1a241d);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-main, #111b21);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 .wa-row-time {
-    font-size: 10.5px;
-    color: var(--text-muted, #6b7c71);
+    font-size: 11px;
+    color: var(--text-muted, #667781);
     flex: 0 0 auto;
 }
 .wa-row-sub {
     font-size: 12.5px;
-    color: var(--text-muted, #6b7c71);
+    color: var(--text-muted, #667781);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     margin-top: 2px;
 }
-.wa-row.sel .wa-row-name { color: #123326; }
+.wa-row.sel .wa-row-name { color: var(--text-main, #111b21); }
 .wa-row.sel .wa-row-sub,
-.wa-row.sel .wa-row-time { color: #4a6b58; }
-body.dark-mode .wa-row.sel { background: #163527; }
-body.dark-mode .wa-row.sel .wa-row-name { color: #eafff5; }
+.wa-row.sel .wa-row-time { color: var(--text-muted, #667781); }
+body.dark-mode .wa-row.sel { background: #2a3942; }
+body.dark-mode .wa-row.sel .wa-row-name { color: #e9edef; }
 body.dark-mode .wa-row.sel .wa-row-sub,
-body.dark-mode .wa-row.sel .wa-row-time { color: #9cc3ae; }
+body.dark-mode .wa-row.sel .wa-row-time { color: #8696a0; }
+.wa-list-empty { margin: 22px 12px; text-align: center; color: var(--text-muted, #667781); font-size: 13px; }
+body.dark-mode .wa-list-empty { color: #8696a0; }
 
 /* Message bubbles — colors live here, never inline (see above). */
 .wa-msg {

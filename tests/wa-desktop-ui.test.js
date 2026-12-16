@@ -8,6 +8,7 @@ const ROOT = path.resolve(__dirname, '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const waSrc = read('public', 'js', 'modules', 'whatsapp.js');
 const i18nSrc = read('public', 'js', 'i18n.js');
+const cssSrc = read('public', 'css', 'style.css');
 
 test('chat filters derive rows without changing the canonical chat list', () => {
   const start = waSrc.indexOf('function _waInboxMatchesFilter(');
@@ -47,4 +48,21 @@ test('Chats header, filters, label chips and new-chat toggle have Arabic copy', 
   for (const key of ['Chats', 'All', 'Unread', 'Favorites', 'Groups', 'Labels', 'No chats match this filter']) {
     assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
   }
+});
+
+test('desktop wallpaper is local and the shell uses WhatsApp panes', () => {
+  assert.match(cssSrc, /url\(['"]?\.\.\/assets\/wa-doodle\.svg['"]?\)/);
+  assert.match(cssSrc, /body\.dark-mode #wa-inbox-pane\s*\{[^}]*background:\s*#111b21/s);
+  assert.match(cssSrc, /body\.dark-mode #wa-inbox-head[\s\S]*?background:\s*#202c33/);
+  assert.match(cssSrc, /\.wa-row\s*\{[^}]*min-height:\s*68px/s);
+  assert.match(cssSrc, /\.wa-filter-chip\s*\{[^}]*border-radius:\s*999px/s);
+  assert.ok(fs.existsSync(path.join(ROOT, 'public', 'assets', 'wa-doodle.svg')));
+  assert.match(waSrc, /rect\.width\) - 327/);
+});
+
+test('desktop panes shrink on one row and wrap only in stacked mode', () => {
+  assert.match(cssSrc, /#wa-inbox-shell\s*\{[^}]*flex-wrap:\s*nowrap/s,
+    'a 640px shell must not wrap at 297 + 7 + 360px flex bases');
+  assert.match(cssSrc, /@container \(max-width: 625px\)\s*\{\s*#wa-inbox-shell\s*\{[^}]*flex-wrap:\s*wrap/s,
+    'the narrow container query explicitly enables wrapping');
 });

@@ -460,15 +460,13 @@ function _waInboxHtml() {
         <button id="wa-inbox-new-toggle" class="wa-circle-action" onclick="waInboxNewFocus()" title="${__('New chat')}" aria-label="${__('New chat')}">${icon('plus')}</button>
       </div>
       <div class="wa-inbox-search-wrap">
-        <input id="wa-inbox-search" type="search" dir="auto" autocomplete="off" placeholder="${__('Search chats and messages')}" oninput="waSearchInput(this.value)"
-          style="width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;outline:none;">
+        <input id="wa-inbox-search" type="search" dir="auto" autocomplete="off" placeholder="${__('Search chats and messages')}" oninput="waSearchInput(this.value)">
         <div id="wa-search-results" class="wa-search-results" style="display:none;"></div>
       </div>
       <div id="wa-inbox-filters" class="wa-inbox-filters">${_waInboxFilterBar()}</div>
       <div id="wa-inbox-new-row" style="display:none;gap:7px;margin:0 12px 10px;">
         <input id="wa-inbox-new" type="tel" dir="ltr" autocomplete="off" placeholder="${__('Phone number')}"
-          onkeydown="if(event.key==='Enter'){waInboxNew();}"
-          style="flex:1;min-width:0;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:13px;outline:none;">
+          onkeydown="if(event.key==='Enter'){waInboxNew();}">
         <button class="btn-primary" onclick="waInboxNew()" title="${__('New chat')}"
           style="padding:8px 12px;border-radius:8px;font-size:13px;cursor:pointer;white-space:nowrap;">${__('New chat')}</button>
       </div>
@@ -544,9 +542,9 @@ function _waInboxResizeInit() {
     document.body.classList.add('wa-resizing');
     const move = (ev) => {
       // Min 200 keeps the list usable; max keeps the thread's 320px
-      // floor (200 + 7 grip + 16 gap + 320 = 543 fits any wide row).
+      // floor (200 + 7 grip + 320 thread = 527; there is no shell gap).
       const min = 200;
-      const max = Math.max(min, Math.round(rect.width) - 343);
+      const max = Math.max(min, Math.round(rect.width) - 327);
       const w = Math.min(Math.max(Math.round(ev.clientX - rect.left), min), max);
       paneEl.style.flex = '0 0 ' + w + 'px';
     };

@@ -142,7 +142,7 @@ test('frontend: attach, search, pin, data-mid, LTR, depth, date+time, profile', 
 
   assert.match(cssSrc, /#wa-inbox-shell\s*\{[^}]*direction:\s*ltr/, 'the shell is LTR: list left, thread right, even in RTL');
   assert.match(cssSrc, /#wa-inbox-thread\s*\{[^}]*box-shadow:\s*inset/, 'the thread has depth (inset shadow)');
-  assert.match(cssSrc, /#wa-inbox-msgs\s*\{[^}]*background-image:\s*radial-gradient/, '…and a chat-wallpaper texture');
+  assert.match(cssSrc, /#wa-inbox-msgs\s*\{[^}]*background-image:\s*url\('\.\.\/assets\/wa-doodle\.svg'\)/, '…and a local chat-wallpaper texture');
   assert.match(cssSrc, /\.wa-bubble\s*\{[^}]*padding:\s*6px 10px 4px/, 'bubble padding is tightened');
   assert.match(cssSrc, /\.wa-msg\s*\{[^}]*margin:\s*4px 0/, '…and the message gap too');
   assert.match(cssSrc, /\.wa-msg\.mine \+ \.wa-msg\.mine,[\s\S]*?margin-top:\s*1px/, 'consecutive same-sender bubbles group tightly (WhatsApp grouping)');

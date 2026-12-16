@@ -97,8 +97,8 @@ test('bubble css: light mode dark ink, dark mode WhatsApp green', () => {
   assert.match(row, /class="wa-row-name"/, 'the contact name is a class');
   assert.ok(!/e8f7ee/.test(row), 'no inline selection colour in the JS');
   assert.match(row, /#25D366/, 'the unread pill keeps WhatsApp green');
-  assert.match(css, /\.wa-row\.sel \.wa-row-name\s*\{[^}]*color:\s*#123326/, 'light mode: dark ink on the light selection');
-  assert.match(css, /body\.dark-mode \.wa-row\.sel \.wa-row-name\s*\{[^}]*color:\s*#eafff5/, 'dark mode: light ink on the dark selection');
+  assert.match(css, /\.wa-row\.sel \.wa-row-name\s*\{[^}]*color:\s*var\(--text-main, #111b21\)/, 'light mode: dark ink on the light selection');
+  assert.match(css, /body\.dark-mode \.wa-row\.sel \.wa-row-name\s*\{[^}]*color:\s*#e9edef/, 'dark mode: light ink on the dark selection');
 });
 
 test('cache-busts: the fixed files are re-fetched', () => {
