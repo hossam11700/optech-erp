@@ -38,7 +38,49 @@ test('rejects malformed AI JSON and invoices with no valid items', async () => {
 });
 
 test('page contract: one to four data images only', async () => {
-  await assert.rejects(lib.extractPurchaseDocument({ pages: [] }), /1 to 4 images/);
+  await assert.rejects(lib.extractPurchaseDocument({ pages: [], text: '' }), /invoice document/i);
   await assert.rejects(lib.extractPurchaseDocument({ pages: ['data:application/pdf;base64,QUJD'] }), /data:image/);
   await assert.rejects(lib.extractPurchaseDocument({ pages: ['data:image/jpeg;base64,' + 'A'.repeat(12 * 1024 * 1024)] }), /8MB/);
+  await assert.rejects(lib.extractPurchaseDocument({ pages: ['data:image/jpeg;base64,QUJD', 'data:image/jpeg;base64,QUJD', 'data:image/jpeg;base64,QUJD', 'data:image/jpeg;base64,QUJD', 'data:image/jpeg;base64,QUJD'] }), /1 to 4 images/);
+});
+
+test('accepts spreadsheet text as the primary source (no images needed)', async () => {
+  const captured = [];
+  const invoice = await lib.extractPurchaseDocument({
+    pages: [],
+    text: 'Goods | Qty | Unit price\nOPTOMA BL-FP285A | 4 | $58.0\nShipment fee | 1 | $180',
+    config: { endpoint: 'https://ai.test', apiKey: 'secret', model: 'vision-test' },
+    fetchImpl: async (url, opts) => {
+      captured.push(JSON.parse(opts.body));
+      return {
+        ok: true,
+        json: async () => ({ choices: [{ message: { content: JSON.stringify({
+          invoiceNo: 'D20261201009', supplier: 'GUANGZHOU YUE YU', currency: 'USD',
+          items: [{ desc: 'OPTOMA BL-FP285A', qty: 4, price: 58 }],
+          shipping: 180
+        }) } }] })
+      };
+    }
+  });
+  assert.equal(invoice.invoiceNo, 'D20261201009');
+  assert.equal(invoice.shipping, 180);
+  const body = captured[0];
+  const user = body.messages.find(m => m.role === 'user');
+  const textPart = user.content.find(p => p.type === 'text' && /Shipment fee/.test(p.text));
+  assert.ok(textPart, 'spreadsheet text must reach the model');
+});
+
+test('rejects a request with neither images nor spreadsheet text', async () => {
+  await assert.rejects(lib.extractPurchaseDocument({ pages: [], text: '' }), /invoice document/i);
+  await assert.rejects(lib.extractPurchaseDocument({ pages: [] }), /invoice document/i);
+});
+
+test('rejects oversized spreadsheet text', async () => {
+  await assert.rejects(lib.extractPurchaseDocument({ pages: [], text: 'x'.repeat(200000) }), /too large/i);
+});
+
+test('warns when the invoice has no exchange rate so the user sets it', () => {
+  const invoice = lib.normalizeInvoice({ currency: 'USD', items: [{ desc: 'Screen', qty: 1, price: 100 }] });
+  assert.equal(invoice.exchangeRate, 50);
+  assert.ok(invoice.warnings.some(w => /exchange rate/i.test(w)), 'missing exchange-rate warning');
 });

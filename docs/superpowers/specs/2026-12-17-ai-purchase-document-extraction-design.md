@@ -19,10 +19,12 @@ Alternatives rejected:
 
 ## Limits and input contract
 
-- Accepted files: PNG, JPEG, WebP, GIF and PDF.
+- Accepted files: PNG, JPEG, WebP, GIF, PDF, XLS, XLSX and CSV.
 - Maximum source size: 12 MB.
 - Maximum rendered PDF pages: 4. The UI clearly states when a longer PDF is truncated.
 - Each page is sent as a data-image URL. The server accepts 1–4 images, validates MIME/base64 and an 8 MB decoded-size cap per page.
+- Spreadsheets are parsed in the browser (vendored SheetJS): the first populated sheet becomes plain text rows (max 60,000 characters) and travels as the primary source — the file itself never leaves the browser.
+- A request must carry page images, spreadsheet text, or both.
 - Existing business-card/contact image extraction remains a separate flow and is not rerouted.
 
 ## Server
@@ -32,7 +34,7 @@ Add `POST /api/ai-agent/purchase-document` behind the existing `requireAuth` and
 Input:
 
 ```json
-{ "pages": ["data:image/jpeg;base64,..."], "prompt": "optional user instruction" }
+{ "pages": ["data:image/jpeg;base64,..."], "text": "optional spreadsheet rows", "prompt": "optional user instruction" }
 ```
 
 The route calls the configured OpenAI-compatible `/chat/completions` endpoint with a purchase-specific system prompt. It never inserts or updates any database collection.
@@ -68,17 +70,18 @@ Validation:
 ## Browser flow
 
 1. A dedicated **Extract purchase invoice** button sits beside the existing contact-image button.
-2. The file input accepts images and PDF. Images use their original data URL; PDF pages are rendered locally with PDF.js and capped at four.
-3. The preview shows file name and page count. Sending disables the composer and shows processing feedback.
+2. The file input accepts images, PDF and spreadsheets. Images use their original data URL; PDF pages are rendered locally with PDF.js and capped at four; spreadsheets are parsed locally with SheetJS into text rows.
+3. The preview shows file name and page count (or "Spreadsheet"). Sending disables the composer and shows processing feedback.
 4. The new route returns the normalized invoice and warnings. No Purchase Costs record is created.
-5. A **Review in Purchase Costs** action calls `openPurchaseModalFromAI(invoice)` in `public/js/modules/purchases.js`.
-6. `openPurchaseModalFromAI` calls the existing `openPurchaseModal()` for a new invoice, then fills the fields and item rows and calls `setPCurrency`/`pCalc`. It does not alter purchase numbering or saving behavior.
-7. The user reviews and clicks **Save Purchase Invoice**. Existing inventory cost updates remain the responsibility of the existing `pSave` flow.
+5. The result card shows the extracted lines, the warnings, and three editable values — exchange rate, customs (EGP) and shipping (invoice currency) — so freight and rate can be corrected before the form opens.
+6. A **Review in Purchase Costs** action calls `openPurchaseModalFromAI(invoice)` in `public/js/modules/purchases.js`.
+7. `openPurchaseModalFromAI` calls the existing `openPurchaseModal()` for a new invoice, then fills the fields and item rows and calls `setPCurrency`/`pCalc`. It does not alter purchase numbering or saving behavior. If the invoice number already exists, a warning says that saving will update that record.
+8. The user reviews and clicks **Save Purchase Invoice**. Existing inventory cost updates remain the responsibility of the existing `pSave` flow.
 
-## PDF.js delivery
+## PDF.js and SheetJS delivery
 
-- Add `pdfjs-dist` through the project package manifest.
-- Vendor the browser module and worker under `public/js/vendor/pdfjs/` and load them locally; no CDN dependency.
+- Add `pdfjs-dist` and `xlsx` through the project package manifest.
+- Vendor the browser builds under `public/js/vendor/pdfjs/` and `public/js/vendor/xlsx/` and load them locally; no CDN dependency at runtime.
 - Keep `package-lock.json` reproducible. No global package installation.
 
 ## Errors and edge cases
@@ -88,6 +91,8 @@ Validation:
 - Blurry image or unreadable fields: warnings shown; the user decides whether to edit or discard.
 - No valid items: no review modal and no save action.
 - Modal closed or AI fails: nothing is inserted into `purchase_invoices`.
+- A sheet with no readable rows: clear error, no request.
+- Freight, customs and rate are never guessed silently: missing exchange rate produces a warning, and all three stay editable on the result card.
 
 ## Copy and accessibility
 

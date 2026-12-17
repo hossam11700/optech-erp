@@ -1,6 +1,21 @@
 'use strict';
 const { complete } = require('./ai-client');
 
+const MAX_PAGES = 4;
+const MAX_PAGE_BYTES = 8 * 1024 * 1024;
+const MAX_TEXT_CHARS = 60000;
+
+const PURCHASE_SYSTEM_PROMPT = [
+  'Extract a purchase invoice as strict JSON only.',
+  'Schema: invoiceNo, date, supplier, currency (USD|EGP), exchangeRate, customsEGP, shipping, notes, items[{desc,qty,price}], warnings[].',
+  'Read Arabic and English (and Chinese) invoices.',
+  'When spreadsheet text is provided it is the PRIMARY source: use its rows and amounts exactly.',
+  'Freight / shipping / delivery fee rows go into shipping (in the invoice currency); customs and tax rows go into customsEGP; every other paid row is an item.',
+  'item price is the UNIT price in the invoice currency; qty is the quantity.',
+  'Never invent missing values: use empty strings and 0 and add a warning instead.',
+  'If the document has no exchange rate, keep exchangeRate at 50 and add a warning that the rate must be confirmed.'
+].join(' ');
+
 function parseJson(content) {
   const cleaned = String(content || '').replace(/```(?:json)?\s*([\s\S]*?)```/g, '$1').trim();
   const start = cleaned.indexOf('{');
@@ -26,12 +41,21 @@ function normalizeInvoice(raw) {
   if (!items.length) throw new Error('No valid invoice items could be extracted');
   const currency = String(source.currency || '').toUpperCase() === 'EGP' ? 'EGP' : 'USD';
   const numberOr = (v, fallback) => Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : fallback;
+  const rawRate = source.exchangeRate ?? source.rate;
+  const hasRate = rawRate !== undefined && rawRate !== null && rawRate !== '' && Number.isFinite(Number(rawRate));
+  const invoiceNo = String(source.invoiceNo || source.invoiceNumber || source.number || '');
+  const supplier = String(source.supplier || source.vendor || '');
+  if (currency === 'USD' && !hasRate) {
+    warnings.push('Exchange rate was not found on the invoice — confirm it before saving');
+  }
+  if (!invoiceNo) warnings.push('Invoice number was not found — enter it before saving');
+  if (!supplier) warnings.push('Supplier name was not found — enter it before saving');
   return {
-    invoiceNo: String(source.invoiceNo || source.invoiceNumber || source.number || ''),
+    invoiceNo,
     date: String(source.date || ''),
-    supplier: String(source.supplier || source.vendor || ''),
+    supplier,
     currency,
-    exchangeRate: currency === 'USD' ? numberOr(source.exchangeRate ?? source.rate, 50) : 1,
+    exchangeRate: currency === 'USD' ? numberOr(rawRate, 50) : 1,
     customsEGP: numberOr(source.customsEGP ?? source.customs, 0),
     shipping: numberOr(source.shipping ?? source.shippingCost ?? source.shippingUSD ?? source.shippingEGP, 0),
     notes: String(source.notes || ''),
@@ -40,20 +64,34 @@ function normalizeInvoice(raw) {
   };
 }
 
-async function extractPurchaseDocument({ pages, prompt, fetchImpl, config }) {
-  if (!Array.isArray(pages) || pages.length < 1 || pages.length > 4) throw new Error('Provide 1 to 4 images');
-  for (const page of pages) {
-    if (typeof page !== 'string' || !/^data:image\/(png|jpe?g|gif|webp);base64,/.test(page.slice(0, 100))) throw new Error('Each page must be a data:image base64 URL');
-    if (Math.floor(page.length * 3 / 4) > 8 * 1024 * 1024) throw new Error('Each image must be under 8MB');
+async function extractPurchaseDocument({ pages, text, prompt, fetchImpl, config }) {
+  const pageList = Array.isArray(pages) ? pages : [];
+  const sheetText = typeof text === 'string' ? text : '';
+  if (!pageList.length && !sheetText.trim()) {
+    throw new Error('Provide an invoice document (page images or spreadsheet text)');
   }
-  const content = await complete({
+  if (pageList.length > MAX_PAGES) throw new Error('Provide 1 to 4 images');
+  if (sheetText.length > MAX_TEXT_CHARS) throw new Error('Spreadsheet content is too large');
+  for (const page of pageList) {
+    if (typeof page !== 'string' || !/^data:image\/(png|jpe?g|gif|webp);base64,/.test(page.slice(0, 100))) throw new Error('Each page must be a data:image base64 URL');
+    if (Math.floor(page.length * 3 / 4) > MAX_PAGE_BYTES) throw new Error('Each image must be under 8MB');
+  }
+  const content = [];
+  content.push({
+    type: 'text',
+    text: sheetText.trim()
+      ? `Extract this purchase invoice. The invoice was uploaded as a spreadsheet — use these rows as the source of truth:\n${sheetText.trim()}`
+      : String(prompt || 'Extract this purchase invoice.')
+  });
+  for (const url of pageList) content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
+  const answer = await complete({
     messages: [
-      { role: 'system', content: 'Extract a purchase invoice as strict JSON only: invoiceNo,date,supplier,currency(USD|EGP),exchangeRate,customsEGP,shipping,notes,items[{desc,qty,price}],warnings[]. Read Arabic and English. Never invent missing values; use empty strings/0 and add warnings.' },
-      { role: 'user', content: [{ type: 'text', text: String(prompt || 'Extract this purchase invoice.') }, ...pages.map((url) => ({ type: 'image_url', image_url: { url, detail: 'high' } }))] }
+      { role: 'system', content: PURCHASE_SYSTEM_PROMPT },
+      { role: 'user', content }
     ],
     maxTokens: 4000, temperature: 0.1, fetchImpl, config
   });
-  return normalizeInvoice(parseJson(content));
+  return normalizeInvoice(parseJson(answer));
 }
 
-module.exports = { normalizeInvoice, extractPurchaseDocument };
+module.exports = { normalizeInvoice, extractPurchaseDocument, PURCHASE_SYSTEM_PROMPT };

@@ -765,7 +765,11 @@ function executeTool(tool, params, user) {
 // reviews it in Purchase Costs; this route never writes any collection.
 router.post('/purchase-document', aiLimiter, requireAuth, async (req, res) => {
   try {
-    const invoice = await extractPurchaseDocument({ pages: req.body && req.body.pages, prompt: req.body && (req.body.prompt || req.body.command) });
+    const invoice = await extractPurchaseDocument({
+      pages: req.body && req.body.pages,
+      text: req.body && req.body.text,
+      prompt: req.body && (req.body.prompt || req.body.command)
+    });
     res.json({ ok: true, invoice });
   } catch (e) {
     res.status(400).json({ ok: false, error: e.message });
