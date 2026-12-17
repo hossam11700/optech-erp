@@ -7,6 +7,7 @@ const db = require('../lib/db');
 const { moduleFor, canWriteCollection } = require('../lib/collection-perms');
 const { requireAuth, requireAdmin } = require('../middleware/requireAuth');
 const { csvCell } = require('../lib/csv');
+const { extractPurchaseDocument } = require('../lib/ai-purchase-document');
 
 const router = Router();
 const pendingDeletions = new Map();
@@ -759,6 +760,17 @@ function executeTool(tool, params, user) {
       return Promise.resolve({ ok: false, summary: 'Unknown operation' });
   }
 }
+
+// Purchase invoice extraction: returns a normalized draft only. The user
+// reviews it in Purchase Costs; this route never writes any collection.
+router.post('/purchase-document', aiLimiter, requireAuth, async (req, res) => {
+  try {
+    const invoice = await extractPurchaseDocument({ pages: req.body && req.body.pages, prompt: req.body && (req.body.prompt || req.body.command) });
+    res.json({ ok: true, invoice });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e.message });
+  }
+});
 
 router.post('/', aiLimiter, requireAuth, async (req, res) => {
   try {
