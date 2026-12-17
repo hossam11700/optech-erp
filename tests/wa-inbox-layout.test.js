@@ -102,6 +102,6 @@ test('bubble css: light mode dark ink, dark mode WhatsApp green', () => {
 });
 
 test('cache-busts: the fixed files are re-fetched', () => {
-  assert.match(indexHtml, /css\/style\.css\?v=20261216b/, 'style.css cache-busted (bubble + layout CSS)');
-  assert.match(indexHtml, /js\/modules\/whatsapp\.js\?v=20261216b/, 'whatsapp.js cache-busted (markup moved to classes)');
+  assert.match(indexHtml, /css\/style\.css\?v=20261217a/, 'style.css cache-busted (bubble + layout CSS)');
+  assert.match(indexHtml, /js\/modules\/whatsapp\.js\?v=20261217a/, 'whatsapp.js cache-busted (markup moved to classes)');
 });

@@ -1625,13 +1625,52 @@ async function waBizSync() {
 // follows progress over the SSE stream ({ campaign }) — no polling.
 const _waCamp = { sel: new Set(), current: null, open: false };
 
+function _waCampAllCustomers() {
+  return (typeof db !== 'undefined' && Array.isArray(db.customers) ? db.customers : [])
+    .filter((c) => String(c.phone || '').replace(/\D/g, '').length >= 8);
+}
+
+function _waCampPhones(rows) {
+  const seen = new Set();
+  const phones = [];
+  for (const c of rows || []) {
+    const phone = String((c && c.phone) || '').replace(/\D/g, '');
+    if (phone.length < 8 || seen.has(phone)) continue;
+    seen.add(phone);
+    phones.push(phone);
+  }
+  return phones;
+}
+
+// Labels are shared between CRM and chats. Campaign targeting includes
+// both, using the same suffix-safe phone matching as the profile drawer.
+function _waCampContactLabels(customer) {
+  const crm = Array.isArray(customer && customer.labels) ? customer.labels : [];
+  const digits = String((customer && customer.phone) || '').replace(/\D/g, '');
+  if (digits.length < 8) return [...crm];
+  const chat = _waInbox.chats.filter((row) => {
+    const p = String((row && row.phone) || '').replace(/\D/g, '');
+    return p.length >= 8 && (p === digits || p.endsWith(digits) || digits.endsWith(p));
+  }).flatMap((row) => Array.isArray(row.labels) ? row.labels : []);
+  return [...new Set([...crm, ...chat])];
+}
+
+function waCampLabelChanged() {
+  const label = String((document.getElementById('wa-camp-label-filter') || {}).value || '');
+  const rows = _waCampCustomers();
+  // A label is an explicit audience: replace the previous label's
+  // selection instead of silently mixing two campaigns. All labels is
+  // never an automatic bulk selection.
+  _waCamp.sel.clear();
+  if (label) _waCampPhones(rows).slice(0, 50).forEach((phone) => _waCamp.sel.add(phone));
+  waCampFilter();
+}
+
 function _waCampCustomers() {
   const q = String((document.getElementById('wa-camp-search') || {}).value || '').trim().toLowerCase();
   const label = String((document.getElementById('wa-camp-label-filter') || {}).value || '');
-  const all = (typeof db !== 'undefined' && Array.isArray(db.customers) ? db.customers : [])
-    .filter((c) => String(c.phone || '').replace(/\D/g, '').length >= 8);
-  return all.filter((c) => {
-    if (label && !(Array.isArray(c.labels) && c.labels.includes(label))) return false;
+  return _waCampAllCustomers().filter((c) => {
+    if (label && !_waCampContactLabels(c).includes(label)) return false;
     if (!q) return true;
     return [c.name, c.phone, c.company, (c.labels || []).join(' ')].join(' ').toLowerCase().includes(q);
   });
@@ -1642,8 +1681,8 @@ function waCampaignOpen() {
   const el = document.getElementById('wa-camp-compose');
   if (el) el.style.display = _waCamp.open ? 'block' : 'none';
   if (!_waCamp.open) return;
-  // Label filter: every distinct label on any customer, plus "all".
-  const labels = [...new Set(((typeof db !== 'undefined' && db.customers) || []).flatMap((c) => c.labels || []))].sort();
+  // Label filter: every distinct CRM or chat label, plus "all".
+  const labels = _waInboxLabelVocab();
   const lf = document.getElementById('wa-camp-label-filter');
   if (lf) lf.innerHTML = `<option value="">${__('All labels')}</option>` + labels.map((l) => `<option value="${esc(l)}">${esc(l)}</option>`).join('');
   // Optional product photo: only products that actually have one.
@@ -1662,7 +1701,7 @@ function waCampFilter() {
     el.innerHTML = rows.slice(0, 60).map((c) => {
       const phone = String(c.phone).replace(/\D/g, '');
       const on = _waCamp.sel.has(phone);
-      const chips = (c.labels || []).map(_waLabelChip).join('');
+      const chips = _waCampContactLabels(c).map(_waLabelChip).join('');
       return `<label class="wa-camp-row${on ? ' on' : ''}">
         <input type="checkbox" ${on ? 'checked' : ''} onchange="waCampToggle('${esc(phone)}')" style="accent-color:#25D366;">
         <span style="flex:1;min-width:0;">
@@ -1671,8 +1710,16 @@ function waCampFilter() {
         </span>${chips}</label>`;
     }).join('') || `<p style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:8px 2px;">${__('No customers match')}</p>`;
   }
+  const matched = _waCampPhones(rows).length;
   const count = document.getElementById('wa-camp-count');
-  if (count) count.textContent = _waCamp.sel.size + ' / ' + rows.length + ' ' + __('selected');
+  if (count) count.textContent = matched + ' ' + __('matching customers') + ' · ' + _waCamp.sel.size + ' ' + __('selected');
+  const cap = document.getElementById('wa-camp-cap');
+  const label = String((document.getElementById('wa-camp-label-filter') || {}).value || '');
+  if (cap) cap.textContent = label && matched > 50 ? __('First 50 only') : '';
+  const toggle = document.getElementById('wa-camp-toggle-all');
+  const visible = _waCampPhones(rows);
+  const allSelected = visible.length > 0 && visible.every((p) => _waCamp.sel.has(p));
+  if (toggle) toggle.textContent = allSelected ? __('Clear') : __('Select all');
 }
 
 function waCampToggle(phone) {
@@ -1682,7 +1729,7 @@ function waCampToggle(phone) {
 
 function waCampToggleAll() {
   const rows = _waCampCustomers();
-  const phones = rows.map((c) => String(c.phone).replace(/\D/g, ''));
+  const phones = _waCampPhones(rows);
   const allSelected = phones.length && phones.every((p) => _waCamp.sel.has(p));
   if (allSelected) phones.forEach((p) => _waCamp.sel.delete(p));
   else phones.forEach((p) => { if (_waCamp.sel.size < 50) _waCamp.sel.add(p); });
@@ -1699,7 +1746,9 @@ async function waCampaignSend() {
   const product = ((typeof db !== 'undefined' && db.inventory) || []).find((p) => String(p.id) === productId);
   const recipients = [];
   const seenPhones = new Set();
-  for (const c of _waCampCustomers()) {
+  // Selection is the audience, not the current search/filter: searching
+  // only helps review people and must never change who gets the campaign.
+  for (const c of _waCampAllCustomers()) {
     const phone = String(c.phone).replace(/\D/g, '');
     // Dedupe by phone: two customers sharing a number get it once.
     if (!_waCamp.sel.has(phone) || seenPhones.has(phone)) continue;
@@ -2151,12 +2200,13 @@ function renderWhatsApp(container) {
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
                 <input id="wa-camp-search" type="text" placeholder="${__('Search customers...')}" oninput="waCampFilter()"
                   style="flex:1;min-width:140px;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;outline:none;">
-                <select id="wa-camp-label-filter" onchange="waCampFilter()"
+                <select id="wa-camp-label-filter" onchange="waCampLabelChanged()"
                   style="padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;"></select>
               </div>
               <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
-                <button onclick="waCampToggleAll()" style="padding:5px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:12px;cursor:pointer;">${__('Select all')}</button>
+                <button id="wa-camp-toggle-all" onclick="waCampToggleAll()" style="padding:5px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:12px;cursor:pointer;">${__('Select all')}</button>
                 <span id="wa-camp-count" style="font-size:12px;color:var(--text-muted,#6b7c71);"></span>
+                <span id="wa-camp-cap" class="wa-camp-cap"></span>
               </div>
               <div id="wa-camp-list" class="wa-camp-list"></div>
             </div>
