@@ -131,7 +131,7 @@ test('new Arabic strings and all changed assets are cache-busted', () => {
   assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261217a/, 'whatsapp.js cache-busted');
   assert.match(indexHtml, /css\/style\.css\?v=20261217a/, 'style.css cache-busted');
   assert.match(indexHtml, /js\/icons\.js\?v=20261216a/, 'icons.js cache-busted');
-  assert.match(indexHtml, /js\/i18n\.js\?v=20261217a/, 'i18n.js cache-busted');
+  assert.match(indexHtml, /js\/i18n\.js\?v=20261217b/, 'i18n.js cache-busted');
 });
 
 test('an outgoing message clears that chat unread count', () => {

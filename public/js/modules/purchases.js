@@ -157,6 +157,37 @@ function openPurchaseModal(existing) {
     pCalc();
 }
 
+// Fill the existing NEW purchase-invoice form with an AI-extracted draft.
+// Opens a blank invoice (never an existing record) and never saves: the
+// user reviews every line and presses Save Purchase Invoice themselves.
+function openPurchaseModalFromAI(invoice) {
+    if (!invoice || !Array.isArray(invoice.items) || !invoice.items.length) {
+        toast(__('No valid invoice items could be extracted'), 'warn');
+        return;
+    }
+    const currency = invoice.currency === 'EGP' ? 'EGP' : 'USD';
+    openPurchaseModal();
+    if (typeof window.setPCurrency === 'function') window.setPCurrency(currency);
+    const set = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.value = value == null ? '' : String(value);
+    };
+    if (invoice.invoiceNo) set('p-no', invoice.invoiceNo);
+    set('p-date', invoice.date || '');
+    set('p-supplier', invoice.supplier || '');
+    set('p-rate', currency === 'USD' ? (invoice.exchangeRate || 50) : 1);
+    set('p-customs', invoice.customsEGP || 0);
+    set('p-shipping', invoice.shipping || 0);
+    set('p-notes', invoice.notes || '');
+    const tbody = document.querySelector('#p-items tbody');
+    if (tbody) tbody.innerHTML = invoice.items.map((it) => pRowHTML(it.desc, it.qty, it.price)).join('');
+    pCalc();
+    // Same invoice number as a saved record? Saving would replace it —
+    // say so before the user presses Save.
+    const existing = (db && db.purchase_invoices ? db.purchase_invoices : []).find(x => x.id === invoice.invoiceNo);
+    if (existing) toast(__('An invoice with this number already exists. Saving will update it'), 'warn');
+}
+
 function pRowHTML(desc, qty, priceUSD) {
     const inS = 'width:100%;border:none;padding:6px;font-size:13px;background:var(--card-bg,#f9f9f9);border-radius:3px;font-family:inherit;';
     return `<tr>

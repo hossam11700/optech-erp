@@ -952,6 +952,20 @@ function calcLandedCost(items, rate, customsEGP, shippingTotal) {
 let _aiFloatingInitialized = false;
 let _agentMessages = [];
 let _pendingImage = null;
+// 'contact' = business-card / note image → contact extraction.
+// 'purchase' = invoice image or PDF → purchase-cost draft (review before save).
+let _agentUploadKind = 'contact';
+let _agentPurchaseDraft = null;
+const AGENT_MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
+const AGENT_PURCHASE_FILE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf'];
+const AGENT_SHEET_FILE_TYPES = [
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'text/csv',
+    'application/csv'
+];
+const AGENT_PURCHASE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+let _agentXlsxPromise = null;
 
 function _ensureAIFloatingElements() {
     if (_aiFloatingInitialized) return;
@@ -984,6 +998,7 @@ function _ensureAIFloatingElements() {
                 <div style="font-size:11px;color:#7b1fa2;">• ${__('"Add lead: Mohamed Ali from ABC Corp, value 50000"')}</div>
                 <div style="font-size:11px;color:#7b1fa2;">• ${__('"Log activity: called client about quotation"')}</div>
                 <div style="margin-top:6px;font-size:11px;color:#7b1fa2;">${icon('upload')} ${__('You can also upload an image (business card, note, document) and I\'ll extract the contact info!')}</div>
+                <div style="margin-top:4px;font-size:11px;color:#1565C0;">${icon('file')} ${__('You can also upload a purchase invoice (PDF or image) and I\'ll prepare it in Purchase Costs for your review!')}</div>
             </div>
         </div>
         <div id="agent-image-preview" style="display:none;padding:8px 20px 0 20px;flex-shrink:0;">
@@ -995,7 +1010,8 @@ function _ensureAIFloatingElements() {
         </div>
         <div style="border-top:1px solid #eee;padding:12px 20px;display:flex;gap:8px;flex-shrink:0;">
             <textarea id="agent-chat-input" rows="1" placeholder="${__('Type a command... (Ctrl+Enter to send)')}" style="flex:1;border:1.5px solid #ddd;padding:9px 12px;border-radius:8px;font-size:13px;outline:none;font-family:inherit;resize:none;overflow-y:auto;line-height:1.4;max-height:100px;"></textarea>
-            <button id="agent-image-btn" onclick="document.getElementById('agent-image-input').click()" style="background:#7b1fa2;color:white;border:none;padding:9px 12px;border-radius:7px;cursor:pointer;font-size:16px;line-height:1;" title="${__('Upload image to extract contact info')}">${icon('upload')}</button>
+            <button id="agent-image-btn" onclick="openAgentUpload('contact')" style="background:#7b1fa2;color:white;border:none;padding:9px 12px;border-radius:7px;cursor:pointer;font-size:16px;line-height:1;" title="${__('Upload image to extract contact info')}">${icon('upload')}</button>
+            <button id="agent-purchase-btn" onclick="openAgentUpload('purchase')" style="background:#1565C0;color:white;border:none;padding:9px 12px;border-radius:7px;cursor:pointer;font-size:16px;line-height:1;" title="${__('Extract purchase invoice')}">${icon('file')}</button>
             <button id="agent-send-btn" onclick="sendAgentMessage()" style="background:#9c27b0;color:white;border:none;padding:9px 16px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:700;white-space:nowrap;">${__('Send')}</button>
         </div>`;
     document.body.appendChild(win);
@@ -1061,21 +1077,67 @@ async function handleImageUpload() {
     input.value = '';
 
     try {
-        const reader = new FileReader();
-        const base64 = await new Promise((resolve, reject) => {
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-        });
+        const fileKind = _agentFileKind(file);
+        const allowed = _agentUploadKind === 'purchase'
+            ? (fileKind === 'pdf' || fileKind === 'sheet'
+                || (fileKind === 'image' && AGENT_PURCHASE_IMAGE_TYPES.includes((file.type || '').toLowerCase())))
+            : (fileKind === 'image');
+        if (!allowed) {
+            toast(_agentUploadKind === 'purchase' ? __('Unsupported file type') : __('Only image files are allowed'), 'warn');
+            return;
+        }
+        if (file.size > AGENT_MAX_UPLOAD_BYTES) {
+            toast(__('File is too large (max 12 MB)'), 'warn');
+            return;
+        }
 
-        _pendingImage = { base64, name: file.name };
+        let base64 = '';
+        let pages = null;
+        let text = '';
+        let truncated = false;
+        let pageCount = 0;
+        let isSheet = false;
+
+        if (fileKind === 'pdf') {
+            toast(__('Preparing PDF pages...'), 'info');
+            const rendered = await _agentPdfPages(file);
+            pages = rendered.pages;
+            truncated = rendered.truncated;
+            pageCount = rendered.pageCount;
+            if (!pages.length) throw new Error(__('Could not read any PDF pages'));
+            base64 = pages[0];
+        } else if (fileKind === 'sheet') {
+            isSheet = true;
+            toast(__('Reading spreadsheet...'), 'info');
+            const parsed = await _agentSheetText(file);
+            text = parsed.text;
+            truncated = parsed.truncated;
+        } else {
+            const reader = new FileReader();
+            base64 = await new Promise((resolve, reject) => {
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+            pages = [base64];
+            pageCount = 1;
+        }
+
+        _pendingImage = { base64, name: file.name, kind: _agentUploadKind, pages, text, truncated, pageCount, isSheet };
 
         const previewContainer = document.getElementById('agent-image-preview');
         const thumb = document.getElementById('agent-preview-thumb');
         const nameEl = document.getElementById('agent-preview-name');
         if (previewContainer && thumb && nameEl) {
-            thumb.src = base64;
-            nameEl.textContent = file.name;
+            if (base64) {
+                thumb.style.display = '';
+                thumb.src = base64;
+            } else {
+                thumb.style.display = 'none';
+            }
+            nameEl.textContent = file.name + (_agentUploadKind === 'purchase'
+                ? (isSheet ? ' · ' + __('Spreadsheet') : ' · ' + pageCount + ' ' + __('PDF pages'))
+                : '');
             previewContainer.style.display = '';
         }
 
@@ -1083,6 +1145,94 @@ async function handleImageUpload() {
     } catch (e) {
         addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${__('Error reading image:')}</strong> ${escapeHtml(e.message)}`);
     }
+}
+
+// Which kind of file the user picked: image, PDF or spreadsheet.
+function _agentFileKind(file) {
+    const name = (file?.name || '').toLowerCase();
+    const type = (file?.type || '').toLowerCase();
+    if (type === 'application/pdf' || name.endsWith('.pdf')) return 'pdf';
+    if (AGENT_SHEET_FILE_TYPES.includes(type) || /\.xlsx?$/.test(name) || /\.csv$/.test(name)) return 'sheet';
+    if (type.startsWith('image/')) return 'image';
+    return 'unknown';
+}
+
+// Load the vendored SheetJS build on demand (browser UMD bundle).
+function _loadXlsxLib() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    if (_agentXlsxPromise) return _agentXlsxPromise;
+    _agentXlsxPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = '/js/vendor/xlsx/xlsx.full.min.js';
+        s.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error(__('Could not read any rows from the spreadsheet')));
+        s.onerror = () => reject(new Error(__('Could not read any rows from the spreadsheet')));
+        document.head.appendChild(s);
+    });
+    return _agentXlsxPromise;
+}
+
+// Read a spreadsheet (xls/xlsx/csv) in the browser and turn the first
+// non-empty sheet into plain text rows. The file itself never leaves the
+// browser — only the extracted rows travel to the AI route.
+async function _agentSheetText(file) {
+    const XLSX = await _loadXlsxLib();
+    const isCsv = /\.csv$/i.test(file.name || '') || /csv/i.test(file.type || '');
+    const wb = isCsv
+        ? XLSX.read(await file.text(), { type: 'string' })
+        : XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const lines = [];
+    let sheetName = '';
+    for (const name of wb.SheetNames) {
+        const ws = wb.Sheets[name];
+        if (!ws || !ws['!ref']) continue;
+        const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, blankrows: false, defval: '' });
+        const text = rows
+            .map(r => (r || []).map(c => String(c == null ? '' : c).replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | '))
+            .filter(Boolean);
+        if (!text.length) continue;
+        sheetName = name;
+        lines.push(`--- Sheet: ${name} ---`);
+        lines.push(...text);
+        break; // the first populated sheet is the invoice
+    }
+    if (!lines.length) throw new Error(__('Could not read any rows from the spreadsheet'));
+    const full = lines.join('\n');
+    return { text: full.slice(0, 60000), sheet: sheetName, truncated: full.length > 60000 };
+}
+
+// Which kind of upload the user asked for: contact extraction or a
+// purchase invoice (image or PDF). Kept separate so a business card is
+// never sent to the invoice extractor.
+function openAgentUpload(kind) {
+    _agentUploadKind = kind === 'purchase' ? 'purchase' : 'contact';
+    const input = document.getElementById('agent-image-input');
+    if (!input) return;
+    input.accept = _agentUploadKind === 'purchase' ? 'image/*,application/pdf,.xls,.xlsx,.csv' : 'image/*';
+    input.value = '';
+    input.click();
+}
+
+// Render a PDF to page images in the browser (PDF.js, vendored locally) so
+// the vision model sees the actual page — scanned invoices included.
+// At most 4 pages are sent; a longer PDF is truncated with a warning.
+async function _agentPdfPages(file) {
+    const pdfjs = await import('/js/vendor/pdfjs/pdf.min.js');
+    pdfjs.GlobalWorkerOptions.workerSrc = '/js/vendor/pdfjs/pdf.worker.min.js';
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    const pages = [];
+    const pageCount = Math.min(doc.numPages, 4);
+    for (let number = 1; number <= pageCount; number++) {
+        const page = await doc.getPage(number);
+        const viewport = page.getViewport({ scale: 1.6 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        pages.push(canvas.toDataURL('image/jpeg', 0.85));
+    }
+    const truncated = doc.numPages > 4;
+    try { await doc.destroy(); } catch (_) {}
+    return { pages, truncated, pageCount };
 }
 
 function agentAddFromImage(type, data) {
@@ -1129,7 +1279,11 @@ async function sendAgentMessage() {
 
     let userContent = '';
     if (_pendingImage) {
-        userContent += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:${command ? '6px' : '0'};"><img src="${_pendingImage.base64}" style="width:60px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #ddd;"></div>`;
+        if (_pendingImage.base64) {
+            userContent += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:${command ? '6px' : '0'};"><img src="${_pendingImage.base64}" style="width:60px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #ddd;"></div>`;
+        } else {
+            userContent += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:${command ? '6px' : '0'};font-size:12px;color:#555;">${icon('file')} ${escapeHtml(_pendingImage.name)}</div>`;
+        }
     }
     if (command) userContent += escapeHtml(command);
     addAgentMessage('user', userContent);
@@ -1147,13 +1301,25 @@ async function sendAgentMessage() {
 
     try {
         const token = typeof DbClient.getToken === 'function' ? DbClient.getToken() : '';
-        const body = { command };
-        if (sendingImage) body.image = sendingImage.base64;
-        const resp = await fetch('/api/ai/agent', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-auth-token': token },
-            body: JSON.stringify(body)
-        });
+        const isPurchase = !!(sendingImage && sendingImage.kind === 'purchase');
+        let resp;
+        if (isPurchase) {
+            // Purchase invoices go to the dedicated read-only extractor:
+            // it returns a draft for review, it never writes to the ERP.
+            resp = await fetch('/api/ai-agent/purchase-document', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-auth-token': token },
+                body: JSON.stringify({ pages: sendingImage.pages, text: sendingImage.text, prompt: command })
+            });
+        } else {
+            const body = { command };
+            if (sendingImage) body.image = sendingImage.base64;
+            resp = await fetch('/api/ai/agent', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'x-auth-token': token },
+                body: JSON.stringify(body)
+            });
+        }
         const data = await resp.json();
 
         // Remove the "Processing..." bubble
@@ -1163,7 +1329,40 @@ async function sendAgentMessage() {
             if (last && last.textContent.includes('Processing...')) last.remove();
         }
 
-        if (data.pending) {
+        if (isPurchase) {
+            if (data.ok && data.invoice) {
+                _agentPurchaseDraft = data.invoice;
+                const inv = data.invoice;
+                const warnings = (Array.isArray(inv.warnings) ? inv.warnings : []).filter(Boolean);
+                const itemLines = (inv.items || []).map(it =>
+                    `${escapeHtml(it.desc)} — ${Number(it.qty) || 0} × ${(Number(it.price) || 0).toLocaleString()} ${escapeHtml(inv.currency || 'USD')}`
+                ).join('<br>');
+                const cur = inv.currency || 'USD';
+                addAgentMessage('bot', `<div style="background:#fff;border:1.5px solid #1565C0;border-radius:10px;padding:12px;">
+                        <div style="color:#1565C0;font-weight:700;font-size:13px;margin-bottom:6px;">${icon('package')} ${__('Extracted purchase invoice')}</div>
+                        <div style="font-size:12px;color:#555;line-height:1.6;">${escapeHtml(inv.supplier || '')}${inv.invoiceNo ? ' · ' + escapeHtml(inv.invoiceNo) : ''}${inv.date ? ' · ' + escapeHtml(inv.date) : ''}<br>${itemLines}</div>
+                        ${warnings.length ? `<div style="margin-top:8px;color:#e65100;font-size:11px;line-height:1.5;">${__('Warnings:')} ${warnings.map(w => escapeHtml(w)).join(' • ')}</div>` : ''}
+                        ${sendingImage.truncated ? `<div style="margin-top:6px;color:#e65100;font-size:11px;">${__('Only the first 4 pages were sent')}</div>` : ''}
+                        <div style="margin-top:10px;padding:8px;background:#f5f9ff;border-radius:8px;border:1px solid #bbdefb;">
+                            <div style="font-size:11px;color:#1565C0;font-weight:700;margin-bottom:6px;">${__('Freight and rate (edit before review)')}</div>
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                <label style="font-size:11px;color:#555;display:flex;flex-direction:column;gap:2px;">${__('Exchange Rate (USD → EGP')}
+                                    <input id="agent-rate-input" type="number" step="0.01" min="0.01" value="${cur === 'USD' ? (Number(inv.exchangeRate) || 50) : 1}" style="width:110px;padding:5px;border:1px solid #90caf9;border-radius:4px;font-size:12px;">
+                                </label>
+                                <label style="font-size:11px;color:#555;display:flex;flex-direction:column;gap:2px;">${__('Customs (EGP')}
+                                    <input id="agent-customs-input" type="number" step="1" min="0" value="${Number(inv.customsEGP) || 0}" style="width:110px;padding:5px;border:1px solid #90caf9;border-radius:4px;font-size:12px;">
+                                </label>
+                                <label style="font-size:11px;color:#555;display:flex;flex-direction:column;gap:2px;">${__('Shipping')} (${escapeHtml(cur)})
+                                    <input id="agent-shipping-input" type="number" step="1" min="0" value="${Number(inv.shipping) || 0}" style="width:110px;padding:5px;border:1px solid #90caf9;border-radius:4px;font-size:12px;">
+                                </label>
+                            </div>
+                        </div>
+                        <div style="margin-top:10px;"><button onclick="agentReviewPurchaseInvoice()" style="background:#1565C0;color:#fff;border:none;padding:7px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;">${icon('package')} ${__('Review in Purchase Costs')}</button></div>
+                    </div>`);
+            } else {
+                addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${escapeHtml(data.error || __('Could not extract invoice data'))}</strong>`);
+            }
+        } else if (data.pending) {
             const token = data.confirmToken;
             addAgentMessage('bot',
                 `<div data-confirm="${token}" style="background:#fff3e0;border:1.5px solid #ff9800;border-radius:10px;padding:12px;margin:0;">
@@ -1213,6 +1412,30 @@ function clearPendingImage() {
     _pendingImage = null;
     const preview = document.getElementById('agent-image-preview');
     if (preview) preview.style.display = 'none';
+}
+
+// Open the extracted invoice in the existing Purchase Costs form so the
+// user can check every line before saving. Nothing is written until they
+// press Save Purchase Invoice themselves.
+function agentReviewPurchaseInvoice() {
+    if (!_agentPurchaseDraft) {
+        toast(__('No extracted invoice to review'), 'warn');
+        return;
+    }
+    if (typeof openPurchaseModalFromAI !== 'function') {
+        toast(__('Purchase Costs is not available'), 'warn');
+        return;
+    }
+    // Freight / customs / rate can be corrected here before the form opens.
+    const draft = Object.assign({}, _agentPurchaseDraft);
+    const readNum = (id, fallback) => {
+        const v = parseFloat(document.getElementById(id)?.value);
+        return Number.isFinite(v) ? v : fallback;
+    };
+    draft.exchangeRate = readNum('agent-rate-input', draft.exchangeRate);
+    draft.customsEGP = readNum('agent-customs-input', draft.customsEGP);
+    draft.shipping = readNum('agent-shipping-input', draft.shipping);
+    openPurchaseModalFromAI(draft);
 }
 
 async function agentConfirmDelete(token) {
