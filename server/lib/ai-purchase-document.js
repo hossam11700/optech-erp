@@ -89,7 +89,14 @@ async function extractPurchaseDocument({ pages, text, prompt, fetchImpl, config 
       { role: 'system', content: PURCHASE_SYSTEM_PROMPT },
       { role: 'user', content }
     ],
-    maxTokens: 4000, temperature: 0.1, fetchImpl, config
+    // Reasoning models (the ERP default is nemotron-3.5) spend thousands of
+    // tokens thinking before the answer: with a small budget they return an
+    // empty content and the extraction dies with "Failed to parse".
+    maxTokens: 16000,
+    temperature: 0.1,
+    fallbackToReasoning: true,
+    fetchImpl,
+    config
   });
   return normalizeInvoice(parseJson(answer));
 }

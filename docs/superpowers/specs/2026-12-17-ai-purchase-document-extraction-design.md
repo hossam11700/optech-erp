@@ -29,7 +29,7 @@ Alternatives rejected:
 
 ## Server
 
-Add `POST /api/ai-agent/purchase-document` behind the existing `requireAuth` and `aiLimiter`.
+Add `POST /api/ai/agent/purchase-document` (the AI agent router is mounted at `/api/ai/agent`) behind the existing `requireAuth` and `aiLimiter`.
 
 Input:
 

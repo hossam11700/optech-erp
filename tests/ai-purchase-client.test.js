@@ -14,7 +14,7 @@ test('AI Agent separates contact and purchase uploads and renders at most four p
   assert.match(main, /kind === 'purchase'/);
   assert.match(main, /application\/pdf/);
   assert.match(main, /Math\.min\(doc\.numPages, 4\)/);
-  assert.match(main, /\/api\/ai-agent\/purchase-document/);
+  assert.match(main, /\/api\/ai\/agent\/purchase-document/);
   assert.match(main, /function agentReviewPurchaseInvoice\(/);
   assert.match(main, /pdf\.worker\.min\.js/);
 });
@@ -69,7 +69,7 @@ test('freight, customs and exchange rate can be corrected before the review open
 
 test('the changed client files are cache-busted', () => {
   const indexHtml = read('public', 'index.html');
-  assert.match(indexHtml, /js\/main\.js\?v=20261217b/);
+  assert.match(indexHtml, /js\/main\.js\?v=20261218a/);
   assert.match(indexHtml, /js\/modules\/purchases\.js\?v=20261217b/);
   assert.match(indexHtml, /js\/i18n\.js\?v=20261217b/);
 });

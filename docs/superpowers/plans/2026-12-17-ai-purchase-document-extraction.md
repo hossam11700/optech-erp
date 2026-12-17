@@ -29,7 +29,7 @@
 
 **Interfaces:**
 - Consumes: `complete({messages,maxTokens,temperature,fetchImpl,config})` from `server/lib/ai-client.js`.
-- Produces: `normalizeInvoice(raw)`, `extractPurchaseDocument({pages,prompt,fetchImpl,config})`, and `POST /api/ai-agent/purchase-document`.
+- Produces: `normalizeInvoice(raw)`, `extractPurchaseDocument({pages,text,prompt,fetchImpl,config})`, and `POST /api/ai/agent/purchase-document` (the router is mounted at `/api/ai/agent`).
 
 - [ ] **Step 1: Write failing server tests**
 
@@ -282,7 +282,7 @@ In `handleImageUpload`, reject unsupported files and >12 MB. For a purchase PDF 
 
 - [ ] **Step 4: Implement purchase response and review mapping**
 
-In `sendAgentMessage`, when `sendingImage.kind === 'purchase'`, POST `{pages:sendingImage.pages, prompt:command}` to `/api/ai-agent/purchase-document`; contact images keep the existing `/api/ai/agent` body. Add `_agentPurchaseDraft = data.invoice`, show warnings, and a `Review in Purchase Costs` button calling `agentReviewPurchaseInvoice()`:
+In `sendAgentMessage`, when `sendingImage.kind === 'purchase'`, POST `{pages:sendingImage.pages, text:sendingImage.text, prompt:command}` to `/api/ai/agent/purchase-document`; contact images keep the existing `/api/ai/agent` body. Add `_agentPurchaseDraft = data.invoice`, show warnings, and a `Review in Purchase Costs` button calling `agentReviewPurchaseInvoice()`:
 
 ```js
 let _agentPurchaseDraft = null;
@@ -352,7 +352,7 @@ Expected: all checks pass and the suite reports `fail 0`.
 
 - [ ] **Step 2: Browser verification without saving**
 
-Use a synthetic `window._agentPurchaseDraft` or a stubbed `/api/ai-agent/purchase-document` response to verify the Review action fills supplier/currency/shipping/items and calls `openPurchaseModal` once. Do not click `pSave` and do not call the real AI endpoint. Confirm no new `purchase_invoices` record is created.
+Use a synthetic `window._agentPurchaseDraft` or a stubbed `/api/ai/agent/purchase-document` response to verify the Review action fills supplier/currency/shipping/items and calls `openPurchaseModal` once. Do not click `pSave` and do not call the real AI endpoint. Confirm no new `purchase_invoices` record is created.
 
 - [ ] **Step 3: Final commit after explicit approval**
 

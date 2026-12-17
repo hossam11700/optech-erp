@@ -84,3 +84,25 @@ test('warns when the invoice has no exchange rate so the user sets it', () => {
   assert.equal(invoice.exchangeRate, 50);
   assert.ok(invoice.warnings.some(w => /exchange rate/i.test(w)), 'missing exchange-rate warning');
 });
+
+test('reasoning models get a big token budget and a reasoning fallback', async () => {
+  let sentBody = null;
+  const invoice = await lib.extractPurchaseDocument({
+    pages: [],
+    text: 'OPTOMA | 4 | $58',
+    config: { endpoint: 'https://ai.test', apiKey: 'secret', model: 'reasoning-model' },
+    fetchImpl: async (url, opts) => {
+      sentBody = JSON.parse(opts.body);
+      return {
+        ok: true,
+        json: async () => ({ choices: [{ message: {
+          content: '',
+          reasoning_content: '{"invoiceNo":"R-1","items":[{"desc":"OPTOMA","qty":4,"price":58}]}'
+        } }] })
+      };
+    }
+  });
+  assert.equal(sentBody.max_tokens, 16000);
+  assert.equal(invoice.invoiceNo, 'R-1');
+  assert.equal(invoice.items[0].price, 58);
+});

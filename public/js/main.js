@@ -1306,7 +1306,7 @@ async function sendAgentMessage() {
         if (isPurchase) {
             // Purchase invoices go to the dedicated read-only extractor:
             // it returns a draft for review, it never writes to the ERP.
-            resp = await fetch('/api/ai-agent/purchase-document', {
+            resp = await fetch('/api/ai/agent/purchase-document', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'x-auth-token': token },
                 body: JSON.stringify({ pages: sendingImage.pages, text: sendingImage.text, prompt: command })
