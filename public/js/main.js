@@ -1094,6 +1094,7 @@ async function handleImageUpload() {
         let base64 = '';
         let pages = null;
         let text = '';
+        let textKind = '';
         let truncated = false;
         let pageCount = 0;
         let isSheet = false;
@@ -1106,11 +1107,15 @@ async function handleImageUpload() {
             pageCount = rendered.pageCount;
             if (!pages.length) throw new Error(__('Could not read any PDF pages'));
             base64 = pages[0];
+            // A PDF with a text layer is read as text (no image service
+            // needed); a scan keeps its page images.
+            if (rendered.text && rendered.text.trim()) { text = rendered.text; textKind = 'pdf'; }
         } else if (fileKind === 'sheet') {
             isSheet = true;
             toast(__('Reading spreadsheet...'), 'info');
             const parsed = await _agentSheetText(file);
             text = parsed.text;
+            textKind = 'sheet';
             truncated = parsed.truncated;
         } else {
             const reader = new FileReader();
@@ -1123,7 +1128,7 @@ async function handleImageUpload() {
             pageCount = 1;
         }
 
-        _pendingImage = { base64, name: file.name, kind: _agentUploadKind, pages, text, truncated, pageCount, isSheet };
+        _pendingImage = { base64, name: file.name, kind: _agentUploadKind, pages, text, textKind, truncated, pageCount, isSheet };
 
         const previewContainer = document.getElementById('agent-image-preview');
         const thumb = document.getElementById('agent-preview-thumb');
@@ -1215,11 +1220,14 @@ function openAgentUpload(kind) {
 // Render a PDF to page images in the browser (PDF.js, vendored locally) so
 // the vision model sees the actual page — scanned invoices included.
 // At most 4 pages are sent; a longer PDF is truncated with a warning.
+// The PDF's TEXT layer is extracted too: a born-digital invoice can then be
+// read by the text model (no image service needed, better number accuracy).
 async function _agentPdfPages(file) {
     const pdfjs = await import('/js/vendor/pdfjs/pdf.min.js');
     pdfjs.GlobalWorkerOptions.workerSrc = '/js/vendor/pdfjs/pdf.worker.min.js';
     const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
     const pages = [];
+    const textParts = [];
     const pageCount = Math.min(doc.numPages, 4);
     for (let number = 1; number <= pageCount; number++) {
         const page = await doc.getPage(number);
@@ -1229,10 +1237,20 @@ async function _agentPdfPages(file) {
         canvas.height = Math.ceil(viewport.height);
         await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
         pages.push(canvas.toDataURL('image/jpeg', 0.85));
+        try {
+            const content = await page.getTextContent();
+            const pageText = (content.items || [])
+                .map(item => String(item.str || ''))
+                .join(' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (pageText) textParts.push(`--- Page ${number} ---\n${pageText}`);
+        } catch (_) { /* a page without a text layer is fine */ }
     }
     const truncated = doc.numPages > 4;
+    const text = textParts.join('\n').slice(0, 60000);
     try { await doc.destroy(); } catch (_) {}
-    return { pages, truncated, pageCount };
+    return { pages, text, truncated, pageCount };
 }
 
 function agentAddFromImage(type, data) {
@@ -1320,7 +1338,7 @@ async function sendAgentMessage() {
             resp = await fetch('/api/ai/agent/purchase-document', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'x-auth-token': token },
-                body: JSON.stringify({ pages: sendingImage.pages, text: sendingImage.text, prompt: command })
+                body: JSON.stringify({ pages: sendingImage.pages, text: sendingImage.text, textKind: sendingImage.textKind, prompt: command })
             });
         } else {
             const body = { command };

@@ -773,6 +773,7 @@ router.post('/purchase-document', aiLimiter, requireAuth, async (req, res) => {
     const invoice = await extractPurchaseDocument({
       pages: req.body && req.body.pages,
       text: req.body && req.body.text,
+      textKind: req.body && req.body.textKind,
       prompt: req.body && (req.body.prompt || req.body.command)
     });
     res.json({ ok: true, invoice });

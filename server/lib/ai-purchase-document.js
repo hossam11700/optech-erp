@@ -64,14 +64,21 @@ function normalizeInvoice(raw) {
   };
 }
 
-async function extractPurchaseDocument({ pages, text, prompt, fetchImpl, config }) {
+async function extractPurchaseDocument({ pages, text, textKind, prompt, fetchImpl, config }) {
   const pageList = Array.isArray(pages) ? pages : [];
-  const sheetText = typeof text === 'string' ? text : '';
-  if (!pageList.length && !sheetText.trim()) {
+  const rawText = typeof text === 'string' ? text : '';
+  // 'pdf' = text extracted from a PDF's text layer, 'sheet' = spreadsheet rows.
+  const kind = textKind === 'pdf' ? 'pdf' : (rawText.trim() ? 'sheet' : '');
+  // A scanned PDF has (almost) no text layer: a handful of characters means
+  // the pages must be read as images by the vision model instead.
+  const usableText = kind === 'pdf'
+    ? (rawText.replace(/\s+/g, '').length >= 40 ? rawText : '')
+    : (kind === 'sheet' ? rawText.trim() : '');
+  if (!pageList.length && !usableText) {
     throw new Error('Provide an invoice document (page images or spreadsheet text)');
   }
   if (pageList.length > MAX_PAGES) throw new Error('Provide 1 to 4 images');
-  if (sheetText.length > MAX_TEXT_CHARS) throw new Error('Spreadsheet content is too large');
+  if (usableText.length > MAX_TEXT_CHARS) throw new Error('Spreadsheet content is too large');
   for (const page of pageList) {
     if (typeof page !== 'string' || !/^data:image\/(png|jpe?g|gif|webp);base64,/.test(page.slice(0, 100))) throw new Error('Each page must be a data:image base64 URL');
     if (Math.floor(page.length * 3 / 4) > MAX_PAGE_BYTES) throw new Error('Each image must be under 8MB');
@@ -79,15 +86,20 @@ async function extractPurchaseDocument({ pages, text, prompt, fetchImpl, config 
   const content = [];
   content.push({
     type: 'text',
-    text: sheetText.trim()
-      ? `Extract this purchase invoice. The invoice was uploaded as a spreadsheet — use these rows as the source of truth:\n${sheetText.trim()}`
+    text: usableText
+      ? (kind === 'pdf'
+        ? `Extract this purchase invoice. The invoice was uploaded as a PDF — use this extracted page text as the source of truth:\n${usableText}`
+        : `Extract this purchase invoice. The invoice was uploaded as a spreadsheet — use these rows as the source of truth:\n${usableText}`)
       : String(prompt || 'Extract this purchase invoice.')
   });
-  for (const url of pageList) content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
+  // Images are only sent when there is no usable text: a text PDF (or a
+  // spreadsheet) goes to the text model, a scan goes to the vision model.
+  const useImages = !usableText && pageList.length > 0;
+  for (const url of (useImages ? pageList : [])) content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
   // Page images need a vision-capable model: the default text model
   // rejects image input ("multimodal processing is not enabled").
   const cfg = config || getAiConfig();
-  const model = pageList.length ? (cfg.visionModel || cfg.model) : cfg.model;
+  const model = useImages ? (cfg.visionModel || cfg.model) : cfg.model;
   const answer = await complete({
     messages: [
       { role: 'system', content: PURCHASE_SYSTEM_PROMPT },
