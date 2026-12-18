@@ -1,5 +1,5 @@
 'use strict';
-const { complete } = require('./ai-client');
+const { complete, REASONING_TOKEN_BUDGET } = require('./ai-client');
 
 const MAX_PAGES = 4;
 const MAX_PAGE_BYTES = 8 * 1024 * 1024;
@@ -92,7 +92,7 @@ async function extractPurchaseDocument({ pages, text, prompt, fetchImpl, config 
     // Reasoning models (the ERP default is nemotron-3.5) spend thousands of
     // tokens thinking before the answer: with a small budget they return an
     // empty content and the extraction dies with "Failed to parse".
-    maxTokens: 16000,
+    maxTokens: REASONING_TOKEN_BUDGET,
     temperature: 0.1,
     fallbackToReasoning: true,
     fetchImpl,

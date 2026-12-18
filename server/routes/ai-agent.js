@@ -8,6 +8,8 @@ const { moduleFor, canWriteCollection } = require('../lib/collection-perms');
 const { requireAuth, requireAdmin } = require('../middleware/requireAuth');
 const { csvCell } = require('../lib/csv');
 const { extractPurchaseDocument } = require('../lib/ai-purchase-document');
+const aiClient = require('../lib/ai-client');
+const { completeJson, REASONING_TOKEN_BUDGET } = aiClient;
 
 const router = Router();
 const pendingDeletions = new Map();
@@ -814,16 +816,12 @@ Return ONLY a JSON object with these fields (use null for missing):
   "description": "Brief summary of what this image contains"
 }`;
 
-      const visionController = new AbortController();
-      const visionTimeout = setTimeout(() => visionController.abort(), 90000);
-      const visionResp = await fetch(aiConfig.endpoint.replace(/\/+$/, '') + '/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + aiConfig.apiKey
-        },
-        body: JSON.stringify({
-          model: aiConfig.model || 'openai/gpt-4o',
+      // One shared client: reasoning-sized budget, 90s timeout, and a
+      // fallback to the model's reasoning text when the answer is empty.
+      let visionParsed;
+      let visionRaw;
+      try {
+        ({ parsed: visionParsed, raw: visionRaw } = await completeJson({
           messages: [
             { role: 'system', content: visionSystemPrompt },
             {
@@ -835,31 +833,20 @@ Return ONLY a JSON object with these fields (use null for missing):
             }
           ],
           temperature: 0.1,
-          max_tokens: 2048
-        }),
-        signal: visionController.signal
-      }).finally(() => clearTimeout(visionTimeout));
-
-      if (!visionResp.ok) {
-        const errText = await visionResp.text().catch(() => 'Unknown error');
-        await logger.error('ai_agent.image_api_error', { status: visionResp.status, body: errText.slice(0, 500) });
-        return res.status(visionResp.status).json({ ok: false, error: 'AI vision API error: ' + errText.slice(0, 200) });
+          maxTokens: REASONING_TOKEN_BUDGET,
+          config: { endpoint: aiConfig.endpoint, apiKey: aiConfig.apiKey, model: aiConfig.model }
+        }));
+      } catch (e) {
+        if (e.raw !== undefined) {
+          return res.json({ ok: false, error: 'Failed to parse AI vision response', raw: String(e.raw).slice(0, 500) });
+        }
+        await logger.error('ai_agent.image_api_error', { message: e.message });
+        return res.status(502).json({ ok: false, error: 'AI vision API error: ' + e.message.slice(0, 200) });
       }
 
-      const visionData = await visionResp.json();
-      const visionContent = visionData.choices?.[0]?.message?.content || '';
+      const parsed = visionParsed;
 
-      let parsed;
-      try {
-        const cleaned = visionContent.replace(/```(?:json)?\s*([\s\S]*?)```/g, '$1').trim();
-        const start = cleaned.indexOf('{');
-        const end = cleaned.lastIndexOf('}');
-        parsed = JSON.parse(cleaned.slice(start, end + 1));
-      } catch {
-        return res.json({ ok: false, error: 'Failed to parse AI vision response', raw: visionContent.slice(0, 500) });
-      }
-
-      await logger.info('ai_agent.vision_raw_response', { raw: visionContent.slice(0, 800) });
+      await logger.info('ai_agent.vision_raw_response', { raw: String(visionRaw || '').slice(0, 800) });
       const p = Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k.toLowerCase(), v]));
       const a2s = (v) => Array.isArray(v) ? v.filter(Boolean).join(', ') : (v || '');
       const pd = { name: a2s(p.name || p.fullname || p.full_name || p.person || p.contact), company: a2s(p.company || p.organization || p.org), phone: a2s(p.phone || p.telephone || p.mobile || p.tel || p.numbers || p.phones || p.phone_numbers), email: a2s(p.email || p.mail || p.emails), address: a2s(p.address || p.addr || p.location), website: a2s(p.website || p.web || p.url || p.site), notes: a2s(p.notes || p.note || p.other || p.text || p.extra || p.raw || p.content), description: a2s(p.description || p.desc || p.summary || p.caption) };
@@ -867,54 +854,41 @@ Return ONLY a JSON object with these fields (use null for missing):
 
       const hasData = pd.name || pd.company || pd.phone || pd.email || pd.address || pd.website || (pd.notes && pd.notes.length > 5);
       if (!hasData) {
-        return res.json({ ok: false, error: 'Could not extract contact information from this image. Try a clearer photo of a business card or document with visible details.', raw: visionContent.slice(0, 800) });
+        return res.json({ ok: false, error: 'Could not extract contact information from this image. Try a clearer photo of a business card or document with visible details.', raw: String(visionRaw || '').slice(0, 800) });
       }
 
       await logger.info('ai_agent.image_analyzed', { name: pd.name, hasPhone: !!pd.phone, hasEmail: !!pd.email });
-      return res.json({ ok: true, data: pd, raw: visionContent.slice(0, 800), message: `تم استخراج البيانات من الصورة${pd.name ? ': ' + pd.name : ''}` });
+      return res.json({ ok: true, data: pd, raw: String(visionRaw || '').slice(0, 800), message: `تم استخراج البيانات من الصورة${pd.name ? ': ' + pd.name : ''}` });
     }
 
     // ── Text command flow ──
     const systemPrompt = buildSystemPrompt();
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000);
-    const response = await fetch(aiConfig.endpoint.replace(/\/+$/, '') + '/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + aiConfig.apiKey
-      },
-      body: JSON.stringify({
-        model: aiConfig.model,
+    // Same shared client as the vision flow: reasoning-sized budget, a
+    // 90-second timeout, and a fallback to the model's reasoning text when
+    // it answers with an empty content (reasoning models do that when the
+    // token budget runs out inside their thinking).
+    let parsed;
+    let rawContent;
+    try {
+      ({ parsed, raw: rawContent } = await completeJson({
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: command }
         ],
         temperature: 0.1,
-        max_tokens: 1024
-      }),
-      signal: controller.signal
-    }).finally(() => clearTimeout(timeout));
-
-    if (!response.ok) {
-      const errText = await response.text().catch(() => 'Unknown error');
-      await logger.error('ai_agent.api_error', { status: response.status, body: errText.slice(0, 500) });
-      return res.status(response.status).json({ ok: false, error: 'AI API error: ' + errText.slice(0, 200) });
+        maxTokens: REASONING_TOKEN_BUDGET,
+        config: { endpoint: aiConfig.endpoint, apiKey: aiConfig.apiKey, model: aiConfig.model }
+      }));
+    } catch (e) {
+      if (e.raw !== undefined) {
+        return res.json({ ok: false, error: 'Failed to parse AI response', raw: String(e.raw).slice(0, 500) });
+      }
+      await logger.error('ai_agent.api_error', { message: e.message });
+      return res.status(502).json({ ok: false, error: 'AI API error: ' + e.message.slice(0, 200) });
     }
 
-    const data = await response.json();
-    const content = data.choices?.[0]?.message?.content || '';
-
-    let parsed;
-    try {
-      const cleaned = content.replace(/```(?:json)?\s*([\s\S]*?)```/g, '$1').trim();
-      const start = cleaned.indexOf('{');
-      const end = cleaned.lastIndexOf('}');
-      parsed = JSON.parse(cleaned.slice(start, end + 1));
-    } catch {
-      return res.json({ ok: false, error: 'Failed to parse AI response', raw: content.slice(0, 500) });
-    }
+    await logger.info('ai_agent.raw_response', { raw: String(rawContent || '').slice(0, 800) });
 
     if (!parsed.tool || parsed.tool === 'unknown') {
       const fallback = 'أهلاً! 👋 أقدر أساعدك في إدارة نظام ERP. جرب أوامر زي:\n- "اعمل فاتورة لـ أحمد، 1x شاشة بـ 79000 ج"\n- "ضيف منتج مخزن: لابتوب Dell، SKU LT-001"\n- "ضيف عميل محتمل: محمد علي من شركة ABC"\n- "وريني كل العملاء"\n- "سجل نشاط: كلمت العميل بخصوص المشروع"\n\nكمان أقدر أجاوب على أسئلتك:\n- "إيه هي أقسام السيستم؟"\n- "كام فاتورة متأخرة؟"\n- "إجمالي الفواتير كام؟"\n- "وريني آخر 5 فواتير"\n- "كام منتج في المخزن؟"';
@@ -934,7 +908,7 @@ Return ONLY a JSON object with these fields (use null for missing):
     res.json({ ok: result.ok, message: result.summary, data: result.data || result.record });
   } catch (err) {
     if (err.name === 'AbortError') {
-      return res.status(504).json({ ok: false, error: 'AI request timed out after 30 seconds.' });
+      return res.status(504).json({ ok: false, error: 'AI request timed out after 90 seconds.' });
     }
     await logger.error('ai_agent.error', { message: err.message });
     res.status(500).json({ ok: false, error: err.message });

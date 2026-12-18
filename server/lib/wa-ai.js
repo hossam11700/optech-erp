@@ -20,7 +20,16 @@ const MAX_REPLIES_PER_CHAT_PER_HOUR = 5;
 
 function createWaAi({ db, waLocal, executeTool, complete }) {
   const exec = executeTool || aiAgentRoute.executeTool;
-  const llm = complete || ((messages) => aiClient.complete({ messages }));
+  // Reasoning models (the ERP default is nemotron-3.5) think for thousands of
+  // tokens before answering: with the default small budget they returned an
+  // empty content and the WhatsApp assistant stayed silent. So the real
+  // client gets the reasoning-sized budget and falls back to the model's
+  // reasoning text when the answer itself is empty.
+  const llm = complete || ((messages) => aiClient.complete({
+    messages,
+    maxTokens: aiClient.REASONING_TOKEN_BUDGET,
+    fallbackToReasoning: true
+  }));
   const local = waLocal || waLocalDefault;
   const store = db || dbDefault;
   const replyLog = new Map(); // jid → [timestamps]
