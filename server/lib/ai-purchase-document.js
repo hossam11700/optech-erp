@@ -1,5 +1,5 @@
 'use strict';
-const { complete, REASONING_TOKEN_BUDGET } = require('./ai-client');
+const { complete, getAiConfig, REASONING_TOKEN_BUDGET } = require('./ai-client');
 
 const MAX_PAGES = 4;
 const MAX_PAGE_BYTES = 8 * 1024 * 1024;
@@ -84,6 +84,10 @@ async function extractPurchaseDocument({ pages, text, prompt, fetchImpl, config 
       : String(prompt || 'Extract this purchase invoice.')
   });
   for (const url of pageList) content.push({ type: 'image_url', image_url: { url, detail: 'high' } });
+  // Page images need a vision-capable model: the default text model
+  // rejects image input ("multimodal processing is not enabled").
+  const cfg = config || getAiConfig();
+  const model = pageList.length ? (cfg.visionModel || cfg.model) : cfg.model;
   const answer = await complete({
     messages: [
       { role: 'system', content: PURCHASE_SYSTEM_PROMPT },
@@ -96,7 +100,7 @@ async function extractPurchaseDocument({ pages, text, prompt, fetchImpl, config 
     temperature: 0.1,
     fallbackToReasoning: true,
     fetchImpl,
-    config
+    config: { ...cfg, model }
   });
   return normalizeInvoice(parseJson(answer));
 }

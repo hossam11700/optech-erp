@@ -29,7 +29,10 @@ function getAiConfig() {
   return {
     endpoint: (aiConfig && aiConfig.endpoint) || config.ai.endpoint,
     apiKey: (aiConfig && aiConfig.apiKey) || config.ai.apiKey,
-    model: (aiConfig && aiConfig.model) || config.ai.model
+    model: (aiConfig && aiConfig.model) || config.ai.model,
+    // Optional vision-capable model for images: the default text model
+    // rejects image input ("multimodal processing is not enabled").
+    visionModel: (aiConfig && aiConfig.visionModel) || ''
   };
 }
 
@@ -834,7 +837,7 @@ Return ONLY a JSON object with these fields (use null for missing):
           ],
           temperature: 0.1,
           maxTokens: REASONING_TOKEN_BUDGET,
-          config: { endpoint: aiConfig.endpoint, apiKey: aiConfig.apiKey, model: aiConfig.model }
+          config: { endpoint: aiConfig.endpoint, apiKey: aiConfig.apiKey, model: aiConfig.visionModel || aiConfig.model }
         }));
       } catch (e) {
         if (e.raw !== undefined) {

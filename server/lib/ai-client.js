@@ -24,7 +24,11 @@ function getAiConfig() {
   return {
     endpoint: (row && row.endpoint) || config.ai.endpoint,
     apiKey: (row && row.apiKey) || config.ai.apiKey,
-    model: (row && row.model) || config.ai.model
+    model: (row && row.model) || config.ai.model,
+    // Optional: a vision-capable model for images/PDF pages. The default
+    // text model (nemotron-3.5-lightning) rejects image input with
+    // "multimodal processing is not enabled", so images need their own model.
+    visionModel: (row && row.visionModel) || ''
   };
 }
 

@@ -133,7 +133,7 @@ test('labels: i18n and cache-busts', () => {
   }
   assert.match(indexHtml, /modules\/customers\.js\?v=20261213a/, 'customers.js cache-busted');
   assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261217a/, 'whatsapp.js cache-busted');
-  assert.match(indexHtml, /js\/i18n\.js\?v=20261217b/, 'i18n.js cache-busted');
+  assert.match(indexHtml, /js\/i18n\.js\?v=20261218b/, 'i18n.js cache-busted');
   const css = read('public', 'css', 'style.css');
   assert.match(css, /\.cust-label/, 'the chip has theme-aware styling');
   assert.match(css, /body\.dark-mode \.cust-label/, '…including dark mode');

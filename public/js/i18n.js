@@ -389,6 +389,8 @@
     "Synced: {created} created, {updated} updated, {kept} kept local, {images} images, {errors} errors": "تمت المزامنة: {created} جديد، {updated} محدّث، {kept} محلي محفوظ، {images} صور، {errors} أخطاء",
     "Database": "قاعدة البيانات",
     "API Key": "مفتاح API",
+    "Vision Model": "موديل الرؤية",
+    "Vision model for images and PDF invoices. Leave empty to use the main model.": "موديل مخصص لقراءة الصور وفواتير PDF. اتركه فاضي لاستخدام الموديل الأساسي.",
     "Server URL": "رابط الخادم",
     "Connected to Odoo": "متصل بأودو",
     "Connection failed": "فشل الاتصال",

@@ -13,7 +13,8 @@ function getAiConfig() {
   return {
     endpoint: (aiConfig && aiConfig.endpoint) || config.ai.endpoint,
     apiKey: (aiConfig && aiConfig.apiKey) || config.ai.apiKey,
-    model: (aiConfig && aiConfig.model) || config.ai.model
+    model: (aiConfig && aiConfig.model) || config.ai.model,
+    visionModel: (aiConfig && aiConfig.visionModel) || ''
   };
 }
 
@@ -69,13 +70,14 @@ router.get('/config', requireAuth, (req, res) => {
   res.json({
     configured: !!aiConfig.apiKey,
     model: aiConfig.model,
+    visionModel: aiConfig.visionModel || '',
     endpoint: aiConfig.endpoint
   });
 });
 
 router.post('/config', requireAdmin, async (req, res) => {
   try {
-    const { endpoint, apiKey, model } = req.body;
+    const { endpoint, apiKey, model, visionModel } = req.body;
     let existing = db.read().ai_config;
     if (!existing || typeof existing !== 'object' || Array.isArray(existing)) {
       existing = {};
@@ -83,6 +85,7 @@ router.post('/config', requireAdmin, async (req, res) => {
     existing.endpoint = endpoint !== undefined ? endpoint : (existing.endpoint || '');
     existing.apiKey = apiKey !== undefined ? apiKey : (existing.apiKey || '');
     existing.model = model || existing.model || 'openai/gpt-4o-mini';
+    existing.visionModel = visionModel !== undefined ? String(visionModel || '').trim() : (existing.visionModel || '');
     db.read().ai_config = existing;
     await db.write();
     await logger.info('ai.config_updated', { user: req.user.username });

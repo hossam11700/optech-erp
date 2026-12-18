@@ -106,6 +106,7 @@ async function renderAuth(container){
             <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('API Endpoint')}</label><input id="ai-endpoint" type="text" placeholder="https://openrouter.ai/api/v1" style="width:100%;border:1.5px solid #ddd;padding:9px 10px;border-radius:7px;font-size:13px;outline:none;box-sizing:border-box;"></div>
             <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('API Key')}</label><div style="position:relative;"><input id="ai-apikey" type="password" placeholder="sk-..." style="width:100%;border:1.5px solid #ddd;padding:9px 38px 9px 10px;border-radius:7px;font-size:13px;outline:none;box-sizing:border-box;"><button type="button" onclick="const el=document.getElementById('ai-apikey');el.type=el.type==='password'?'text':'password'" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#aaa;font-size:15px;">${icon('eye')}</button></div></div>
             <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('Model')}</label><input id="ai-model" type="text" placeholder="openai/gpt-4o-mini" style="width:100%;border:1.5px solid #ddd;padding:9px 10px;border-radius:7px;font-size:13px;outline:none;box-sizing:border-box;"></div>
+            <div><label style="font-size:11px;color:#666;font-weight:700;text-transform:uppercase;display:block;margin-bottom:4px;">${__('Vision Model')}</label><input id="ai-vision-model" type="text" placeholder="nvidia/nemotron-3.5-super-vl-120b-a12b" style="width:100%;border:1.5px solid #ddd;padding:9px 10px;border-radius:7px;font-size:13px;outline:none;box-sizing:border-box;"><div style="font-size:10px;color:#999;margin-top:4px;line-height:1.5;">${__('Vision model for images and PDF invoices. Leave empty to use the main model.')}</div></div>
             <div style="display:flex;align-items:flex-end;gap:8px;">
                 <button onclick="saveAiConfig()" style="background:#1A4325;color:white;border:none;padding:10px 24px;border-radius:7px;cursor:pointer;font-weight:700;font-size:13px;">${__('Save')}</button>
                 <button onclick="testAiConfig()" style="background:white;color:#1A4325;border:1.5px solid #1A4325;padding:10px 24px;border-radius:7px;cursor:pointer;font-weight:600;font-size:13px;">${__('Test Connection')}</button>
@@ -163,6 +164,7 @@ async function loadAiConfig(){
     const ep=document.getElementById('ai-endpoint');
     const ak=document.getElementById('ai-apikey');
     const md=document.getElementById('ai-model');
+    const vm=document.getElementById('ai-vision-model');
     if(!DbClient.IS_SERVER){badge.innerHTML='<span style="background:#fff8e1;color:#e65100;">' + __('Requires Server') + '</span>';return;}
     try{
         const r=await fetch('/api/ai/config',{headers:{'x-auth-token':DbClient.getToken()}});
@@ -171,6 +173,7 @@ async function loadAiConfig(){
             badge.innerHTML='<span style="background:#e8f5e9;color:#2E7D32;">' + __('Connected') + '</span>';
             if(ep)ep.value=d.endpoint||'https://openrouter.ai/api/v1';
             if(md)md.value=d.model||'openai/gpt-4o-mini';
+            if(vm)vm.value=d.visionModel||'';
         }else{
             badge.innerHTML='<span style="background:#ffebee;color:#c62828;">' + __('Not Configured') + '</span>';
             if(ep&&!ep.value)ep.value='https://openrouter.ai/api/v1';
@@ -187,9 +190,10 @@ async function saveAiConfig(){
     const endpoint=document.getElementById('ai-endpoint').value.trim()||'https://openrouter.ai/api/v1';
     const apiKey=document.getElementById('ai-apikey').value.trim();
     const model=document.getElementById('ai-model').value.trim()||'openai/gpt-4o-mini';
+    const visionModel=(document.getElementById('ai-vision-model')||{}).value||'';
     if(!apiKey){msg.style.color='#c62828';msg.textContent=__('API Key is required.');return;}
     try{
-        const r=await fetch('/api/ai/config',{method:'POST',headers:{'Content-Type':'application/json','x-auth-token':DbClient.getToken()},body:JSON.stringify({endpoint,apiKey,model})});
+        const r=await fetch('/api/ai/config',{method:'POST',headers:{'Content-Type':'application/json','x-auth-token':DbClient.getToken()},body:JSON.stringify({endpoint,apiKey,model,visionModel:visionModel.trim()})});
         const d=await r.json();
         if(d.ok){
             msg.style.color='#2E7D32';msg.textContent=__('Saved. Ready to use.');
