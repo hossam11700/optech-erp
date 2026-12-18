@@ -1272,6 +1272,17 @@ function addAgentMessage(role, html) {
     msgs.scrollTop = msgs.scrollHeight;
 }
 
+// Known AI failures get a clear explanation in the user's language instead
+// of the provider's raw English message.
+const AGENT_ERROR_TEXT = {
+    vision_unavailable: 'AI image service is temporarily unavailable. Please try again in a minute.',
+    vision_not_supported: 'The configured AI model cannot read images. Set a vision model in Settings.'
+};
+function agentErrorText(data, fallback) {
+    if (data && data.code && AGENT_ERROR_TEXT[data.code]) return __(AGENT_ERROR_TEXT[data.code]);
+    return (data && (data.error || data.message)) || fallback || '';
+}
+
 async function sendAgentMessage() {
     const input = document.getElementById('agent-chat-input');
     const command = input?.value.trim();
@@ -1360,7 +1371,7 @@ async function sendAgentMessage() {
                         <div style="margin-top:10px;"><button onclick="agentReviewPurchaseInvoice()" style="background:#1565C0;color:#fff;border:none;padding:7px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:700;">${icon('package')} ${__('Review in Purchase Costs')}</button></div>
                     </div>`);
             } else {
-                addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${escapeHtml(data.error || __('Could not extract invoice data'))}</strong>`);
+                addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${escapeHtml(agentErrorText(data, __('Could not extract invoice data')))}</strong>`);
             }
         } else if (data.pending) {
             const token = data.confirmToken;
@@ -1393,7 +1404,7 @@ async function sendAgentMessage() {
         } else {
             let errDetail = '';
             if (data.raw) errDetail = `<pre style="white-space:pre-wrap;margin:8px 0 0;font-size:11px;color:#888;background:#f9f9f9;padding:8px;border-radius:6px;">${escapeHtml(data.raw)}</pre>`;
-            addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${escapeHtml(data.error || data.message || __('Command failed'))}</strong>${errDetail}`);
+            addAgentMessage('bot', `<strong style="color:#c62828;">${icon('x')} ${escapeHtml(agentErrorText(data, __('Command failed')))}</strong>${errDetail}`);
         }
     } catch (e) {
         const msgs = document.getElementById('agent-chat-messages');

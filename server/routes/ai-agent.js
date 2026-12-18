@@ -777,7 +777,8 @@ router.post('/purchase-document', aiLimiter, requireAuth, async (req, res) => {
     });
     res.json({ ok: true, invoice });
   } catch (e) {
-    res.status(400).json({ ok: false, error: e.message });
+    const code = aiClient.classifyAiError(e.status, e.body || e.message);
+    res.status(400).json({ ok: false, error: e.message, code: code || undefined });
   }
 });
 
@@ -843,8 +844,9 @@ Return ONLY a JSON object with these fields (use null for missing):
         if (e.raw !== undefined) {
           return res.json({ ok: false, error: 'Failed to parse AI vision response', raw: String(e.raw).slice(0, 500) });
         }
-        await logger.error('ai_agent.image_api_error', { message: e.message });
-        return res.status(502).json({ ok: false, error: 'AI vision API error: ' + e.message.slice(0, 200) });
+        const visionCode = aiClient.classifyAiError(e.status, e.body || e.message);
+        await logger.error('ai_agent.image_api_error', { message: e.message, code: visionCode });
+        return res.status(502).json({ ok: false, error: 'AI vision API error: ' + e.message.slice(0, 200), code: visionCode || undefined });
       }
 
       const parsed = visionParsed;

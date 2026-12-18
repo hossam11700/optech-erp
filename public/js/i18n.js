@@ -391,6 +391,8 @@
     "API Key": "مفتاح API",
     "Vision Model": "موديل الرؤية",
     "Vision model for images and PDF invoices. Leave empty to use the main model.": "موديل مخصص لقراءة الصور وفواتير PDF. اتركه فاضي لاستخدام الموديل الأساسي.",
+    "AI image service is temporarily unavailable. Please try again in a minute.": "خدمة تحليل الصور عند مزوّد الذكاء الاصطناعي غير متاحة مؤقتًا. جرّب تاني بعد دقيقة.",
+    "The configured AI model cannot read images. Set a vision model in Settings.": "الموديل المفعّل في الإعدادات مش بيقدر يقرأ صور. حدّد موديل رؤية من الإعدادات.",
     "Server URL": "رابط الخادم",
     "Connected to Odoo": "متصل بأودو",
     "Connection failed": "فشل الاتصال",

@@ -47,10 +47,25 @@ async function request({ messages, maxTokens = REASONING_TOKEN_BUDGET, temperatu
   }).finally(() => clearTimeout(timer));
   if (!resp.ok) {
     const text = await resp.text().catch(() => '');
-    throw new Error('AI API error ' + resp.status + ': ' + text.slice(0, 200));
+    const err = new Error('AI API error ' + resp.status + ': ' + text.slice(0, 200));
+    err.status = resp.status;
+    err.body = text;
+    throw err;
   }
   const data = await resp.json();
   return (data.choices && data.choices[0] && data.choices[0].message) || {};
+}
+
+// Turn a provider failure into a code the UI can explain in Arabic.
+function classifyAiError(status, text) {
+  const raw = String(text || '');
+  if (status === 503 && /content safety screening is temporarily unavailable/i.test(raw)) {
+    return 'vision_unavailable';
+  }
+  if (status === 400 && /multimodal processing is not enabled|multimodal/i.test(raw)) {
+    return 'vision_not_supported';
+  }
+  return null;
 }
 
 async function complete({ messages, maxTokens = REASONING_TOKEN_BUDGET, temperature = 0.3, fetchImpl, config: cfg, fallbackToReasoning = false, timeoutMs = AI_TIMEOUT_MS }) {
@@ -95,4 +110,4 @@ async function completeJson({ messages, ...opts }) {
   throw err;
 }
 
-module.exports = { getAiConfig, complete, completeJson, parseJsonAnswer, REASONING_TOKEN_BUDGET, AI_TIMEOUT_MS };
+module.exports = { getAiConfig, complete, completeJson, parseJsonAnswer, classifyAiError, REASONING_TOKEN_BUDGET, AI_TIMEOUT_MS };
