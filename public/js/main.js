@@ -229,6 +229,19 @@ function toggleCRMDropdown() {
     if (dd) dd.classList.toggle('open');
 }
 
+function toggleSidebarNav() {
+    const collapsed = document.documentElement.classList.toggle('nav-collapsed');
+    try { localStorage.setItem('optech_sidebar_collapsed', collapsed ? '1' : '0'); } catch (e) {}
+    const btn = document.getElementById('sidebar-collapse-btn');
+    if (btn) {
+        const label = collapsed ? __('Expand sidebar') : __('Collapse sidebar');
+        btn.textContent = collapsed ? '›' : '‹';
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    }
+}
+
 function _hasModuleAccess(section){
     if (!DbClient.IS_SERVER) return true;
     const user = DbClient.getCurrentUser();

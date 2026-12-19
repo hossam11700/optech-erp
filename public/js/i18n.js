@@ -65,6 +65,8 @@
     "Open": "مفتوح",
     "Answered": "تم الرد",
     "Dismissed": "متجاهَل",
+    "Collapse sidebar": "طي السايدبار",
+    "Expand sidebar": "توسيع السايدبار",
     "Save settings": "حفظ الإعدادات",
     "Draft replies, follow-ups and order confirmations in your CRM": "مسودات ردود ومتابعات وتأكيد طلبات في إدارة العملاء",
     "AI instructions for your business": "تعليمات المساعد الذكي لنشاطك التجاري",

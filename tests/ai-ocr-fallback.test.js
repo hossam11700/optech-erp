@@ -104,5 +104,5 @@ test('the OCR reads Arabic too — Arabic-only invoices and cards are common', (
 
 test('main.js is cache-busted for the OCR fallback', () => {
   const indexHtml = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  assert.match(indexHtml, /js\/main\.js\?v=20261218g/);
+  assert.match(indexHtml, /js\/main\.js\?v=20261219a/);
 });

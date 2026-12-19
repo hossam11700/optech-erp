@@ -69,7 +69,7 @@ test('freight, customs and exchange rate can be corrected before the review open
 
 test('the changed client files are cache-busted', () => {
   const indexHtml = read('public', 'index.html');
-  assert.match(indexHtml, /js\/main\.js\?v=20261218g/);
+  assert.match(indexHtml, /js\/main\.js\?v=20261219a/);
   assert.match(indexHtml, /js\/modules\/purchases\.js\?v=20261217b/);
   assert.match(indexHtml, /js\/i18n\.js\?v=20261218c/);
 });
