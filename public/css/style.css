@@ -3058,3 +3058,76 @@ button:disabled {
     .inv-wiz-card .inv-step { display: block !important; }
     .po-wiz-step2only, .po-wiz-saveonly, .disp-wiz-step2only, .disp-wiz-saveonly { display: inline-block; }
 }
+
+/* ─── COLLAPSIBLE SIDEBAR (icon rail) — desktop only ─── */
+/* The chevron sits half-on the rail edge: left follows the variable,
+   so it tracks the rail in both states. Hidden by default so the
+   mobile slide-in never shows it (mobile = max-width 768px). */
+.sidebar-collapse-btn {
+    display: none;
+    position: fixed;
+    top: 50%;
+    left: calc(var(--sidebar-width, 260px) - 12px);
+    transform: translateY(-50%);
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.25);
+    background: #0a1e14;
+    color: rgba(255,255,255,.85);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    z-index: 10000;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transition: left .2s ease, right .2s ease, background .2s ease;
+}
+.sidebar-collapse-btn:hover { background: rgba(255,255,255,.15); color: #fff; }
+
+@media (min-width: 769px) {
+    .sidebar-collapse-btn { display: flex; }
+    html.nav-collapsed { --sidebar-width: 64px; }
+    .sidebar { transition: width .2s ease; }
+    .main-content { transition: margin-left .2s ease, margin-right .2s ease; }
+
+    /* logo + user badge: icon only */
+    html.nav-collapsed .sidebar-logo { padding: 16px 8px; }
+    html.nav-collapsed .sidebar-logo img { width: 36px !important; margin: 0 auto !important; }
+    html.nav-collapsed .sidebar-logo h2,
+    html.nav-collapsed .sidebar-logo p { display: none; }
+    html.nav-collapsed #user-badge { justify-content: center; padding: 10px 4px; }
+    html.nav-collapsed #user-badge > div:last-child { display: none; }
+
+    /* nav: labels hide, icons center */
+    html.nav-collapsed .nav-label { display: none; }
+    html.nav-collapsed .nav-item { justify-content: center; padding: 12px 0; gap: 0; }
+    html.nav-collapsed .nav-item:hover { padding-left: 0; }
+    html.nav-collapsed .nav-separator { margin: 4px 12px; }
+
+    /* CRM opens as a flyout to the right of the rail */
+    html.nav-collapsed .nav-dropdown-content.open {
+        position: absolute;
+        left: 100%;
+        top: 0;
+        min-width: 210px;
+        background: #0a1e14;
+        box-shadow: 6px 0 18px rgba(0,0,0,.35);
+        z-index: 10001;
+        padding: 6px 0;
+    }
+    html.nav-collapsed .nav-subitem { padding: 10px 16px !important; white-space: nowrap; }
+
+    /* footer buttons keep their icons, lose their text */
+    html.nav-collapsed .sidebar-footer { padding: 10px 8px; gap: 8px; }
+
+    /* RTL: chevron flips side, flyout opens left, hover shift dies */
+    body.rtl .sidebar-collapse-btn { left: auto; right: calc(var(--sidebar-width, 260px) - 12px); }
+    body.rtl html.nav-collapsed .nav-dropdown-content.open {
+        left: auto;
+        right: 100%;
+        box-shadow: -6px 0 18px rgba(0,0,0,.35);
+    }
+    body.rtl html.nav-collapsed .nav-item:hover { padding-left: 0; padding-right: 0; }
+}
