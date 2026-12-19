@@ -1262,7 +1262,9 @@ async function _agentOcrText(images) {
     //    default blob: worker (the app's CSP allows blob: workers);
     //  - fetch() refuses data: URLs, so every image is decoded onto a
     //    canvas first and the canvas is what the OCR actually reads.
-    const worker = await Tesseract.createWorker('eng', 1);
+    // 'eng+ara': English for invoices and part numbers, Arabic for cards
+    // and locally-printed documents (the Arabic model is a ~1.6MB add-on).
+    const worker = await Tesseract.createWorker('eng+ara', 1);
     try {
         const parts = [];
         let number = 0;

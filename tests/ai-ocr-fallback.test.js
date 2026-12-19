@@ -65,7 +65,7 @@ test('the client has a local OCR fallback wired to the vision failure codes', ()
   // The app's CSP forbids JS eval but allows blob: workers + wasm (see the
   // CSP contract test below); fetch() refuses data: URLs, so every image is
   // decoded onto a canvas before the OCR reads it.
-  assert.match(main, /createWorker\('eng'/, 'OCR must run inside a tesseract worker');
+  assert.match(main, /createWorker\(/, 'OCR must run inside a tesseract worker');
   assert.match(main, /function _agentImageCanvas/, 'images must be decoded to a canvas before OCR');
 });
 
@@ -97,7 +97,12 @@ test('the OCR messages are translated to Arabic', () => {
   assert.match(i18n, /"Could not read any text in the image":\s*"[^"]*[؀-ۿ]/, 'the empty-OCR error needs Arabic');
 });
 
+test('the OCR reads Arabic too — Arabic-only invoices and cards are common', () => {
+  const main = fs.readFileSync(path.join(ROOT, 'public', 'js', 'main.js'), 'utf8');
+  assert.match(main, /createWorker\('eng\+ara'/, 'the OCR worker must load the English AND Arabic language models');
+});
+
 test('main.js is cache-busted for the OCR fallback', () => {
   const indexHtml = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  assert.match(indexHtml, /js\/main\.js\?v=20261218f/);
+  assert.match(indexHtml, /js\/main\.js\?v=20261218g/);
 });
