@@ -181,5 +181,5 @@ test('i18n: every new CRM string has Arabic', () => {
   }
   assert.match(html, /js\/main\.js\?v=20261218g/, 'main.js cache-busted again');
   assert.match(html, /modules\/crm\.js\?v=20261212a/, 'crm.js cache-busted');
-  assert.match(html, /modules\/whatsapp\.js\?v=20261217a/, 'whatsapp.js cache-busted (the opener gained a name)');
+  assert.match(html, /modules\/whatsapp\.js\?v=20261219a/, 'whatsapp.js cache-busted (the opener gained a name)');
 });

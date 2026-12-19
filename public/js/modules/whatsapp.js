@@ -1299,6 +1299,8 @@ function _waCustomerLabels(phone) {
 function _waInboxEvent(d) {
   // Campaign progress rides the same SSE stream as chat events.
   if (d && d.campaign) { _waCampEvent(d.campaign); return; }
+  // Uncertainty-gate escalations ride the same stream too.
+  if (d && d.escalation) { _waEscEvent(d.escalation); return; }
   if (!d) return;
   if (Array.isArray(d.avatars)) {
     for (const p of d.avatars) {
@@ -2176,6 +2178,100 @@ async function waAiApply() {
   if (typeof loadCollection === 'function') loadCollection('quotations');
 }
 
+// ── Agent escalations (uncertainty gate) ────────────────────────
+// Unsure auto-replies park here as open escalations; the owner types
+// the answer, it goes to the customer and becomes approved knowledge.
+let _waEsc = { list: [], loaded: false };
+
+async function waEscLoad() {
+  const r = await DbClient.fetch('/api/wa-ai/escalations');
+  if (!r || !r.ok) return;
+  _waEsc.list = Array.isArray(r.escalations) ? r.escalations : [];
+  _waEsc.loaded = true;
+  waEscRender();
+}
+
+function waEscRender() {
+  const badge = document.getElementById('wa-esc-badge');
+  const open = _waEsc.list.filter((e) => e.status === 'open').length;
+  if (badge) {
+    badge.textContent = open ? String(open) : '';
+    badge.style.display = open ? 'inline-flex' : 'none';
+  }
+  const list = document.getElementById('wa-esc-list');
+  if (!list) return;
+  if (!_waEsc.list.length) {
+    list.innerHTML = `<div style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:4px 0;">${__('No pending questions')}</div>`;
+    return;
+  }
+  list.innerHTML = _waEsc.list.map((e) => {
+    const ctx = (e.context || []).map((t) => `<div style="font-size:12px;color:var(--text-muted,#6b7c71);margin-top:3px;">${esc(String(t))}</div>`).join('');
+    const statusColor = e.status === 'open' ? '#c62828' : '#6b7c71';
+    const statusText = e.status === 'open' ? __('Open') : (e.status === 'answered' ? __('Answered') : __('Dismissed'));
+    const canAnswer = e.status === 'open' || (e.status === 'answered' && e.sent === false);
+    return `<div style="border:1px solid var(--border-color,#e2e8e4);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--bg-gray,#f8faf9);">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <strong style="font-size:13.5px;color:var(--text-main,#1a241d);">${esc(e.customerName || e.phone || '')}</strong>
+        <span style="font-size:11.5px;color:var(--text-muted,#6b7c71);">${esc(e.phone || '')}</span>
+        <span style="flex:1;"></span>
+        <span style="font-size:11px;font-weight:700;color:${statusColor};">${statusText}</span>
+      </div>
+      <div style="font-size:12.5px;margin-top:8px;color:var(--text-main,#1a241d);"><b>${__('Original question')}:</b> ${esc(e.question || '')}</div>
+      ${e.ownerQuestion ? `<div style="font-size:12.5px;margin-top:4px;color:#c62828;"><b>${__('What the agent needs from you')}:</b> ${esc(e.ownerQuestion)}</div>` : ''}
+      ${e.draft ? `<div style="font-size:12.5px;margin-top:4px;color:var(--text-muted,#6b7c71);"><b>${__('Agent draft')}:</b> ${esc(e.draft)}</div>` : ''}
+      ${ctx}
+      ${canAnswer ? `
+        <textarea id="wa-esc-answer-${e.id}" rows="2" dir="auto" placeholder="${__('Answer the customer')}"
+          style="width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;resize:vertical;font-family:inherit;">${esc(e.answer || '')}</textarea>
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+          <button class="btn-primary" onclick="waEscAnswer('${e.id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;">${e.status === 'answered' && e.sent === false ? __('Retry sending') : __('Send answer')}</button>
+          ${e.status === 'open' ? `<button onclick="waEscDismiss('${e.id}')" style="padding:7px 14px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:transparent;color:var(--text-main,#1a241d);font-size:12.5px;cursor:pointer;">${__('Dismiss')}</button>` : ''}
+          <button onclick="waEscOpenChat('${e.jid}')" style="padding:7px 14px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:transparent;color:var(--text-main,#1a241d);font-size:12.5px;cursor:pointer;">${__('Open chat')}</button>
+        </div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+async function waEscAnswer(id) {
+  const ta = document.getElementById('wa-esc-answer-' + id);
+  const answer = ta ? String(ta.value || '').trim() : '';
+  if (!answer) { toast(__('Answer the customer'), 'warn'); return; }
+  const r = await DbClient.fetch('/api/wa-ai/escalations/' + encodeURIComponent(id) + '/answer', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ answer })
+  });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not send the answer'), 'error'); return; }
+  if (r.sent === false) toast(__('Could not send the answer'), 'error');
+  else toast(__('Answer sent to the customer'), 'success');
+  waEscLoad();
+}
+
+async function waEscDismiss(id) {
+  const r = await DbClient.fetch('/api/wa-ai/escalations/' + encodeURIComponent(id) + '/dismiss', { method: 'POST' });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not send the answer'), 'error'); return; }
+  waEscLoad();
+}
+
+function waEscOpenChat(jid) {
+  if (typeof waInboxNotifyOpen === 'function') waInboxNotifyOpen(jid);
+}
+
+// The bell deep-link target: jump to the panel in the WhatsApp section.
+function waEscFocus() {
+  const el = document.getElementById('wa-esc-card');
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// SSE: a new escalation rides the chat stream as { escalation }.
+function _waEscEvent(d) {
+  waEscLoad();
+  if (d && d.status === 'open' && typeof addNotification === 'function') {
+    const who = d.customerName || d.phone || '';
+    addNotification('whatsapp', __('Agent escalation'),
+      who + ' — ' + String(d.question || '').slice(0, 70), 'whatsapp:escalations', '');
+  }
+}
+
 function renderWhatsApp(container) {
   container.innerHTML = `
     <div id="wa-inbox-wrap">
@@ -2260,6 +2356,17 @@ function renderWhatsApp(container) {
           style="width:100%;box-sizing:border-box;margin-top:12px;padding:10px 12px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:12.5px;outline:none;resize:vertical;font-family:inherit;"></textarea>
         <div id="wa-ai-status" style="font-size:11.5px;color:var(--text-muted,#6b7c71);margin-top:6px;"></div>
       </div>
+      <div id="wa-esc-card" class="wa-camp-card">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="width:44px;height:44px;border-radius:50%;background:#c62828;display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 44px;">${icon('sparkles')}</div>
+          <div style="flex:1;min-width:200px;text-align:start;">
+            <div style="font-size:15px;font-weight:700;color:var(--text-main,#1a241d);">${__('Agent escalations')}</div>
+            <div style="font-size:12px;color:var(--text-muted,#6b7c71);margin-top:2px;">${__('Questions the AI is not sure about come here for your answer')}</div>
+          </div>
+          <span id="wa-esc-badge" style="display:none;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#c62828;color:#fff;font-size:12px;font-weight:700;align-items:center;justify-content:center;"></span>
+        </div>
+        <div id="wa-esc-list" style="margin-top:6px;"></div>
+      </div>
       <div id="wa-biz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:18px 22px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-biz-body">${_waBizBody()}</div>
       </div>
@@ -2281,6 +2388,7 @@ function renderWhatsApp(container) {
   waBizReload();
   waCampaignsLoad();
   waAiLoadConfig();
+  waEscLoad();
   waLocalLoad().then(_waLocalPaint).then(() => {
     _waInboxResyncOpen();
     // A chat requested from a bell click or the CRM while we were

@@ -1793,6 +1793,12 @@ function _removeNotif(id) {
 function openNotifLink(id) {
     const n = _notifications.find(x => x.id === id);
     if (!n || !n.link || n.link.indexOf('whatsapp:') !== 0) return;
+    // Deep-link to the escalations panel inside the WhatsApp section.
+    if (n.link === 'whatsapp:escalations') {
+        showSection('whatsapp');
+        if (typeof waEscFocus === 'function') waEscFocus();
+        return;
+    }
     const jid = n.link.slice('whatsapp:'.length);
     if (!jid) return;
     showSection('whatsapp');

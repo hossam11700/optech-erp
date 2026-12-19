@@ -165,7 +165,7 @@ test('frontend: i18n and cache-busts', () => {
   for (const key of ['Attach files', 'Search chats and messages', 'Pin chat', 'Unpin chat', 'Contact info', 'About']) {
     assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
   }
-  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261217a/, 'whatsapp.js cache-busted');
+  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261219a/, 'whatsapp.js cache-busted');
   assert.match(indexHtml, /css\/style\.css\?v=20261217a/, 'style.css cache-busted');
   assert.match(indexHtml, /js\/i18n\.js\?v=20261218c/, 'i18n.js cache-busted');
 });
