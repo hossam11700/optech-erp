@@ -1217,6 +1217,87 @@ function openAgentUpload(kind) {
     input.click();
 }
 
+// ── Local OCR fallback ─────────────────────────────────────────────
+// When the provider's vision service is down (or the configured model
+// cannot read images), the browser reads the picture itself with
+// tesseract.js and the request is retried as plain text on the text
+// model. The first run downloads the English language data from the CDN
+// once; the browser caches it afterwards.
+let _agentTesseractPromise = null;
+const AGENT_TESSERACT_CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+
+function _loadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    if (_agentTesseractPromise) return _agentTesseractPromise;
+    _agentTesseractPromise = new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = AGENT_TESSERACT_CDN;
+        s.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error(__('Could not read any text in the image')));
+        s.onerror = () => { _agentTesseractPromise = null; reject(new Error(__('Could not read any text in the image'))); };
+        document.head.appendChild(s);
+    });
+    return _agentTesseractPromise;
+}
+
+// The provider refused the image (safety screening outage / image-blind
+// model): these codes mean the picture itself could not be read.
+function _agentVisionFailed(data) {
+    return !!(data && data.ok === false && (data.code === 'vision_unavailable' || data.code === 'vision_not_supported'));
+}
+
+// Which pictures belong to this upload: the PDF pages (or photo) of an
+// invoice, or the single contact photo.
+function _agentOcrImages(sendingImage) {
+    if (!sendingImage) return [];
+    if (sendingImage.kind === 'purchase') return Array.isArray(sendingImage.pages) ? sendingImage.pages : [];
+    return sendingImage.base64 ? [sendingImage.base64] : [];
+}
+
+// Read every image locally and return one text block (60k cap, like the
+// other document paths). Throws when OCR finds nothing to send.
+async function _agentOcrText(images) {
+    const Tesseract = await _loadTesseract();
+    // Two browser realities shape this helper:
+    //  - Chrome refuses cross-origin workers, so tesseract runs in its
+    //    default blob: worker (the app's CSP allows blob: workers);
+    //  - fetch() refuses data: URLs, so every image is decoded onto a
+    //    canvas first and the canvas is what the OCR actually reads.
+    const worker = await Tesseract.createWorker('eng', 1);
+    try {
+        const parts = [];
+        let number = 0;
+        for (const src of images) {
+            if (!src) continue;
+            number++;
+            const canvas = await _agentImageCanvas(src);
+            const result = await worker.recognize(canvas);
+            const pageText = String((result && result.data && result.data.text) || '').replace(/[ \t]+/g, ' ').trim();
+            if (pageText) parts.push(images.length > 1 ? `--- Page ${number} ---\n${pageText}` : pageText);
+        }
+        const full = parts.join('\n').trim();
+        if (!full) throw new Error(__('Could not read any text in the image'));
+        return full.slice(0, 60000);
+    } finally {
+        try { await worker.terminate(); } catch (_) { /* the worker may already be gone */ }
+    }
+}
+
+// Decode an image (data:, blob: or http) onto a canvas the OCR can read.
+function _agentImageCanvas(src) {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth || img.width;
+            canvas.height = img.naturalHeight || img.height;
+            canvas.getContext('2d').drawImage(img, 0, 0);
+            resolve(canvas);
+        };
+        img.onerror = () => reject(new Error(__('Could not read any text in the image')));
+        img.src = src;
+    });
+}
+
 // Render a PDF to page images in the browser (PDF.js, vendored locally) so
 // the vision model sees the actual page — scanned invoices included.
 // At most 4 pages are sent; a longer PDF is truncated with a warning.
@@ -1349,7 +1430,34 @@ async function sendAgentMessage() {
                 body: JSON.stringify(body)
             });
         }
-        const data = await resp.json();
+        let data = await resp.json();
+
+        // The provider could not read the image (vision outage or a model
+        // without vision): read it on this device with local OCR and retry
+        // as plain text — the text model still works.
+        if (_agentVisionFailed(data) && _agentOcrImages(sendingImage).length) {
+            try {
+                toast(__('Reading the image on your device (OCR)...'), 'info');
+                const ocrText = await _agentOcrText(_agentOcrImages(sendingImage));
+                if (isPurchase) {
+                    resp = await fetch('/api/ai/agent/purchase-document', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'x-auth-token': token },
+                        body: JSON.stringify({ text: ocrText, textKind: 'ocr', prompt: command })
+                    });
+                } else {
+                    resp = await fetch('/api/ai/agent', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'x-auth-token': token },
+                        body: JSON.stringify({ command, text: ocrText, textKind: 'ocr' })
+                    });
+                }
+                data = await resp.json();
+            } catch (_) {
+                // OCR found nothing (or the CDN is unreachable): keep the
+                // original vision error so the user still sees why it failed.
+            }
+        }
 
         // Remove the "Processing..." bubble
         const msgs = document.getElementById('agent-chat-messages');

@@ -65,11 +65,17 @@ app.use(helmet({
     directives: {
       "script-src-attr": ["'unsafe-inline'"],
       defaultSrc:["'self'"],
-      scriptSrc:["'self'","'unsafe-inline'","https://cdn.jsdelivr.net","https://cdnjs.cloudflare.com"],
+      // 'wasm-unsafe-eval' lets WebAssembly compile (the local OCR engine,
+      // tesseract.js) — it does NOT allow JavaScript eval.
+      scriptSrc:["'self'","'unsafe-inline'","'wasm-unsafe-eval'","https://cdn.jsdelivr.net","https://cdnjs.cloudflare.com"],
       styleSrc:["'self'","'unsafe-inline'","https://fonts.googleapis.com"],
       fontSrc:["'self'","https://fonts.gstatic.com","data:"],
       imgSrc:["'self'","data:","blob:","*"],
-      connectSrc:["'self'", ...(config.ai.endpoint ? [new URL(config.ai.endpoint).origin] : [])],
+      // tesseract.js runs OCR in a blob: worker (Chrome refuses cross-origin
+      // workers), which downloads its core and English language data from
+      // these two CDN origins.
+      workerSrc:["'self'","blob:"],
+      connectSrc:["'self'", ...(config.ai.endpoint ? [new URL(config.ai.endpoint).origin] : []), "https://cdn.jsdelivr.net", "https://tessdata.projectnaptha.com"],
       objectSrc:["'none'"],
       baseUri:["'self'"],
       frameAncestors:["'none'"],

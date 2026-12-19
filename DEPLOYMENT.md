@@ -38,11 +38,12 @@ The server sends one CSP header for every response, configured in
 | Directive | Value | Why |
 |---|---|---|
 | `default-src` | `'self'` | The SPA is served same-origin; blocks unexpected sources. |
-| `script-src` | `'self' 'unsafe-inline'` + `cdn.jsdelivr.net`, `cdnjs.cloudflare.com` | Inline `onclick` handlers and small inline scripts are used throughout; the CDN entries are legacy allowlisting (the app vendors its chart/QR libs locally under `public/js/vendor/`), kept only as defense for stray references. |
+| `script-src` | `'self' 'unsafe-inline' 'wasm-unsafe-eval'` + `cdn.jsdelivr.net`, `cdnjs.cloudflare.com` | Inline `onclick` handlers and small inline scripts are used throughout; the CDN entries are legacy allowlisting (the app vendors its chart/QR libs locally under `public/js/vendor/`), kept only as defense for stray references. `'wasm-unsafe-eval'` lets WebAssembly compile for the local OCR engine (tesseract.js) — it does **not** permit JavaScript `eval`. |
 | `script-src-attr` | `'unsafe-inline'` | Helmet 8 otherwise blocks the inline `onclick=` attributes the whole UI relies on. |
 | `style-src` / `font-src` | `'self' 'unsafe-inline'` + `fonts.googleapis.com` / `'self'` + `fonts.gstatic.com` + `data:` | Inline styles + Google Fonts stylesheet + embedded font data URLs. |
 | `img-src` | `'self' data: blob: *` | Product images can point at arbitrary hosts (supplier sites, WooCommerce media). |
-| `connect-src` | `'self'` + the configured AI endpoint origin | API is same-origin; only the AI provider is called cross-origin. Never a wildcard. |
+| `worker-src` | `'self' blob:` | The AI agent's local OCR fallback runs tesseract.js in a blob: worker (Chrome refuses cross-origin workers). |
+| `connect-src` | `'self'` + the configured AI endpoint origin + `cdn.jsdelivr.net`, `tessdata.projectnaptha.com` | API is same-origin; only the AI provider is called cross-origin. The two extra origins are the OCR engine's core and English language data (loaded inside the blob: worker). Never a wildcard. |
 | `object-src`, `base-uri` | `'none'` / `'self'` | Blocks plugin embedding and `<base>` hijack. |
 | `upgrade-insecure-requests` | **not sent** (explicitly disabled) | Helmet's default silently rewrites every `http://` subresource to `https://` — fatal on plain-HTTP LAN deployments (`http://mac:3000/css/x.css` → browser tries HTTPS → connection fails → unstyled, scriptless page). Re-enable ONLY when TLS actually terminates in front of the app. |
 | `frame-ancestors` | `'none'` — **except `/print/*` pages: `'self'`** | See below. |

@@ -22,7 +22,7 @@ test('security headers are served on app responses', async () => {
   assert.match(csp, /object-src\s+['"]?none/i, 'object-src none (block plugin embedding)');
   assert.match(csp, /base-uri\s+['"]?self/i, 'base-uri self (block base-tag hijack)');
   assert.match(csp, /default-src\s+['"]?self/i, 'default-src tightened to self');
-  assert.doesNotMatch(csp, /unsafe-eval/, 'unsafe-eval removed from CSP');
+  assert.doesNotMatch(csp, /(^|[\s;])['"]?unsafe-eval['"]?([\s;]|$)/, 'JS unsafe-eval removed from CSP (wasm-unsafe-eval is not JS eval)');
   assert.doesNotMatch(csp, /connect-src[^;]*\*/, 'connect-src must not be a wildcard');
 });
 

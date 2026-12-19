@@ -67,18 +67,21 @@ function normalizeInvoice(raw) {
 async function extractPurchaseDocument({ pages, text, textKind, prompt, fetchImpl, config }) {
   const pageList = Array.isArray(pages) ? pages : [];
   const rawText = typeof text === 'string' ? text : '';
-  // 'pdf' = text extracted from a PDF's text layer, 'sheet' = spreadsheet rows.
-  const kind = textKind === 'pdf' ? 'pdf' : (rawText.trim() ? 'sheet' : '');
+  // 'pdf' = text extracted from a PDF's text layer, 'sheet' = spreadsheet
+  // rows, 'ocr' = text read from an image/scanned PDF by local OCR in the
+  // browser (used when the provider's vision service is unavailable).
+  const kind = textKind === 'pdf' || textKind === 'ocr' ? textKind : (rawText.trim() ? 'sheet' : '');
   // A scanned PDF has (almost) no text layer: a handful of characters means
-  // the pages must be read as images by the vision model instead.
+  // the pages must be read as images by the vision model instead. OCR text
+  // has no such minimum — it only exists when the OCR actually read something.
   const usableText = kind === 'pdf'
     ? (rawText.replace(/\s+/g, '').length >= 40 ? rawText : '')
-    : (kind === 'sheet' ? rawText.trim() : '');
+    : rawText.trim();
   if (!pageList.length && !usableText) {
     throw new Error('Provide an invoice document (page images or spreadsheet text)');
   }
   if (pageList.length > MAX_PAGES) throw new Error('Provide 1 to 4 images');
-  if (usableText.length > MAX_TEXT_CHARS) throw new Error('Spreadsheet content is too large');
+  if (usableText.length > MAX_TEXT_CHARS) throw new Error('Document text is too large');
   for (const page of pageList) {
     if (typeof page !== 'string' || !/^data:image\/(png|jpe?g|gif|webp);base64,/.test(page.slice(0, 100))) throw new Error('Each page must be a data:image base64 URL');
     if (Math.floor(page.length * 3 / 4) > MAX_PAGE_BYTES) throw new Error('Each image must be under 8MB');
@@ -89,7 +92,9 @@ async function extractPurchaseDocument({ pages, text, textKind, prompt, fetchImp
     text: usableText
       ? (kind === 'pdf'
         ? `Extract this purchase invoice. The invoice was uploaded as a PDF — use this extracted page text as the source of truth:\n${usableText}`
-        : `Extract this purchase invoice. The invoice was uploaded as a spreadsheet — use these rows as the source of truth:\n${usableText}`)
+        : kind === 'ocr'
+          ? `Extract this purchase invoice. The invoice image was read with local OCR on the user's device — use this text as the source of truth:\n${usableText}`
+          : `Extract this purchase invoice. The invoice was uploaded as a spreadsheet — use these rows as the source of truth:\n${usableText}`)
       : String(prompt || 'Extract this purchase invoice.')
   });
   // Images are only sent when there is no usable text: a text PDF (or a

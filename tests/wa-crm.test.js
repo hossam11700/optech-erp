@@ -179,7 +179,7 @@ test('i18n: every new CRM string has Arabic', () => {
     const m = i18n.match(new RegExp('"' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '":\\s*"([^"]+)"'));
     assert.ok(m && m[1] && m[1] !== k, '"' + k + '" is translated to Arabic');
   }
-  assert.match(html, /js\/main\.js\?v=20261218d/, 'main.js cache-busted again');
+  assert.match(html, /js\/main\.js\?v=20261218f/, 'main.js cache-busted again');
   assert.match(html, /modules\/crm\.js\?v=20261212a/, 'crm.js cache-busted');
   assert.match(html, /modules\/whatsapp\.js\?v=20261217a/, 'whatsapp.js cache-busted (the opener gained a name)');
 });

@@ -106,11 +106,12 @@ mirrors the facts both documents must agree on:
 | Directive | Value | Why |
 |---|---|---|
 | `default-src` | `'self'` | Same-origin SPA. |
-| `script-src` | `'self' 'unsafe-inline'` + legacy CDN allowlist | Inline handlers + vendored libs. |
+| `script-src` | `'self' 'unsafe-inline' 'wasm-unsafe-eval'` + legacy CDN allowlist | Inline handlers + vendored libs + WebAssembly for the local OCR engine (not JS eval). |
 | `script-src-attr` | `'unsafe-inline'` | Inline `onclick=` attributes (until the inline-handler migration). |
 | `style-src` / `font-src` | `'self' 'unsafe-inline'` + `fonts.googleapis.com` / `'self'` + `fonts.gstatic.com` + `data:` | Inline styles + Google Fonts stylesheet + embedded font data URLs. |
 | `img-src` | `'self' data: blob: *` | Product images from arbitrary supplier hosts. |
-| `connect-src` | `'self'` + the configured AI endpoint origin | Never a wildcard. |
+| `worker-src` | `'self' blob:` | tesseract.js local OCR fallback runs in a blob: worker. |
+| `connect-src` | `'self'` + the configured AI endpoint origin + `cdn.jsdelivr.net`, `tessdata.projectnaptha.com` | Never a wildcard; the two CDN origins serve the OCR core and language data. |
 | `object-src` / `base-uri` | `'none'` / `'self'` | Plugin embedding and `<base>` hijack blocked. |
 | `upgrade-insecure-requests` | **not sent** (explicitly disabled) | Helmet's default rewrites every `http://` subresource to `https://` — fatal on plain-HTTP LAN deployments. Re-enable only once TLS terminates in front of the app. |
 | `frame-ancestors` | `'none'` — **except `/print/*`: `'self'`** | See below. |

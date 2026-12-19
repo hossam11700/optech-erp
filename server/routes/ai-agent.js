@@ -785,9 +785,12 @@ router.post('/purchase-document', aiLimiter, requireAuth, async (req, res) => {
 
 router.post('/', aiLimiter, requireAuth, async (req, res) => {
   try {
-    const { command, image, prompt: userPrompt } = req.body;
+    const { command, image, prompt: userPrompt, text, textKind } = req.body;
+    // Local OCR fallback: when the provider's vision service is down the
+    // browser reads the image itself (tesseract.js) and retries as text.
+    const ocrText = textKind === 'ocr' && typeof text === 'string' && text.trim() ? text.trim() : '';
 
-    if (!command && !image) {
+    if (!command && !image && !ocrText) {
       return res.status(400).json({ ok: false, error: 'Command or image is required' });
     }
 
@@ -797,14 +800,19 @@ router.post('/', aiLimiter, requireAuth, async (req, res) => {
     }
 
     // ── Image analysis (vision) flow ──
-    if (image) {
-      if (typeof image !== 'string' || !/^data:image\/(png|jpe?g|gif|webp);base64,/.test(image.slice(0, 100))) {
-        return res.status(400).json({ ok: false, error: 'Invalid image. Must be a data:image/* base64 URL.' });
+    if (image || ocrText) {
+      const instruction = userPrompt || command || 'Read and transcribe all visible text in this image.';
+      if (image) {
+        if (typeof image !== 'string' || !/^data:image\/(png|jpe?g|gif|webp);base64,/.test(image.slice(0, 100))) {
+          return res.status(400).json({ ok: false, error: 'Invalid image. Must be a data:image/* base64 URL.' });
+        }
+        if (Math.floor(image.length * 3 / 4) > 8 * 1024 * 1024) {
+          return res.status(400).json({ ok: false, error: 'Image too large (max 8MB).' });
+        }
+        await logger.info('ai_agent.vision_request', { imgLen: image.length, imgStart: image.slice(0, 60), model: aiConfig.model });
+      } else {
+        await logger.info('ai_agent.ocr_request', { textLen: ocrText.length, model: aiConfig.model });
       }
-      if (Math.floor(image.length * 3 / 4) > 8 * 1024 * 1024) {
-        return res.status(400).json({ ok: false, error: 'Image too large (max 8MB).' });
-      }
-      await logger.info('ai_agent.vision_request', { imgLen: image.length, imgStart: image.slice(0, 60), model: aiConfig.model });
       const visionSystemPrompt = `You are a text transcription assistant for OPTECH ERP system. Carefully examine EVERY part of the image and transcribe ALL visible text characters exactly as written — including Arabic, English, numbers, and symbols.
 
 CRITICAL: Transcribe the text EXACTLY as it appears. If a business card has a name in Arabic, put it in the "name" field. If it has a company name, put it in "company". Do not skip any text.
@@ -826,20 +834,24 @@ Return ONLY a JSON object with these fields (use null for missing):
       let visionParsed;
       let visionRaw;
       try {
+        // Image → vision model with the picture attached; OCR text → text
+        // model with plain text only (no vision service involved).
         ({ parsed: visionParsed, raw: visionRaw } = await completeJson({
           messages: [
             { role: 'system', content: visionSystemPrompt },
             {
               role: 'user',
-              content: [
-                { type: 'text', text: userPrompt || command || 'Read and transcribe all visible text in this image.' },
-                { type: 'image_url', image_url: { url: image, detail: 'high' } }
-              ]
+              content: image
+                ? [
+                    { type: 'text', text: instruction },
+                    { type: 'image_url', image_url: { url: image, detail: 'high' } }
+                  ]
+                : [{ type: 'text', text: instruction + '\n\n' + ocrText }]
             }
           ],
           temperature: 0.1,
           maxTokens: REASONING_TOKEN_BUDGET,
-          config: { endpoint: aiConfig.endpoint, apiKey: aiConfig.apiKey, model: aiConfig.visionModel || aiConfig.model }
+          config: { endpoint: aiConfig.endpoint, apiKey: aiConfig.apiKey, model: image ? (aiConfig.visionModel || aiConfig.model) : aiConfig.model }
         }));
       } catch (e) {
         if (e.raw !== undefined) {

@@ -265,6 +265,8 @@
     "Reading spreadsheet...": "جارٍ قراءة الجدول...",
     "Spreadsheet": "جدول",
     "Could not read any rows from the spreadsheet": "تعذر قراءة أي صفوف من الجدول",
+    "Reading the image on your device (OCR)...": "جارٍ قراءة الصورة على جهازك (OCR)...",
+    "Could not read any text in the image": "مقدرتش أقرا أي نص في الصورة",
     "Freight and rate (edit before review)": "الشحن والجمارك وسعر الصرف (عدّلهم قبل المراجعة)",
     "Please enter a command": "الرجاء إدخال أمر",
     "Processing...": "جارٍ المعالجة...",
