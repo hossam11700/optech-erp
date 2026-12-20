@@ -26,6 +26,11 @@ const MAX_REPLIES_PER_CHAT_PER_HOUR = 5;
 const HOLDING_MESSAGE = 'هنراجع طلبك ونرد عليك في أقرب وقت';
 const ESCALATIONS_CAP = 200;
 const APPROVED_ANSWERS_CAP = 100;
+// Quick replies are owner-written local texts: they join the trusted
+// sources of the certainty gate. Both caps keep reasoning models from
+// looping on a long prompt (same rationale as products()).
+const QUICK_REPLIES_CAP = 20;
+const QUICK_REPLY_MAX_CHARS = 600;
 
 function createWaAi({ db, waLocal, executeTool, complete }) {
   const exec = executeTool || aiAgentRoute.executeTool;
@@ -103,6 +108,16 @@ function createWaAi({ db, waLocal, executeTool, complete }) {
     const rows = approvedCol().slice(-20).reverse();
     if (!rows.length) return '(none yet)';
     return rows.map((a) => `- Q: ${a.question}\n  A: ${a.answer}`).join('\n');
+  }
+
+  // Owner-written quick replies — trusted text the model may quote.
+  function quickRepliesBlock() {
+    const col = store.collection('whatsapp_quick_replies') || [];
+    const rows = (Array.isArray(col) ? col : [])
+      .filter((r) => r && r.shortcut && r.text)
+      .slice(0, QUICK_REPLIES_CAP);
+    if (!rows.length) return '(none yet)';
+    return rows.map((r) => `- ${r.shortcut}: ${String(r.text).replace(/\s+/g, ' ').trim().slice(0, QUICK_REPLY_MAX_CHARS)}`).join('\n');
   }
 
   async function escalate(jid, question, ownerQuestion, draft) {
@@ -245,9 +260,10 @@ function createWaAi({ db, waLocal, executeTool, complete }) {
       'You are OPTECH WhatsApp sales assistant (Egyptian displays). Reply in short natural Egyptian Arabic, 1-3 lines, warm and professional.',
       cfg.systemPrompt ? 'Business notes: ' + cfg.systemPrompt : '',
       'Use ONLY the products/prices below; never invent specs, prices, discounts or stock. If the customer clearly orders, action={"tool":"add_quotation","params":{"client":"<name>","items":[{"desc":"<product>","qty":<n>,"price":<price>}]}}; for a new interested contact use add_lead or add_customer with name+phone; otherwise action=null.',
-      'CERTAINTY GATE: be 100% sure or escalate — never guess. You may only state commercial facts (price, stock, discount, dates, appointments, policies, order status) that come from the CUSTOMER RECORD, the PRODUCTS list, or the APPROVED ANSWERS below (quote them verbatim). Greetings and basic company info are allowed. When you are not sure: if the missing info is about the customer themselves (name, branch preference, contact details, quantities) output {"reply":"","action":null,"confident":false,"questionToCustomer":"<the exact question to ask the customer>"}; for anything else output {"reply":"","action":null,"confident":false,"question":"<the exact question the owner must answer>"}.',
+      'CERTAINTY GATE: be 100% sure or escalate — never guess. You may only state commercial facts (price, stock, discount, dates, appointments, policies, order status) that come from the CUSTOMER RECORD, the PRODUCTS list, the APPROVED ANSWERS below, or the QUICK REPLIES below (quote them verbatim). Greetings and basic company info are allowed. When you are not sure: if the missing info is about the customer themselves (name, branch preference, contact details, quantities) output {"reply":"","action":null,"confident":false,"questionToCustomer":"<the exact question to ask the customer>"}; for anything else output {"reply":"","action":null,"confident":false,"question":"<the exact question the owner must answer>"}.',
       'Output ONLY JSON: {"reply":"...","action":null,"confident":true} — or the confident:false forms from the CERTAINTY GATE.',
       'APPROVED ANSWERS (owner-verified — the only trusted commercial source besides the data above):\n' + approvedBlock(),
+      'QUICK REPLIES (owner-written — trusted; quote them when they fit the customer question):\n' + quickRepliesBlock(),
       'PRODUCTS:\n' + products()
     ].filter(Boolean).join('\n\n');
     // The approved-answers block was just injected — count its use
