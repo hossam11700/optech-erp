@@ -130,5 +130,5 @@ test('voice frontend: mic button, recorder, upload, i18n, cache-bust', () => {
   for (const key of ['Record voice note', 'Send voice note', 'Cancel', 'Recording', 'Microphone permission denied']) {
     assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
   }
-  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261219a/, 'whatsapp.js cache-busted for the mic');
+  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261220a/, 'whatsapp.js cache-busted for the mic');
 });

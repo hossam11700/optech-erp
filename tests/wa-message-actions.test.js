@@ -128,10 +128,10 @@ test('new Arabic strings and all changed assets are cache-busted', () => {
   for (const key of ['Reply', 'Forward', 'React', 'Message actions', 'Forward message', 'No labels yet', 'Add label', 'Remove label', 'Drag to resize']) {
     assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
   }
-  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261219a/, 'whatsapp.js cache-busted');
-  assert.match(indexHtml, /css\/style\.css\?v=20261219a/, 'style.css cache-busted');
+  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261220a/, 'whatsapp.js cache-busted');
+  assert.match(indexHtml, /css\/style\.css\?v=20261220a/, 'style.css cache-busted');
   assert.match(indexHtml, /js\/icons\.js\?v=20261216a/, 'icons.js cache-busted');
-  assert.match(indexHtml, /js\/i18n\.js\?v=20261218c/, 'i18n.js cache-busted');
+  assert.match(indexHtml, /js\/i18n\.js\?v=20261220a/, 'i18n.js cache-busted');
 });
 
 test('an outgoing message clears that chat unread count', () => {

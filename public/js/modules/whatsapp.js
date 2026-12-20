@@ -437,6 +437,7 @@ function _waInboxThread() {
         style="border:none;background:transparent;color:var(--text-muted,#6b7c71);font-size:16px;cursor:pointer;padding:4px 6px;">✕</button>
     </div>
     <div id="wa-inbox-form">
+      <div id="wa-qr-popup" class="wa-qr-popup" role="listbox" aria-label="${__('Quick replies')}"></div>
       <button id="wa-attach-menu-btn" class="wa-composer-icon" onclick="waAttachMenuToggle()" title="${__('Attach files')}" aria-label="${__('Attach files')}">${icon('plus')}</button>
       <div id="wa-attach-menu" class="wa-attach-menu">
         <button onclick="waAttachPick('media')">${icon('image')}<span>${__('Photos and videos')}</span></button>
@@ -445,7 +446,7 @@ function _waInboxThread() {
       </div>
       <input id="wa-attach-input" type="file" multiple style="display:none" onchange="waAttachSend(this)">
       <input id="wa-inbox-text" type="text" dir="auto" autocomplete="off" placeholder="${__('Type a message')}"
-        onkeydown="if(event.key==='Enter'){waInboxSend();}" oninput="waComposerInput()">
+        onkeydown="waComposerKey(event)" oninput="waComposerInput()">
       <button id="wa-emoji-btn" class="wa-composer-icon" onclick="waComposerEmojiToggle()" title="${__('Choose emoji')}" aria-label="${__('Choose emoji')}">${icon('smile')}</button>
       <div id="wa-emoji-panel" class="wa-emoji-panel"></div>
       <button id="wa-voice-btn" class="wa-composer-icon" onclick="waVoiceToggle()" title="${__('Record voice note')}" aria-label="${__('Record voice note')}">${icon('mic')}</button>
@@ -718,6 +719,7 @@ function waComposerInput() {
   const mic = document.getElementById('wa-voice-btn');
   if (send) send.style.display = has ? 'flex' : 'none';
   if (mic) mic.style.display = has ? 'none' : 'flex';
+  _waQrDetect();
 }
 
 // ── Composer menus: attachments and emoji, never an automatic send ───
@@ -773,6 +775,205 @@ function _waComposerMenusWire() {
     if (!e.target.closest('#wa-attach-menu, #wa-attach-menu-btn, #wa-emoji-panel, #wa-emoji-btn')) _waComposerMenusClose();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') _waComposerMenusClose(); });
+}
+
+// ── Quick replies: typing "/" opens a picker above the composer ─────
+async function waQrLoad() {
+  const r = await DbClient.fetch('/api/wa-quick-replies');
+  if (!r || !r.ok) { _waQr.list = []; }
+  else _waQr.list = Array.isArray(r.replies) ? r.replies : [];
+  if (_waQr.open) waQrRender();
+  if (typeof waQrRenderPanel === 'function') waQrRenderPanel();
+}
+
+function _waQrMatches() {
+  const q = String(_waQr.q || '').toLowerCase();
+  const rows = _waQr.list.filter((r) => r && r.shortcut &&
+    (!q || String(r.shortcut).toLowerCase().includes(q) || String(r.text || '').toLowerCase().includes(q)));
+  return rows.slice(0, 50);
+}
+
+function waQrRender() {
+  const pop = document.getElementById('wa-qr-popup');
+  if (!pop) return;
+  if (!_waQr.open) {
+    pop.classList.remove('wa-on');
+    pop.innerHTML = '';
+    pop.removeAttribute('aria-activedescendant');
+    return;
+  }
+  const rows = _waQrMatches();
+  if (_waQr.idx >= rows.length) _waQr.idx = 0;
+  pop.innerHTML = rows.length
+    ? rows.map((r, i) => `<button type="button" role="option" id="wa-qr-opt-${i}" aria-selected="${i === _waQr.idx ? 'true' : 'false'}" class="wa-qr-row${i === _waQr.idx ? ' wa-sel' : ''}" onmousedown="event.preventDefault();waQrPick(${i})">
+        <span class="wa-qr-chip">${esc(r.shortcut)}</span>
+        <span class="wa-qr-text">${esc(String(r.text || '').split('\n')[0])}</span>
+      </button>`).join('')
+    : `<div class="wa-qr-empty">${__('No matching replies')}</div>`;
+  pop.classList.add('wa-on');
+  pop.setAttribute('aria-activedescendant', rows.length ? ('wa-qr-opt-' + _waQr.idx) : '');
+}
+
+function _waQrClose() {
+  if (!_waQr.open) return;
+  _waQr.open = false;
+  _waQr.q = '';
+  waQrRender();
+}
+
+function _waQrOpen(q, start, end) {
+  _waQr.open = true;
+  _waQr.q = q || '';
+  _waQr.start = start;
+  _waQr.end = end;
+  _waQr.idx = 0;
+  waQrRender();
+}
+
+// Detect a "/token" being typed at the caret; opens/closes the picker.
+function _waQrDetect() {
+  const input = document.getElementById('wa-inbox-text');
+  if (!input) return false;
+  const pos = Number.isInteger(input.selectionStart) ? input.selectionStart : String(input.value || '').length;
+  const before = String(input.value || '').slice(0, pos);
+  const m = before.match(/(^|\s)\/([^\s/]*)$/);
+  if (!m) { _waQrClose(); return false; }
+  _waQrOpen(m[2], pos - m[2].length - 1, pos);
+  return true;
+}
+
+function waQrPick(i) {
+  const rows = _waQrMatches();
+  const r = rows[i];
+  const input = document.getElementById('wa-inbox-text');
+  if (!r || !input) return;
+  const start = _waQr.start;
+  const end = Number.isInteger(_waQr.end) ? _waQr.end : input.value.length;
+  input.setRangeText(String(r.text || ''), start, end, 'end');
+  _waQrClose();
+  input.focus();
+  waComposerInput();
+}
+
+function _waQrKey(e) {
+  if (!_waQr.open) return false;
+  const rows = _waQrMatches();
+  if (e.key === 'ArrowDown') { if (rows.length) _waQr.idx = (_waQr.idx + 1) % rows.length; waQrRender(); e.preventDefault(); return true; }
+  if (e.key === 'ArrowUp') { if (rows.length) _waQr.idx = (_waQr.idx - 1 + rows.length) % rows.length; waQrRender(); e.preventDefault(); return true; }
+  if (e.key === 'Enter' || e.key === 'Tab') { if (rows.length) { waQrPick(_waQr.idx); e.preventDefault(); return true; } return false; }
+  if (e.key === 'Escape') { _waQrClose(); e.preventDefault(); return true; }
+  return false;
+}
+
+function waComposerKey(e) {
+  if (_waQrKey(e)) return;
+  if (e.key === 'Enter') { e.preventDefault(); waInboxSend(); }
+}
+
+function _waQrWire() {
+  if (document.body.dataset.waQrWired) return;
+  document.body.dataset.waQrWired = '1';
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#wa-qr-popup, #wa-inbox-text')) _waQrClose();
+  });
+}
+
+// ── Quick replies management panel (inside the WhatsApp section) ─────
+let _waQrPanelQ = '';
+let _waQrEditing = null;
+
+function _waQrPanelRows() {
+  const q = String(_waQrPanelQ || '').toLowerCase();
+  return _waQr.list.filter((r) => r && (!q ||
+    String(r.shortcut || '').toLowerCase().includes(q) ||
+    String(r.text || '').toLowerCase().includes(q) ||
+    String(r.category || '').toLowerCase().includes(q)));
+}
+
+function waQrRenderPanel() {
+  const search = document.getElementById('wa-qr-search');
+  if (search) _waQrPanelQ = String(search.value || '');
+  const count = document.getElementById('wa-qr-count');
+  if (count) count.textContent = _waQr.list.length ? '(' + _waQr.list.length + ')' : '';
+  const list = document.getElementById('wa-qr-list');
+  if (!list) return;
+  if (!_waQr.list.length) {
+    list.innerHTML = `<div style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:6px 0;">${__('No quick replies yet')}</div>`;
+    return;
+  }
+  const rows = _waQrPanelRows();
+  if (!rows.length) {
+    list.innerHTML = `<div style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:6px 0;">${__('No matching replies')}</div>`;
+    return;
+  }
+  list.innerHTML = rows.map((r) => `<div class="wa-qr-list-row">
+    <span class="wa-qr-chip">${esc(r.shortcut)}</span>
+    <span class="wa-qr-text">${esc(String(r.text || '').slice(0, 160))}</span>
+    ${r.category ? `<span style="font-size:11px;color:var(--text-muted,#6b7c71);flex:0 0 auto;">${esc(r.category)}</span>` : ''}
+    <button class="wa-qr-icon-btn" onclick="waQrOpenEditor('${esc(r.id)}')" title="${__('Edit')}" aria-label="${__('Edit')}">${icon('pencil')}</button>
+    <button class="wa-qr-icon-btn" onclick="waQrDelete('${esc(r.id)}')" title="${__('Delete')}" aria-label="${__('Delete')}">${icon('trash')}</button>
+  </div>`).join('');
+}
+
+function waQrOpenEditor(id) {
+  const row = id ? _waQr.list.find((r) => String(r.id) === String(id)) : null;
+  _waQrEditing = row ? String(row.id) : null;
+  if (typeof openModalShell !== 'function') return;
+  openModalShell(`<div style="width:min(560px,96vw);background:var(--card-bg,#fff);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3);">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:15px 18px;border-bottom:1px solid var(--border-color,#e2e8e4);">
+      <h3 style="margin:0;font-size:15.5px;color:var(--text-main,#1a241d);">${row ? __('Edit reply') : __('Add reply')}</h3>
+      <button onclick="closeModalShell()" aria-label="${__('Close')}" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-muted,#6b7c71);">✕</button>
+    </div>
+    <div style="padding:16px 18px;">
+      <label style="display:block;font-size:12.5px;font-weight:600;color:var(--text-main,#1a241d);margin-bottom:6px;">${__('Shortcut')}</label>
+      <input id="wa-qr-f-shortcut" type="text" dir="ltr" autocomplete="off" placeholder="/order" value="${esc(row ? row.shortcut : '/')}"
+        style="width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">
+      <label style="display:block;font-size:12.5px;font-weight:600;color:var(--text-main,#1a241d);margin:14px 0 6px;">${__('Reply text')}</label>
+      <textarea id="wa-qr-f-text" rows="5" dir="auto" style="width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;resize:vertical;font-family:inherit;">${esc(row ? row.text : '')}</textarea>
+      <label style="display:block;font-size:12.5px;font-weight:600;color:var(--text-main,#1a241d);margin:14px 0 6px;">${__('Category (optional)')}</label>
+      <input id="wa-qr-f-cat" type="text" dir="auto" autocomplete="off" value="${esc(row ? (row.category || '') : '')}"
+        style="width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;outline:none;">
+      <div id="wa-qr-f-err" style="font-size:12px;color:#c62828;margin-top:8px;min-height:16px;"></div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;padding:13px 18px;border-top:1px solid var(--border-color,#e2e8e4);">
+      <button onclick="closeModalShell()" style="padding:9px 16px;border-radius:8px;border:1px solid var(--border-color,#e2e8e4);background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13.5px;cursor:pointer;">${__('Cancel')}</button>
+      <button id="wa-qr-f-save" onclick="waQrSave()" style="padding:9px 18px;border-radius:8px;border:none;background:#25D366;color:#fff;font-size:13.5px;font-weight:600;cursor:pointer;">${__('Save')}</button>
+    </div>
+  </div>`);
+}
+
+async function waQrSave() {
+  const sc = document.getElementById('wa-qr-f-shortcut');
+  const tx = document.getElementById('wa-qr-f-text');
+  const ct = document.getElementById('wa-qr-f-cat');
+  const err = document.getElementById('wa-qr-f-err');
+  const shortcut = sc ? String(sc.value || '').trim() : '';
+  const text = tx ? String(tx.value || '').trim() : '';
+  const category = ct ? String(ct.value || '').trim() : '';
+  const showErr = (m) => { if (err) err.textContent = m; else toast(m, 'error'); };
+  if (shortcut[0] !== '/') { showErr(__('Shortcut must start with /')); return; }
+  if (!text) { showErr(__('Reply text is required')); return; }
+  const dupe = _waQr.list.some((r) => String(r.id) !== String(_waQrEditing) &&
+    String(r.shortcut || '').toLowerCase() === shortcut.toLowerCase());
+  if (dupe) { showErr(__('Shortcut already exists')); return; }
+  const path = _waQrEditing ? '/api/wa-quick-replies/' + encodeURIComponent(_waQrEditing) : '/api/wa-quick-replies';
+  const r = await DbClient.fetch(path, {
+    method: _waQrEditing ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ shortcut, text, category })
+  });
+  if (!r || !r.ok) { showErr((r && r.error) || __('Could not save the reply')); return; }
+  closeModalShell();
+  toast(__('Reply saved'), 'success');
+  waQrLoad();
+}
+
+async function waQrDelete(id) {
+  if (!confirm(__('Delete this reply?'))) return;
+  const r = await DbClient.fetch('/api/wa-quick-replies/' + encodeURIComponent(id), { method: 'DELETE' });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not delete the reply'), 'error'); return; }
+  toast(__('Reply deleted'), 'success');
+  waQrLoad();
 }
 
 // ── Reply ───────────────────────────────────────────────────────────
@@ -1093,6 +1294,8 @@ async function _waVoiceFinish() {
 // ── Product share: photo + caption into the open chat ───────────
 // Selection survives re-renders and search: the Set is the truth.
 const _waShare = { sel: new Set(), q: '' };
+// Quick replies (Phase 2): the "/" picker above the composer.
+const _waQr = { list: [], open: false, q: '', idx: 0, start: 0, end: 0 };
 
 // The caption a customer receives: name, specs, then both prices —
 // the sale price without tax and with the invoice's own 14% VAT on
@@ -2367,6 +2570,21 @@ function renderWhatsApp(container) {
         </div>
         <div id="wa-esc-list" style="margin-top:6px;"></div>
       </div>
+      <div id="wa-qr-card" class="wa-camp-card">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="width:44px;height:44px;border-radius:50%;background:#128c4b;display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 44px;">${icon('message-circle')}</div>
+          <div style="flex:1;min-width:200px;text-align:start;">
+            <div style="font-size:15px;font-weight:700;color:var(--text-main,#1a241d);">${__('Quick replies')} <span id="wa-qr-count" style="font-size:12px;font-weight:600;color:var(--text-muted,#6b7c71);"></span></div>
+            <div style="font-size:12px;color:var(--text-muted,#6b7c71);margin-top:2px;">${__('Saved replies you can drop into any chat by typing /')}</div>
+          </div>
+          <button class="btn-primary" onclick="waQrOpenEditor()" style="padding:9px 16px;border-radius:8px;font-size:13px;cursor:pointer;">${__('Add reply')}</button>
+        </div>
+        <div style="margin-top:12px;">
+          <input id="wa-qr-search" type="text" dir="auto" autocomplete="off" placeholder="${__('Search replies...')}" oninput="waQrRenderPanel()"
+            style="width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--bg-gray,#f8faf9);color:var(--text-main,#1a241d);font-size:13px;outline:none;">
+        </div>
+        <div id="wa-qr-list" style="margin-top:6px;"></div>
+      </div>
       <div id="wa-biz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:18px 22px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-biz-body">${_waBizBody()}</div>
       </div>
@@ -2389,6 +2607,8 @@ function renderWhatsApp(container) {
   waCampaignsLoad();
   waAiLoadConfig();
   waEscLoad();
+  _waQrWire();
+  waQrLoad();
   waLocalLoad().then(_waLocalPaint).then(() => {
     _waInboxResyncOpen();
     // A chat requested from a bell click or the CRM while we were
