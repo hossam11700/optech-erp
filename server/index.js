@@ -182,6 +182,7 @@ app.use('/api/wa-local', require('./routes/wa-local'));
 app.use('/api/wa-local/campaigns', require('./routes/wa-campaign'));
 app.use('/api/wa-ai', require('./routes/wa-ai'));
 app.use('/api/wa-quick-replies', require('./routes/wa-quick-replies'));
+app.use('/api/wa-appointments', require('./routes/wa-appointments'));
 // Resume the linked device on boot: without this a restart silently
 // stops incoming messages until someone presses Start again.
 setTimeout(() => { try { require('./lib/wa-local').autoStart(); } catch (_) {} }, 2000);
