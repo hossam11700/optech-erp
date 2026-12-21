@@ -200,3 +200,25 @@ test('panel: appointments card, actions and SSE wiring', () => {
   assert.ok(waSrc.includes("__('No pending appointments')"), 'empty state');
   assert.ok(!/setInterval\(/.test(waSrc), 'SSE only — no polling');
 });
+
+test('css: appointment rows and kind chips with dark mode', () => {
+  assert.match(cssSrc, /\.wa-appt-row\s*\{/);
+  assert.match(cssSrc, /\.wa-appt-chip\s*\{/);
+  assert.ok(cssSrc.includes('body.dark-mode .wa-appt-row'), 'dark mode row');
+});
+
+test('i18n: every appointments string has Arabic', () => {
+  for (const key of [
+    'Appointments', 'Demos, visits and pickups the AI proposed — approve them to confirm',
+    'Approve', 'Reject', 'Reject reason (optional)', 'Confirm reject',
+    'No pending appointments', 'No upcoming appointments',
+    'Appointment approved', 'Appointment rejected', 'Appointment updated',
+    'Could not update the appointment', 'Demo', 'Visit', 'Pickup',
+    'Failed to send to the customer'
+  ]) {
+    assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
+  }
+  for (const key of ['Pending', 'Upcoming', 'Edit', 'Save', 'Cancel', 'Open chat']) {
+    assert.ok(i18nSrc.includes('"' + key + '":'), 'reused key missing: ' + key);
+  }
+});
