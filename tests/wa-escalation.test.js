@@ -243,5 +243,5 @@ test('gate UI: panel inside WhatsApp, SSE handler, bell deep-link, i18n, cache-b
   ]) {
     assert.ok(i18nSrc.includes('"' + key + '"'), 'missing Arabic for ' + key);
   }
-  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261220a/, 'whatsapp.js cache-busted for the gate');
+  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261221a/, 'whatsapp.js cache-busted for the gate');
 });

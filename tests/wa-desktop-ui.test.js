@@ -90,9 +90,9 @@ test('opening a chat expands the initial empty shell to desktop height', () => {
 
 test('desktop UI assets receive a fresh cache version', () => {
   for (const match of [
-    /modules\/whatsapp\.js\?v=20261220a/,
-    /css\/style\.css\?v=20261220a/,
+    /modules\/whatsapp\.js\?v=20261221a/,
+    /css\/style\.css\?v=20261221a/,
     /js\/icons\.js\?v=20261216a/,
-    /js\/i18n\.js\?v=20261220a/
+    /js\/i18n\.js\?v=20261221a/
   ]) assert.match(indexHtml, match);
 });
