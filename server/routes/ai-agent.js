@@ -117,6 +117,24 @@ const TOOL_DEFS = [
     }
   },
   {
+    name: 'propose_appointment',
+    desc: 'Propose a demo/visit/pickup appointment for owner approval (never confirms it)',
+    params: {
+      jid: 'string, required — the WhatsApp chat id from the CHAT line',
+      kind: 'string, required — demo | visit | pickup',
+      date: 'string, required — YYYY-MM-DD',
+      time: 'string, required — HH:MM',
+      address: 'string',
+      workType: 'string — visit: تركيب/صيانة/قياس',
+      orderRef: 'string — pickup order number',
+      items: 'string — pickup items summary',
+      branch: 'string — pickup branch',
+      product: 'string — demo product',
+      qty: 'string — demo quantity',
+      notes: 'string'
+    }
+  },
+  {
     name: 'add_customer',
     desc: 'Add a new customer to CRM. For MULTIPLE customers, pass each field as an array (e.g. name: ["name1","name2"])',
     params: {
@@ -456,6 +474,56 @@ function executeTool(tool, params, user) {
       activities.unshift(activity);
       if (activities.length > 100) activities.length = 100;
       return db.write().then(() => ({ ok: true, record: activity, summary: `Activity logged: ${activity.description}` }));
+    }
+
+    case 'propose_appointment': {
+      if (!canWriteCollection(user, 'wa_appointments')) {
+        return Promise.resolve({ ok: false, summary: 'Access denied: missing whatsapp permission.' });
+      }
+      const jid = String(params.jid || '').trim();
+      const kind = String(params.kind || '').trim();
+      const date = String(params.date || '').trim();
+      const time = String(params.time || '').trim();
+      if (!jid || !['demo', 'visit', 'pickup'].includes(kind) ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
+        return Promise.resolve({ ok: false, summary: 'propose_appointment needs jid, kind (demo|visit|pickup), date (YYYY-MM-DD) and time (HH:MM).' });
+      }
+      // The customer travels with the chat: match the CRM record by
+      // phone digits so the owner sees a name, not a jid.
+      const digits = jid.split('@')[0].replace(/\D/g, '');
+      const cust = (db.collection('customers') || []).find((c) => {
+        const p = String((c && c.phone) || '').replace(/\D/g, '');
+        return p.length >= 8 && (p === digits || p.endsWith(digits) || digits.endsWith(p));
+      });
+      const nowIso = new Date().toISOString();
+      const record = {
+        id: Date.now(),
+        // Server-forced: the model can never confirm a slot itself.
+        status: 'pending',
+        kind,
+        jid,
+        customerName: cust ? String(cust.name || '') : '',
+        phone: cust ? String(cust.phone || '') : digits,
+        date,
+        time,
+        address: String(params.address || ''),
+        workType: String(params.workType || ''),
+        orderRef: String(params.orderRef || ''),
+        items: String(params.items || ''),
+        branch: String(params.branch || ''),
+        product: String(params.product || ''),
+        qty: String(params.qty || ''),
+        notes: String(params.notes || ''),
+        proposal: { kind, date, time },
+        created: nowIso,
+        updated: nowIso
+      };
+      db.collection('wa_appointments').push(record);
+      return db.write().then(() => ({
+        ok: true,
+        record,
+        summary: 'Appointment proposed (pending): ' + kind + ' ' + date + ' ' + time + ' — awaiting owner approval'
+      }));
     }
 
     case 'add_customer': {

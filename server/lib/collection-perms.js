@@ -21,7 +21,8 @@ const COLLECTION_MODULE = {
   purchase_orders: 'purchase_orders',
   image_library: 'images',
   todos: 'dashboard',
-  dispatch_notes: 'dispatch_notes'
+  dispatch_notes: 'dispatch_notes',
+  wa_appointments: 'whatsapp'
 };
 
 // Roles with write rights regardless of module permissions (managers are
