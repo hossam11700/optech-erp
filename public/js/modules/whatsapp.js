@@ -1504,6 +1504,8 @@ function _waInboxEvent(d) {
   if (d && d.campaign) { _waCampEvent(d.campaign); return; }
   // Uncertainty-gate escalations ride the same stream too.
   if (d && d.escalation) { _waEscEvent(d.escalation); return; }
+  // Owner decisions on proposed appointments ride it as well.
+  if (d && d.appointment) { _waApptEvent(d.appointment); return; }
   if (!d) return;
   if (Array.isArray(d.avatars)) {
     for (const p of d.avatars) {
@@ -2475,6 +2477,134 @@ function _waEscEvent(d) {
   }
 }
 
+// ── Appointments (Phase 3) ──────────────────────────────────────
+// The agent proposes demo/visit/pickup slots; they park as pending
+// until the owner approves, edits or rejects them here. Approved
+// rows mirror into the CRM activities log.
+let _waAppt = { pending: [], upcoming: [], editing: '', rejecting: '' };
+
+async function waApptLoad() {
+  const r = await DbClient.fetch('/api/wa-appointments');
+  if (!r || !r.ok) return;
+  _waAppt.pending = Array.isArray(r.pending) ? r.pending : [];
+  _waAppt.upcoming = Array.isArray(r.upcoming) ? r.upcoming : [];
+  waApptRender();
+}
+
+function _waApptChip(kind) {
+  const label = kind === 'demo' ? __('Demo') : kind === 'visit' ? __('Visit') : __('Pickup');
+  const color = kind === 'demo' ? '#6a1b9a' : kind === 'visit' ? '#00695c' : '#ef6c00';
+  return `<span class="wa-appt-chip" style="background:${color};">${esc(label)}</span>`;
+}
+
+function _waApptWhen(a) {
+  return esc(String(a.date || '') + ' ' + String(a.time || ''));
+}
+
+function _waApptPendingRow(a) {
+  const id = String(a.id);
+  const editing = _waAppt.editing === id;
+  const rejecting = _waAppt.rejecting === id;
+  const detail = [a.address, a.workType, a.orderRef, a.items, a.branch, a.product, a.qty, a.notes].filter(Boolean).join(' — ');
+  return `<div class="wa-appt-row">
+    ${_waApptChip(a.kind)}
+    <strong style="font-size:13px;color:var(--text-main,#1a241d);">${esc(a.customerName || a.phone || '')}</strong>
+    <span style="font-size:12.5px;color:var(--text-muted,#6b7c71);">${_waApptWhen(a)}</span>
+    <span style="flex:1;"></span>
+    <button class="btn-primary" onclick="waApptApprove('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;">${__('Approve')}</button>
+    <button onclick="waApptEditToggle('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Edit')}</button>
+    <button onclick="waApptRejectToggle('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Reject')}</button>
+    ${detail ? `<div style="flex-basis:100%;font-size:12px;color:var(--text-muted,#6b7c71);">${esc(detail)}</div>` : ''}
+    ${editing ? `
+      <div style="flex-basis:100%;display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap;">
+        <input type="date" id="wa-appt-date-${id}" value="${esc(a.date || '')}" dir="ltr"
+          style="padding:7px 9px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;">
+        <input type="time" id="wa-appt-time-${id}" value="${esc(a.time || '')}" dir="ltr"
+          style="padding:7px 9px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;">
+        <button class="btn-primary" onclick="waApptEditSave('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;">${__('Save')}</button>
+        <button onclick="waApptEditCancel()" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Cancel')}</button>
+      </div>` : ''}
+    ${rejecting ? `
+      <div style="flex-basis:100%;display:flex;gap:8px;margin-top:8px;align-items:flex-start;">
+        <textarea id="wa-appt-note-${id}" rows="2" dir="auto" placeholder="${__('Reject reason (optional)')}"
+          style="flex:1;min-width:180px;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;resize:vertical;font-family:inherit;"></textarea>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button class="btn-primary" onclick="waApptReject('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;">${__('Confirm reject')}</button>
+          <button onclick="waApptRejectCancel()" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Cancel')}</button>
+        </div>
+      </div>` : ''}
+  </div>`;
+}
+
+function waApptRender() {
+  const badge = document.getElementById('wa-appt-badge');
+  const n = _waAppt.pending.length;
+  if (badge) {
+    badge.textContent = n ? String(n) : '';
+    badge.style.display = n ? 'inline-flex' : 'none';
+  }
+  const pend = document.getElementById('wa-appt-pending');
+  if (pend) {
+    const head = `<div style="font-size:12px;font-weight:700;color:var(--text-muted,#6b7c71);">${__('Pending')}</div>`;
+    pend.innerHTML = head + (_waAppt.pending.length
+      ? _waAppt.pending.map(_waApptPendingRow).join('')
+      : `<div style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:4px 0;">${__('No pending appointments')}</div>`);
+  }
+  const up = document.getElementById('wa-appt-upcoming');
+  if (up) {
+    const head = `<div style="font-size:12px;font-weight:700;color:var(--text-muted,#6b7c71);">${__('Upcoming')}</div>`;
+    up.innerHTML = head + (_waAppt.upcoming.length
+      ? _waAppt.upcoming.map((a) => `<div class="wa-appt-row">
+          ${_waApptChip(a.kind)}
+          <strong style="font-size:13px;color:var(--text-main,#1a241d);">${esc(a.customerName || a.phone || '')}</strong>
+          <span style="font-size:12.5px;color:var(--text-muted,#6b7c71);">${_waApptWhen(a)}</span>
+          <span style="flex:1;"></span>
+          <button onclick="waEscOpenChat('${String(a.jid || '')}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Open chat')}</button>
+        </div>`).join('')
+      : `<div style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:4px 0;">${__('No upcoming appointments')}</div>`);
+  }
+}
+
+function waApptEditToggle(id) { _waAppt.editing = String(id); _waAppt.rejecting = ''; waApptRender(); }
+function waApptEditCancel() { _waAppt.editing = ''; waApptRender(); }
+function waApptRejectToggle(id) { _waAppt.rejecting = String(id); _waAppt.editing = ''; waApptRender(); }
+function waApptRejectCancel() { _waAppt.rejecting = ''; waApptRender(); }
+
+async function waApptApprove(id) {
+  const r = await DbClient.fetch('/api/wa-appointments/' + encodeURIComponent(id) + '/approve', { method: 'POST' });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the appointment'), 'error'); return; }
+  toast(r.sent === false ? __('Failed to send to the customer') : __('Appointment approved'), r.sent === false ? 'warn' : 'success');
+  waApptLoad();
+}
+
+async function waApptReject(id) {
+  const ta = document.getElementById('wa-appt-note-' + id);
+  const note = ta ? String(ta.value || '').trim() : '';
+  const r = await DbClient.fetch('/api/wa-appointments/' + encodeURIComponent(id) + '/reject', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note })
+  });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the appointment'), 'error'); return; }
+  toast(r.sent === false ? __('Failed to send to the customer') : __('Appointment rejected'), r.sent === false ? 'warn' : 'success');
+  _waAppt.rejecting = '';
+  waApptLoad();
+}
+
+async function waApptEditSave(id) {
+  const d = document.getElementById('wa-appt-date-' + id);
+  const t = document.getElementById('wa-appt-time-' + id);
+  const r = await DbClient.fetch('/api/wa-appointments/' + encodeURIComponent(id), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ date: d ? d.value : '', time: t ? t.value : '' })
+  });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the appointment'), 'error'); return; }
+  _waAppt.editing = '';
+  toast(__('Appointment updated'), 'success');
+  waApptLoad();
+}
+
+// SSE: an appointment change rides the chat stream as { appointment }.
+function _waApptEvent() { waApptLoad(); }
+
 function renderWhatsApp(container) {
   container.innerHTML = `
     <div id="wa-inbox-wrap">
@@ -2585,6 +2715,18 @@ function renderWhatsApp(container) {
         </div>
         <div id="wa-qr-list" style="margin-top:6px;"></div>
       </div>
+      <div id="wa-appt-card" class="wa-camp-card">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="width:44px;height:44px;border-radius:50%;background:#6a1b9a;display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 44px;">${icon('calendar')}</div>
+          <div style="flex:1;min-width:200px;text-align:start;">
+            <div style="font-size:15px;font-weight:700;color:var(--text-main,#1a241d);">${__('Appointments')}</div>
+            <div style="font-size:12px;color:var(--text-muted,#6b7c71);margin-top:2px;">${__('Demos, visits and pickups the AI proposed — approve them to confirm')}</div>
+          </div>
+          <span id="wa-appt-badge" style="display:none;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#6a1b9a;color:#fff;font-size:12px;font-weight:700;align-items:center;justify-content:center;"></span>
+        </div>
+        <div id="wa-appt-pending" style="margin-top:6px;"></div>
+        <div id="wa-appt-upcoming" style="margin-top:12px;border-top:1px solid var(--border-color,#e2e8e4);padding-top:10px;"></div>
+      </div>
       <div id="wa-biz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:18px 22px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-biz-body">${_waBizBody()}</div>
       </div>
@@ -2609,6 +2751,7 @@ function renderWhatsApp(container) {
   waEscLoad();
   _waQrWire();
   waQrLoad();
+  waApptLoad();
   waLocalLoad().then(_waLocalPaint).then(() => {
     _waInboxResyncOpen();
     // A chat requested from a bell click or the CRM while we were

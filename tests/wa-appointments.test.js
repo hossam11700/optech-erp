@@ -184,3 +184,19 @@ test('lifecycle source: fixed Arabic templates, SSE emit, best-effort send, mirr
   assert.match(routeSrc, /acts\.length > 100/, 'mirror respects the 100-record activities cap');
   assert.match(routeSrc, /const EDITABLE = \['date', 'time', 'address', 'workType', 'orderRef', 'items', 'branch', 'product', 'qty', 'notes'\]/, 'status is not editable');
 });
+
+test('panel: appointments card, actions and SSE wiring', () => {
+  assert.ok(waSrc.includes('id="wa-appt-card"'), 'card exists');
+  assert.ok(waSrc.includes('id="wa-appt-badge"'), 'pending badge');
+  assert.ok(waSrc.includes('id="wa-appt-pending"'), 'pending list container');
+  assert.ok(waSrc.includes('id="wa-appt-upcoming"'), 'upcoming list container');
+  for (const fn of ['waApptLoad', 'waApptRender', 'waApptApprove', 'waApptReject', 'waApptEditSave', 'waApptEditToggle', 'waApptRejectToggle', '_waApptEvent']) {
+    assert.match(waSrc, new RegExp('function ' + fn + '\\('), fn + ' defined');
+  }
+  assert.match(waSrc, /function renderWhatsApp[\s\S]*?waApptLoad\(\)/, 'loads with the section');
+  assert.ok(waSrc.includes("if (d && d.appointment) { _waApptEvent(d.appointment); return; }"), 'SSE branch');
+  assert.ok(waSrc.includes("${__('Approve')}"), 'approve button');
+  assert.ok(waSrc.includes("${__('Confirm reject')}"), 'reject confirm button');
+  assert.ok(waSrc.includes("__('No pending appointments')"), 'empty state');
+  assert.ok(!/setInterval\(/.test(waSrc), 'SSE only — no polling');
+});
