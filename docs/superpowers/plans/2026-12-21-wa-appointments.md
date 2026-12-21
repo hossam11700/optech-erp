@@ -441,7 +441,7 @@ test('lifecycle: approve moves to upcoming and mirrors into CRM activities', asy
     assert.equal(list.data.pending.length, 0);
     assert.equal(list.data.upcoming.length, 1);
 
-    const data = await api(srv.baseUrl, 'GET', '/api/data', { token: tok });
+    const data = await api(srv.baseUrl, 'GET', '/api/db', { token: tok });
     const row = (data.data.activities || []).find((a) => String(a.appointmentId) === String(id));
     assert.ok(row, 'approved appointment mirrors into activities');
     assert.equal(row.type, 'appointment');
@@ -450,7 +450,7 @@ test('lifecycle: approve moves to upcoming and mirrors into CRM activities', asy
 
     const up = await api(srv.baseUrl, 'PUT', '/api/wa-appointments/' + id, { token: tok, body: { date: '2026-12-29', time: '12:30' } });
     assert.equal(up.status, 200);
-    const data2 = await api(srv.baseUrl, 'GET', '/api/data', { token: tok });
+    const data2 = await api(srv.baseUrl, 'GET', '/api/db', { token: tok });
     const row2 = (data2.data.activities || []).find((a) => String(a.appointmentId) === String(id));
     assert.equal(row2.date, '2026-12-29', 'the mirror follows the edit');
     assert.equal(row2.time, '12:30');

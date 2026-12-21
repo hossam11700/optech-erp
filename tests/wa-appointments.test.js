@@ -90,3 +90,97 @@ test('integration: the tool proposes a pending appointment; bad params are rejec
     assert.equal(list.data.pending[0].address, 'المنصورة');
   } finally { await srv.stop(); }
 });
+
+test('lifecycle: approve moves to upcoming and mirrors into CRM activities', async () => {
+  const srv = await startServer();
+  try {
+    const tok = (await login(srv, 'admin', '1234')).data.token;
+    const apply = await api(srv.baseUrl, 'POST', '/api/wa-ai/apply', {
+      token: tok,
+      body: { tool: 'propose_appointment', params: { jid: '201234567890@s.whatsapp.net', kind: 'visit', date: '2026-12-28', time: '11:00', address: 'الجيزة', workType: 'صيانة' } }
+    });
+    const id = apply.data.data.id;
+
+    const ap = await api(srv.baseUrl, 'POST', '/api/wa-appointments/' + id + '/approve', { token: tok, body: {} });
+    assert.equal(ap.status, 200);
+    assert.equal(ap.data.appointment.status, 'approved');
+    assert.equal(ap.data.sent, false, 'no live WhatsApp in tests — the send fails best-effort');
+
+    const list = await api(srv.baseUrl, 'GET', '/api/wa-appointments', { token: tok });
+    assert.equal(list.data.pending.length, 0);
+    assert.equal(list.data.upcoming.length, 1);
+
+    const data = await api(srv.baseUrl, 'GET', '/api/db', { token: tok });
+    const row = (data.data.activities || []).find((a) => String(a.appointmentId) === String(id));
+    assert.ok(row, 'approved appointment mirrors into activities');
+    assert.equal(row.type, 'appointment');
+    assert.equal(row.done, false);
+    assert.match(row.desc, /زيارة/, 'Arabic kind label in the CRM row');
+
+    const up = await api(srv.baseUrl, 'PUT', '/api/wa-appointments/' + id, { token: tok, body: { date: '2026-12-29', time: '12:30' } });
+    assert.equal(up.status, 200);
+    const data2 = await api(srv.baseUrl, 'GET', '/api/db', { token: tok });
+    const row2 = (data2.data.activities || []).find((a) => String(a.appointmentId) === String(id));
+    assert.equal(row2.date, '2026-12-29', 'the mirror follows the edit');
+    assert.equal(row2.time, '12:30');
+  } finally { await srv.stop(); }
+});
+
+test('lifecycle: reject notes, 404s, 409s and delete rules', async () => {
+  const srv = await startServer();
+  try {
+    const tok = (await login(srv, 'admin', '1234')).data.token;
+    const mk = async (kind, date) => {
+      const r = await api(srv.baseUrl, 'POST', '/api/wa-ai/apply', {
+        token: tok,
+        body: { tool: 'propose_appointment', params: { jid: '20111222333@s.whatsapp.net', kind: kind || 'pickup', date: date || '2026-12-30', time: '09:00', orderRef: 'ORD-9' } }
+      });
+      return r.data.data.id;
+    };
+
+    // 404s
+    assert.equal((await api(srv.baseUrl, 'POST', '/api/wa-appointments/999/approve', { token: tok, body: {} })).status, 404);
+    assert.equal((await api(srv.baseUrl, 'PUT', '/api/wa-appointments/999', { token: tok, body: { time: '10:00' } })).status, 404);
+    assert.equal((await api(srv.baseUrl, 'DELETE', '/api/wa-appointments/999', { token: tok })).status, 404);
+
+    // reject with an owner note
+    const a = await mk();
+    const rj = await api(srv.baseUrl, 'POST', '/api/wa-appointments/' + a + '/reject', { token: tok, body: { note: 'الخم مش متاح — السبت ١١ص؟' } });
+    assert.equal(rj.status, 200);
+    assert.equal(rj.data.appointment.status, 'rejected');
+    assert.equal(rj.data.appointment.ownerNote, 'الخم مش متاح — السبت ١١ص؟');
+    assert.equal(rj.data.sent, false);
+
+    // rejected rows are deletable
+    assert.equal((await api(srv.baseUrl, 'DELETE', '/api/wa-appointments/' + a, { token: tok })).status, 200);
+    const after = await api(srv.baseUrl, 'GET', '/api/wa-appointments', { token: tok });
+    assert.ok(!after.data.pending.some((x) => String(x.id) === String(a)), 'deleted row is gone');
+
+    // empty note → neutral fallback, then a second decision is a 409
+    const b = await mk('demo', '2026-12-31');
+    const rj2 = await api(srv.baseUrl, 'POST', '/api/wa-appointments/' + b + '/reject', { token: tok, body: {} });
+    assert.equal(rj2.data.appointment.ownerNote, '', 'empty note → server sends the neutral fallback');
+    assert.equal((await api(srv.baseUrl, 'POST', '/api/wa-appointments/' + b + '/approve', { token: tok, body: {} })).status, 409, 'already decided');
+
+    // approved rows are final: no reject, no delete — and PUT never flips status
+    const c = await mk('demo', '2027-01-02');
+    await api(srv.baseUrl, 'POST', '/api/wa-appointments/' + c + '/approve', { token: tok, body: {} });
+    assert.equal((await api(srv.baseUrl, 'POST', '/api/wa-appointments/' + c + '/reject', { token: tok, body: {} })).status, 409);
+    assert.equal((await api(srv.baseUrl, 'DELETE', '/api/wa-appointments/' + c, { token: tok })).status, 409, 'approved lives in CRM');
+    const put = await api(srv.baseUrl, 'PUT', '/api/wa-appointments/' + c, { token: tok, body: { status: 'rejected', time: '15:00' } });
+    assert.equal(put.status, 200);
+    assert.equal(put.data.appointment.status, 'approved', 'status in the body is ignored');
+    assert.equal(put.data.appointment.time, '15:00', 'editable fields still apply');
+  } finally { await srv.stop(); }
+});
+
+test('lifecycle source: fixed Arabic templates, SSE emit, best-effort send, mirror cap', () => {
+  assert.ok(routeSrc.includes('أكّدنا موعدك ✅'), 'approve template');
+  assert.ok(routeSrc.includes('الموعد ده مش متاح عندنا 😔'), 'neutral reject fallback');
+  assert.match(routeSrc, /emitChat\(\{\s*appointment:/, 'SSE payload');
+  assert.match(routeSrc, /try\s*\{\s*await waLocal\.sendText/, 'send happens after the decision, best-effort');
+  assert.match(routeSrc, /_syncActivity/, 'CRM mirror helper');
+  assert.match(routeSrc, /type: 'appointment'/);
+  assert.match(routeSrc, /acts\.length > 100/, 'mirror respects the 100-record activities cap');
+  assert.match(routeSrc, /const EDITABLE = \['date', 'time', 'address', 'workType', 'orderRef', 'items', 'branch', 'product', 'qty', 'notes'\]/, 'status is not editable');
+});
