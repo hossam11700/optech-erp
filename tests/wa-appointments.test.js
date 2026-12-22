@@ -241,3 +241,81 @@ test('pins: whatsapp.js, style.css and i18n.js bumped to 20261221a', () => {
     assert.ok(read('tests', f).includes('js\\/i18n\\.js\\?v=20261221a'), f + ' i18n pin bumped');
   }
 });
+
+// ── Phase 4: learning loop ─────────────────────────────────────
+// The owner's approve/reject decisions on the agent's proposals feed
+// back in two ways: an OWNER DECISIONS prompt block (this task) and a
+// server guard against re-proposing (next task). Prompt tests use the
+// createWaAi factory with an in-memory fake db — no server, no LLM.
+function fakeDb(extra) {
+  const cols = extra || {};
+  return {
+    collection: (name) => (cols[name] = cols[name] || []),
+    insert: async (name, rec) => { (cols[name] = cols[name] || []).push(rec); return rec; },
+    update: async (name, id, updates) => {
+      const col = cols[name] || [];
+      const idx = col.findIndex((r) => String(r.id) === String(id));
+      if (idx === -1) return null;
+      Object.assign(col[idx], updates, { id: col[idx].id });
+      return col[idx];
+    }
+  };
+}
+
+function makeAi(opts) {
+  const o = opts || {};
+  const { createWaAi } = require(path.join(ROOT, 'server', 'lib', 'wa-ai.js'));
+  const prompts = [];
+  const db = fakeDb(o.dbCols || {});
+  const ai = createWaAi({
+    db,
+    waLocal: {},
+    executeTool: async () => ({ ok: true, summary: 'done' }),
+    complete: async (messages) => {
+      prompts.push(messages);
+      return JSON.stringify({ reply: 'تمام يا فندم 🙏', action: null });
+    }
+  });
+  return { ai, prompts, db };
+}
+
+const LEARN_JID = '20199887766@s.whatsapp.net';
+
+test('prompt: OWNER DECISIONS block teaches rejections and booked slots', () => {
+  assert.ok(waAiSrc.includes('decisionsBlock'), 'helper exists');
+  assert.ok(waAiSrc.includes('OWNER DECISIONS (learned — never re-propose what the owner rejected; treat approved slots as booked facts)'), 'block header');
+  assert.ok(waAiSrc.includes('const decisions = decisionsBlock();'), 'block is computed once');
+  assert.ok(waAiSrc.includes("decisions ? 'OWNER DECISIONS"), 'element is conditional — absent when empty');
+});
+
+test('prompt: block appears only with decided rows (factory harness)', async () => {
+  const sys = async (dbCols) => {
+    const { ai, prompts } = makeAi({
+      dbCols: Object.assign({ wa_ai_config: [{ mode: 'suggest', systemPrompt: 'notes' }] }, dbCols)
+    });
+    await ai.suggestReply(LEARN_JID);
+    return prompts[0][0].content;
+  };
+
+  // no appointment rows at all → no block
+  let s = await sys({});
+  assert.ok(!s.includes('OWNER DECISIONS'), 'absent with no rows');
+
+  // pending is NOT a decision → still absent
+  s = await sys({ wa_appointments: [{ id: 1, status: 'pending', kind: 'demo', jid: LEARN_JID, date: '2027-01-10', time: '10:00' }] });
+  assert.ok(!s.includes('OWNER DECISIONS'), 'absent with pending-only rows');
+
+  // rejected → block with the raw kind, tuple and the owner's note
+  s = await sys({ wa_appointments: [{ id: 2, status: 'rejected', kind: 'demo', jid: LEARN_JID, customerName: 'Ahmed', date: '2027-01-10', time: '10:00', ownerNote: 'الخم مش متاح' }] });
+  assert.ok(s.includes('OWNER DECISIONS'), 'present with a rejected row');
+  assert.ok(s.includes('- REJECTED demo 2027-01-10 10:00 — Ahmed — note: الخم مش متاح'), 'exact rejected line');
+
+  // approved → booked fact wording
+  s = await sys({ wa_appointments: [{ id: 3, status: 'approved', kind: 'visit', jid: LEARN_JID, phone: '20111222333', date: '2027-01-12', time: '11:00' }] });
+  assert.ok(s.includes('- APPROVED visit 2027-01-12 11:00 — 20111222333 (already booked — state it as fact)'), 'exact approved line (phone fallback)');
+
+  // rejected without a note → no note segment
+  s = await sys({ wa_appointments: [{ id: 4, status: 'rejected', kind: 'pickup', jid: LEARN_JID, date: '2027-01-14', time: '09:00', ownerNote: '  ' }] });
+  assert.ok(s.includes('- REJECTED pickup 2027-01-14 09:00'), 'line without note');
+  assert.ok(!s.includes('note:'), 'empty note adds no segment');
+});

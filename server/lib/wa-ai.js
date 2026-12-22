@@ -110,6 +110,26 @@ function createWaAi({ db, waLocal, executeTool, complete }) {
     return rows.map((a) => `- Q: ${a.question}\n  A: ${a.answer}`).join('\n');
   }
 
+  // Owner decisions on the agent's own proposals — the learning loop:
+  // a rejection binds (never propose that slot again), an approval
+  // becomes a booked fact the model may state. Empty when undecided.
+  function decisionsBlock() {
+    const col = store.collection('wa_appointments');
+    const rows = (Array.isArray(col) ? col : [])
+      .filter((a) => a && (a.status === 'approved' || a.status === 'rejected'))
+      .slice(-20)
+      .reverse();
+    if (!rows.length) return '';
+    return rows.map((a) => {
+      const who = a.customerName || a.phone || a.jid || '';
+      if (a.status === 'rejected') {
+        const note = String(a.ownerNote || '').trim();
+        return `- REJECTED ${a.kind} ${a.date} ${a.time} — ${who}` + (note ? ` — note: ${note}` : '');
+      }
+      return `- APPROVED ${a.kind} ${a.date} ${a.time} — ${who} (already booked — state it as fact)`;
+    }).join('\n');
+  }
+
   // Owner-written quick replies — trusted text the model may quote.
   function quickRepliesBlock() {
     const col = store.collection('whatsapp_quick_replies') || [];
@@ -256,6 +276,7 @@ function createWaAi({ db, waLocal, executeTool, complete }) {
     const personLine = person
       ? `Name: ${person.name || ''}\nCompany: ${person.company || ''}\nLabels: ${(person.labels || []).join(', ') || 'none'}\nNotes: ${person.notes || ''}`
       : 'No CRM record for this number yet (a new contact).';
+    const decisions = decisionsBlock();
     const system = [
       'You are OPTECH WhatsApp sales assistant (Egyptian displays). Reply in short natural Egyptian Arabic, 1-3 lines, warm and professional.',
       cfg.systemPrompt ? 'Business notes: ' + cfg.systemPrompt : '',
@@ -264,6 +285,7 @@ function createWaAi({ db, waLocal, executeTool, complete }) {
       'CERTAINTY GATE: be 100% sure or escalate — never guess. You may only state commercial facts (price, stock, discount, dates, appointments, policies, order status) that come from the CUSTOMER RECORD, the PRODUCTS list, the APPROVED ANSWERS below, or the QUICK REPLIES below (quote them verbatim). Greetings and basic company info are allowed. When you are not sure: if the missing info is about the customer themselves (name, branch preference, contact details, quantities) output {"reply":"","action":null,"confident":false,"questionToCustomer":"<the exact question to ask the customer>"}; for anything else output {"reply":"","action":null,"confident":false,"question":"<the exact question the owner must answer>"}.',
       'Output ONLY JSON: {"reply":"...","action":null,"confident":true} — or the confident:false forms from the CERTAINTY GATE.',
       'APPROVED ANSWERS (owner-verified — the only trusted commercial source besides the data above):\n' + approvedBlock(),
+      decisions ? 'OWNER DECISIONS (learned — never re-propose what the owner rejected; treat approved slots as booked facts):\n' + decisions : '',
       'QUICK REPLIES (owner-written — trusted; quote them when they fit the customer question):\n' + quickRepliesBlock(),
       'PRODUCTS:\n' + products()
     ].filter(Boolean).join('\n\n');

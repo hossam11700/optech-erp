@@ -108,7 +108,8 @@ const LEARN_JID = '20199887766@s.whatsapp.net';
 test('prompt: OWNER DECISIONS block teaches rejections and booked slots', () => {
   assert.ok(waAiSrc.includes('decisionsBlock'), 'helper exists');
   assert.ok(waAiSrc.includes('OWNER DECISIONS (learned — never re-propose what the owner rejected; treat approved slots as booked facts)'), 'block header');
-  assert.ok(waAiSrc.includes('decisionsBlock() ?'), 'element is conditional — absent when empty');
+  assert.ok(waAiSrc.includes('const decisions = decisionsBlock();'), 'block is computed once');
+  assert.ok(waAiSrc.includes("decisions ? 'OWNER DECISIONS"), 'element is conditional — absent when empty');
 });
 
 test('prompt: block appears only with decided rows (factory harness)', async () => {
