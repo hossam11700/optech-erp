@@ -461,3 +461,11 @@ test('reminders: a failed send retries on the next pass', async () => {
   assert.ok(row.reminderSentAt, 'marked after success');
   assert.equal(sent.length, 1);
 });
+
+test('reminders route: single KIND_LABEL source and PUT clears the flag on date change', () => {
+  const remindSrc = read('server', 'lib', 'wa-remind.js');
+  assert.ok(routeSrc.includes('router.KIND_LABEL = KIND_LABEL'), 'exported for the scheduler');
+  assert.ok(!remindSrc.includes('معاينة'), 'the label map is not duplicated in the lib');
+  const put = routeSrc.slice(routeSrc.indexOf("router.put('/:id'"), routeSrc.indexOf("router.delete('/:id'"));
+  assert.match(put, /next\.date !== undefined && a\.reminderSentAt\) delete a\.reminderSentAt/, 'date change reopens the reminder');
+});

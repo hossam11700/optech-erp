@@ -164,6 +164,9 @@ router.put('/:id', requireWa, async (req, res) => {
     if (next.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(next.date)) _fail('date must be YYYY-MM-DD');
     if (next.time !== undefined && !/^\d{2}:\d{2}$/.test(next.time)) _fail('time must be HH:MM');
     Object.assign(a, next); // status is deliberately NOT editable
+    // A reminder that already went out names the OLD date — the new
+    // date must earn its own (Phase 5).
+    if (next.date !== undefined && a.reminderSentAt) delete a.reminderSentAt;
     a.updated = new Date().toISOString();
     if (a.status === 'approved') await _syncActivity(a, (req.user && req.user.username) || '');
     await db.setCollection(COLLECTION, list);
