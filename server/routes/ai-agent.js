@@ -488,6 +488,21 @@ function executeTool(tool, params, user) {
           !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time)) {
         return Promise.resolve({ ok: false, summary: 'propose_appointment needs jid, kind (demo|visit|pickup), date (YYYY-MM-DD) and time (HH:MM).' });
       }
+      // Learning loop (Phase 4): the owner's decisions bind this tool.
+      // An exact jid+kind+date+time that is still pending or was
+      // rejected is blocked; approved rows are taught by the prompt
+      // block instead and pass through.
+      const dup = (db.collection('wa_appointments') || []).find((r) =>
+        r && r.jid === jid && r.kind === kind && r.date === date && r.time === time &&
+        (r.status === 'pending' || r.status === 'rejected'));
+      if (dup) {
+        return Promise.resolve({
+          ok: false,
+          summary: dup.status === 'pending'
+            ? 'propose_appointment: this exact slot is already proposed and awaiting the owner decision — do not propose it again; tell the customer it is being confirmed.'
+            : 'propose_appointment: the owner rejected this exact slot — propose a different date/time instead.'
+        });
+      }
       // The customer travels with the chat: match the CRM record by
       // phone digits so the owner sees a name, not a jid.
       const digits = jid.split('@')[0].replace(/\D/g, '');

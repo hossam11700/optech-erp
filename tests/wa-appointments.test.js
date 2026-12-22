@@ -319,3 +319,66 @@ test('prompt: block appears only with decided rows (factory harness)', async () 
   assert.ok(s.includes('- REJECTED pickup 2027-01-14 09:00'), 'line without note');
   assert.ok(!s.includes('note:'), 'empty note adds no segment');
 });
+
+test('guard: exact pending/rejected tuple is blocked; a different tuple passes', async () => {
+  const srv = await startServer();
+  try {
+    const tok = (await login(srv, 'admin', '1234')).data.token;
+    const apply = (params) => api(srv.baseUrl, 'POST', '/api/wa-ai/apply', {
+      token: tok, body: { tool: 'propose_appointment', params }
+    });
+    const base = { jid: '20155667788@s.whatsapp.net', kind: 'demo', date: '2027-02-01', time: '10:00' };
+
+    const first = await apply(base);
+    assert.equal(first.data.ok, true, first.data.message);
+
+    // exact pending duplicate → blocked with the awaiting-decision summary
+    const dupPending = await apply(base);
+    assert.equal(dupPending.data.ok, false, 'exact pending tuple is blocked');
+    assert.ok(/already proposed and awaiting the owner decision/.test(dupPending.data.message), 'awaiting-decision wording');
+
+    // different date, same chat → allowed (exact-match only)
+    const other = await apply(Object.assign({}, base, { date: '2027-02-02' }));
+    assert.equal(other.data.ok, true, other.data.message);
+
+    // reject the first, then the exact tuple is blocked with the rejection summary
+    const list0 = await api(srv.baseUrl, 'GET', '/api/wa-appointments', { token: tok });
+    const row = list0.data.pending.find((r) => r.date === '2027-02-01');
+    await api(srv.baseUrl, 'POST', '/api/wa-appointments/' + row.id + '/reject', { token: tok, body: {} });
+    const dupRejected = await apply(base);
+    assert.equal(dupRejected.data.ok, false, 'exact rejected tuple is blocked');
+    assert.ok(/the owner rejected this exact slot/.test(dupRejected.data.message), 'rejection wording');
+
+    // no blocked call inserted a row: exactly the two allowed ones exist
+    const data = await api(srv.baseUrl, 'GET', '/api/db', { token: tok });
+    const rows = (data.data.wa_appointments || []).filter((r) => r.jid === base.jid);
+    assert.equal(rows.length, 2, 'blocked proposals inserted nothing');
+  } finally { await srv.stop(); }
+});
+
+test('guard: an approved exact tuple is allowed (prompt teaches it instead)', async () => {
+  const srv = await startServer();
+  try {
+    const tok = (await login(srv, 'admin', '1234')).data.token;
+    const params = { jid: '20144556677@s.whatsapp.net', kind: 'visit', date: '2027-02-05', time: '13:00' };
+    const first = await api(srv.baseUrl, 'POST', '/api/wa-ai/apply', {
+      token: tok, body: { tool: 'propose_appointment', params }
+    });
+    const id = first.data.data.id;
+    await api(srv.baseUrl, 'POST', '/api/wa-appointments/' + id + '/approve', { token: tok, body: {} });
+
+    const again = await api(srv.baseUrl, 'POST', '/api/wa-ai/apply', {
+      token: tok, body: { tool: 'propose_appointment', params }
+    });
+    assert.equal(again.data.ok, true, 'approved rows do not trigger the guard');
+  } finally { await srv.stop(); }
+});
+
+test('guard source: duplicate check is scoped to our case and pending||rejected', () => {
+  const ours = agentSrc.slice(agentSrc.indexOf("case 'propose_appointment'"), agentSrc.indexOf("case 'add_customer'"));
+  assert.ok(ours.length > 0, 'our switch case is found');
+  assert.match(ours, /r\.jid === jid && r\.kind === kind && r\.date === date && r\.time === time/, 'exact tuple match');
+  assert.match(ours, /r\.status === 'pending' \|\| r\.status === 'rejected'/, 'only pending and rejected bind');
+  assert.match(ours, /dup\.status === 'pending'/, 'summary depends on which state matched');
+  assert.ok(!/status === 'approved' \|\|/.test(ours), 'approved never triggers the guard');
+});
