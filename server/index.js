@@ -186,11 +186,15 @@ app.use('/api/wa-appointments', require('./routes/wa-appointments'));
 // Resume the linked device on boot: without this a restart silently
 // stops incoming messages until someone presses Start again.
 setTimeout(() => { try { require('./lib/wa-local').autoStart(); } catch (_) {} }, 2000);
+// Appointment reminders (Phase 5): evening-before sends run on this
+// tick; .unref() inside keeps it from holding the process open.
+setTimeout(() => { try { require('./lib/wa-remind').start(); } catch (_) {} }, 2000);
 // A restart (launchctl) delivers SIGTERM. `process.on('exit')` never runs
 // for a signal, so flush the chat store first — a debounced second of
 // updates would otherwise be lost on every restart.
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
+    try { require('./lib/wa-remind').stop(); } catch (_) {}
     try { require('./lib/wa-local').shutdown(); } catch (_) {}
     process.exit(0);
   });

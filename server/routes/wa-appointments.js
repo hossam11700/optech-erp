@@ -186,4 +186,6 @@ router.delete('/:id', requireWa, async (req, res) => {
   } catch (e) { _escError(res, e); }
 });
 
+// One label map: the reminder scheduler consumes it (no duplication).
+router.KIND_LABEL = KIND_LABEL;
 module.exports = router;

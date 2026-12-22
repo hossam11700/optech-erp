@@ -382,3 +382,82 @@ test('guard source: duplicate check is scoped to our case and pending||rejected'
   assert.match(ours, /dup\.status === 'pending'/, 'summary depends on which state matched');
   assert.ok(!/status === 'approved' \|\|/.test(ours), 'approved never triggers the guard');
 });
+
+// ── Phase 5: appointment reminders ─────────────────────────────
+// The server pings the customer the evening before (≥20:00 local) an
+// APPROVED appointment. Unit tests inject `now` — no timers, no
+// waiting. The label map lives in the route (router.KIND_LABEL).
+test('reminders: scheduler wired — interval, window, template, boot start/stop', () => {
+  const remindSrc = read('server', 'lib', 'wa-remind.js');
+  assert.match(remindSrc, /TICK_MS = 60000/, 'one-minute tick');
+  assert.match(remindSrc, /\.unref\(\)/, 'never holds the process open');
+  assert.match(remindSrc, /SEND_AFTER_HOUR = 20/, 'evening-before window');
+  assert.match(remindSrc, /getHours\(\) < SEND_AFTER_HOUR/, 'hour guard');
+  assert.match(remindSrc, /setDate\(t\.getDate\(\) \+ 1\)/, 'DST-safe local tomorrow');
+  assert.ok(remindSrc.includes('تذكير بموعدك غداً ✅'), 'fixed Arabic template');
+  assert.ok(serverIndex.includes("require('./lib/wa-remind').start()"), 'started on boot');
+  assert.ok(serverIndex.includes("require('./lib/wa-remind').stop()"), 'stopped on signal');
+});
+
+function _remindHarness(rows) {
+  const { createReminders } = require(path.join(ROOT, 'server', 'lib', 'wa-remind.js'));
+  const sent = [];
+  const db = fakeDb({ wa_appointments: rows });
+  db.write = async () => {};
+  const r = createReminders({ db, waLocal: { sendText: async (jid, text) => { sent.push([jid, text]); } } });
+  return { r, sent };
+}
+
+test('reminders: a due appointment is reminded exactly once', async () => {
+  const row = { id: 1, status: 'approved', jid: '20111223344@s.whatsapp.net', kind: 'visit', date: '2027-03-10', time: '11:00', address: 'الجيزة' };
+  const { r, sent } = _remindHarness([row]);
+
+  // now = 2027-03-09 20:30 local → the appointment is "tomorrow"
+  const now = new Date(2027, 2, 9, 20, 30);
+  assert.equal(await r.checkDue(now), 1, 'one reminder sent');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], row.jid, 'to the appointment chat');
+  assert.ok(sent[0][1].includes('تذكير بموعدك غداً ✅'), 'Arabic template');
+  assert.ok(sent[0][1].includes('زيارة'), 'kind label from the route');
+  assert.ok(sent[0][1].includes('الجيزة'), 'address segment appended');
+  assert.ok(row.reminderSentAt, 'flag set on success');
+
+  assert.equal(await r.checkDue(now), 0, 'second pass sends nothing');
+  assert.equal(sent.length, 1, 'idempotent');
+});
+
+test('reminders: nothing sends outside the due window', async () => {
+  const base = (over) => Object.assign({ id: 9, status: 'approved', jid: '20133445566@s.whatsapp.net', kind: 'demo', date: '2027-03-10', time: '10:00' }, over || {});
+  const run = async (rows, now) => {
+    const { r, sent } = _remindHarness(rows);
+    await r.checkDue(now);
+    return sent;
+  };
+  const evening = new Date(2027, 2, 9, 20, 30); // 20:30 the evening before
+  const beforeWindow = new Date(2027, 2, 9, 19, 59);
+  const sameDay = new Date(2027, 2, 10, 20, 30); // 20:30 ON appointment day — hour passes, date must not
+
+  assert.equal((await run([base({ status: 'pending' })], evening)).length, 0, 'pending never reminds');
+  assert.equal((await run([base({ status: 'rejected' })], evening)).length, 0, 'rejected never reminds');
+  assert.equal((await run([base()], sameDay)).length, 0, 'same-day → the approval message was the notice');
+  assert.equal((await run([base({ reminderSentAt: '2027-03-09T20:05:00.000Z' })], evening)).length, 0, 'already reminded');
+  assert.equal((await run([base()], beforeWindow)).length, 0, 'before 20:00 waits');
+  assert.equal((await run([base({ date: '2027-03-11' })], evening)).length, 0, 'day after tomorrow waits');
+});
+
+test('reminders: a failed send retries on the next pass', async () => {
+  const row = { id: 2, status: 'approved', jid: '20155667788@s.whatsapp.net', kind: 'demo', date: '2027-03-10', time: '09:00' };
+  const { createReminders } = require(path.join(ROOT, 'server', 'lib', 'wa-remind.js'));
+  const sent = [];
+  const db = fakeDb({ wa_appointments: [row] });
+  db.write = async () => {};
+  let fails = 1;
+  const r = createReminders({ db, waLocal: { sendText: async (jid, text) => { if (fails-- > 0) throw new Error('not connected'); sent.push(text); } } });
+  const now = new Date(2027, 2, 9, 21, 0);
+
+  assert.equal(await r.checkDue(now), 0, 'first pass fails to send');
+  assert.ok(!row.reminderSentAt, 'unmarked → the next tick retries');
+  assert.equal(await r.checkDue(now), 1, 'second pass succeeds');
+  assert.ok(row.reminderSentAt, 'marked after success');
+  assert.equal(sent.length, 1);
+});
