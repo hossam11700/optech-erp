@@ -29,7 +29,7 @@ function openInvoiceModal(existing){
       <div id="invoice-modal-card" class="inv-wiz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;">
         <div style="height:8px;background:linear-gradient(to right,#0b2414,#4CAF50);"></div>
         <div style="padding:15px 40px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:1px solid var(--border-color,#eee);">
-          <div><div style="color:#1A4325;font-size:21px;font-weight:700;margin-bottom:4px;">${__('Optech IT Solutions')}</div><div style="font-size:12px;color:var(--text-muted,#666);line-height:1.6;">${__('21/2 Oriana Mall, El Mokattam<br>Mokattam • 11693 • Cairo<br>+20 1121450646 • info@optech-eg.com')}</div></div>
+          <div><div style="color:#1A4325;font-size:21px;font-weight:700;margin-bottom:4px;">${__('Optech IT Solutions')}</div><div style="font-size:12px;color:var(--text-muted,#666);line-height:1.6;">${__('21/2 Oriana Mall, El Mokattam<br>Mokattam • 11693 • Cairo<br>+20 1121450646 • info@optech-eg.com<br>TAX ID: 623-715-449')}</div></div>
           <div style="text-align:center;"><div style="color:#1A4325;letter-spacing:4px;font-size:32px;font-weight:700;">${__('INVOICE')}</div></div>
           <div style="text-align:right;"><img src="optech-green-dot copy 2.png" alt="" style="width:80px;height:auto;" onerror="this.style.display='none'"></div>
         </div>

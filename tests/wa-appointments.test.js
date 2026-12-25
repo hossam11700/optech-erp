@@ -224,7 +224,7 @@ test('i18n: every appointments string has Arabic', () => {
 });
 
 test('pins: whatsapp.js, style.css and i18n.js bumped to 20261221a', () => {
-  assert.match(indexHtml, /js\/i18n\.js\?v=20261221a/);
+  assert.match(indexHtml, /js\/i18n\.js\?v=20261226a/);
   assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261221a/);
   assert.match(indexHtml, /css\/style\.css\?v=20261221a/);
   for (const f of [
@@ -238,7 +238,7 @@ test('pins: whatsapp.js, style.css and i18n.js bumped to 20261221a', () => {
     assert.ok(read('tests', f).includes('css\\/style\\.css\\?v=20261221a'), f + ' style pin bumped');
   }
   for (const f of ['ai-purchase-client.test.js', 'wa-message-actions.test.js', 'wa-desktop-ui.test.js', 'wa-inbox-ux.test.js', 'wa-labels.test.js']) {
-    assert.ok(read('tests', f).includes('js\\/i18n\\.js\\?v=20261221a'), f + ' i18n pin bumped');
+    assert.ok(read('tests', f).includes('js\\/i18n\\.js\\?v=20261226a'), f + ' i18n pin bumped');
   }
 });
 

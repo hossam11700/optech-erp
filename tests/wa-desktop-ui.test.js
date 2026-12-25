@@ -93,6 +93,6 @@ test('desktop UI assets receive a fresh cache version', () => {
     /modules\/whatsapp\.js\?v=20261221a/,
     /css\/style\.css\?v=20261221a/,
     /js\/icons\.js\?v=20261216a/,
-    /js\/i18n\.js\?v=20261221a/
+    /js\/i18n\.js\?v=20261226a/
   ]) assert.match(indexHtml, match);
 });

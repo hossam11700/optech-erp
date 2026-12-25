@@ -167,5 +167,5 @@ test('frontend: i18n and cache-busts', () => {
   }
   assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261221a/, 'whatsapp.js cache-busted');
   assert.match(indexHtml, /css\/style\.css\?v=20261221a/, 'style.css cache-busted');
-  assert.match(indexHtml, /js\/i18n\.js\?v=20261221a/, 'i18n.js cache-busted');
+  assert.match(indexHtml, /js\/i18n\.js\?v=20261226a/, 'i18n.js cache-busted');
 });

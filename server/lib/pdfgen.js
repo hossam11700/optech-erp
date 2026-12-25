@@ -213,8 +213,9 @@ function genPDF(data) {
   text(0, yy, 18, 'OPTECH IT SOLUTIONS', true);
   text(0, yy + 7, 8, '21/2 Oriana Mall, El Mokattam, Cairo');
   text(0, yy + 11, 8, '+20 1121450646  |  info@optech-eg.com');
+  text(0, yy + 15, 8, 'TAX ID: 623-715-449');
   text(CONTENT_W - measure(data.title, 24), yy, 24, data.title, true);
-  yy += 16;
+  yy += 20;
   line(0, yy, CONTENT_W, yy);
   yy += 4;
   for (const [k, v] of Object.entries(data.meta || {})) {

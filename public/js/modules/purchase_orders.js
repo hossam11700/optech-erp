@@ -89,7 +89,7 @@ function openPOModal(existing) {
       <div id="po-modal-card" class="inv-wiz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#ccc);box-shadow:0 0 20px rgba(0,0,0,.15);font-family:'Segoe UI',Tahoma,sans-serif;color:var(--text-color,#333);overflow:hidden;">
         <div style="height:8px;background:linear-gradient(to right,#0b2414,#2E7D32);"></div>
         <div style="padding:14px 36px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;border-bottom:1px solid var(--border-color,#eee);">
-          <div><div style="color:#1A4325;font-size:20px;font-weight:700;margin-bottom:3px;">${__('Optech IT Solutions')}</div><div style="font-size:11px;color:var(--text-muted,#666);">+20 1121450646 • info@optech-eg.com</div></div>
+          <div><div style="color:#1A4325;font-size:20px;font-weight:700;margin-bottom:3px;">${__('Optech IT Solutions')}</div><div style="font-size:11px;color:var(--text-muted,#666);">${__('+20 1121450646 • info@optech-eg.com • TAX ID: 623-715-449')}</div></div>
           <div style="text-align:center;"><div style="color:#1A4325;letter-spacing:5px;font-size:30px;font-weight:700;">${__('PURCHASE ORDER')}</div></div>
           <div style="text-align:right;"><img src="optech-green-dot copy 2.png" alt="" style="width:80px;height:auto;" onerror="this.style.display='none'"></div>
         </div>
@@ -213,7 +213,7 @@ function openPOModal(existing) {
         <div class="inv-step inv-step-3 no-print" style="padding:14px 36px 10px;display:flex;justify-content:space-between;align-items:flex-end;border-top:1px solid var(--border-color,#eee);">
           <div style="width:55%;font-size:11px;color:var(--text-muted,#666);">
             <p>${__('If you have any questions about this purchase order, please contact')}</p>
-            <p style="margin-top:2px;"><strong style="color:#1A4325;">${__('Optech IT Solutions')}</strong> — +20 1121450646 — info@optech-eg.com</p>
+            <p style="margin-top:2px;"><strong style="color:#1A4325;">${__('Optech IT Solutions')}</strong> — +20 1121450646 — info@optech-eg.com — TAX ID: 623-715-449</p>
           </div>
           <div style="text-align:center;">
             <img src="optech_stamp.png" alt="${__('Stamp')}" style="width:80px;height:80px;object-fit:contain;display:block;margin:0 auto 4px;" onerror="this.style.display='none'">
@@ -225,7 +225,7 @@ function openPOModal(existing) {
           </div>
         </div>
         <div style="text-align:center;padding:6px 36px 12px;font-size:10px;color:var(--text-muted,#999);border-top:1px solid var(--border-color,#eee);">
-          ${__('OPTECH IT Solutions — 21/2 Oriana Mall, Al-Mokattam, Cairo — +20 1121450646 — info@optech-eg.com')}
+          ${__('OPTECH IT Solutions — 21/2 Oriana Mall, Al-Mokattam, Cairo — +20 1121450646 — info@optech-eg.com — TAX ID: 623-715-449')}
         </div>
       </div>
     </div>`);
