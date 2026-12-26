@@ -58,7 +58,7 @@ test('sidebar: the two new strings have Arabic', () => {
   assert.ok(i18nSrc.includes('"Expand sidebar"'), 'missing Arabic for Expand sidebar');
 });
 
-test('sidebar: style.css cache-bust pin moved to 20261221a, main.js stays at 20261219a', () => {
+test('sidebar: style.css cache-bust pin moved to 20261221a, main.js at 20261226b', () => {
   assert.match(html, /css\/style\.css\?v=20261221a/, 'style.css pin bumped');
-  assert.match(html, /js\/main\.js\?v=20261219a/, 'main.js pin unchanged');
+  assert.match(html, /js\/main\.js\?v=20261226b/, 'main.js pin moved for the quotation send gate');
 });

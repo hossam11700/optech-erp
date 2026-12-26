@@ -57,7 +57,7 @@ test('server: worker, manager and routes are gone and unmounted', () => {
   assert.ok(!serverIndex.includes('linked-device-manager'), 'no manager import');
 });
 
-test('invoice/quotation WhatsApp buttons open WhatsApp Web', () => {
+test('invoice WhatsApp buttons open WhatsApp Web; quotation sends are gated', () => {
   // sendWhatsApp(phone, type, id) in main.js: builds a prefilled chat link
   // instead of fetching a PDF and sharing it.
   const fn = mainSrc.slice(mainSrc.indexOf('function sendWhatsApp'));
@@ -65,10 +65,13 @@ test('invoice/quotation WhatsApp buttons open WhatsApp Web', () => {
   assert.match(body, /web\.whatsapp\.com\/send/, 'sendWhatsApp must open a WhatsApp Web chat');
   assert.ok(!body.includes('/api/whatsapp'), 'sendWhatsApp must not call the removed API');
 
-  // The quotation post-save flow: no linked-device PDF push, no inbox jump.
+  // The quotation post-save flow: no linked-device PDF push, no inbox jump,
+  // and no direct WhatsApp Web open — Phase 6 queues the send for owner
+  // approval through the gated route instead.
   assert.ok(!quotationsSrc.includes('/api/whatsapp/'), 'quotations must not post to /api/whatsapp');
   assert.ok(!quotationsSrc.includes('_waSelectConv'), 'quotations must not jump into the removed inbox');
-  assert.match(quotationsSrc, /web\.whatsapp\.com\/send/, 'quotation flow must open WhatsApp Web');
+  assert.match(quotationsSrc, /\/api\/wa-quotation-sends/, 'quotation flow queues a gated send');
+  assert.ok(!quotationsSrc.includes('web.whatsapp.com/send'), 'quotation flow never opens WhatsApp Web directly');
 });
 
 test('index.html: module stylesheet dropped, script cache-busted', () => {

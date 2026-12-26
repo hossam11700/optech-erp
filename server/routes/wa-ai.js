@@ -42,8 +42,12 @@ router.post('/apply', requireWa, async (req, res) => {
   const { tool, params } = req.body || {};
   if (!tool) return res.status(400).json({ ok: false, error: 'tool is required' });
   try {
-    const result = await aiAgent.executeTool(tool, params || {}, req.user);
-    res.json({ ok: result.ok !== false, message: result.summary, data: result.data || result.record });
+    const jid = String((req.body && req.body.jid) || (params && params.jid) || '').trim();
+    const result = await aiAgent.executeTool(tool, params || {}, req.user, jid ? { jid } : {});
+    const payload = { ok: result.ok !== false, message: result.summary, data: result.data || result.record };
+    // Phase 6: the add_quotation chain parks a pending send here.
+    if (result.quotationSend) payload.quotationSend = result.quotationSend;
+    res.json(payload);
   } catch (e) {
     res.status(400).json({ ok: false, error: e.message });
   }

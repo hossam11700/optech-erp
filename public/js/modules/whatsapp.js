@@ -1506,6 +1506,8 @@ function _waInboxEvent(d) {
   if (d && d.escalation) { _waEscEvent(d.escalation); return; }
   // Owner decisions on proposed appointments ride it as well.
   if (d && d.appointment) { _waApptEvent(d.appointment); return; }
+  // Owner decisions on quotation sends ride it too (Phase 6 gate).
+  if (d && d.quotationSend) { _waQsEvent(d.quotationSend); return; }
   if (!d) return;
   if (Array.isArray(d.avatars)) {
     for (const p of d.avatars) {
@@ -2374,13 +2376,14 @@ async function waAiApply() {
   const action = _waAi.action;
   const r = await DbClient.fetch('/api/wa-ai/apply', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tool: action.tool, params: action.params || {} })
+    body: JSON.stringify({ tool: action.tool, params: action.params || {}, jid: _waInbox.jid || '' })
   });
   if (!r || !r.ok) { toast((r && r.error) || __('Action failed'), 'error'); return; }
-  toast(r.message || __('Action applied'), 'success');
+  toast(r.quotationSend ? __('Quotation send queued for owner approval') : (r.message || __('Action applied')), 'success');
   _waAiDismissAction();
   if (typeof loadCollection === 'function') loadCollection('leads');
   if (typeof loadCollection === 'function') loadCollection('quotations');
+  waQsLoad();
 }
 
 // ── Agent escalations (uncertainty gate) ────────────────────────
@@ -2605,6 +2608,160 @@ async function waApptEditSave(id) {
 // SSE: an appointment change rides the chat stream as { appointment }.
 function _waApptEvent() { waApptLoad(); }
 
+// ── Quotation sends (Phase 6) ──────────────────────────────────
+// No quotation reaches a customer until the owner approves the send
+// here. Approve sends immediately (Arabic summary or PDF); Edit works
+// before the decision; Reject sends nothing; a failed send stays
+// approved with Retry. SSE only — no polling.
+let _waQs = { pending: [], decided: [], editing: '', rejecting: '', showing: '' };
+
+async function waQsLoad() {
+  const r = await DbClient.fetch('/api/wa-quotation-sends');
+  if (!r || !r.ok) return;
+  _waQs.pending = Array.isArray(r.pending) ? r.pending : [];
+  _waQs.decided = Array.isArray(r.decided) ? r.decided : [];
+  waQsRender();
+}
+
+function _waQsTypeChip(type) {
+  const pdf = type === 'pdf';
+  return `<span class="wa-appt-chip" style="background:${pdf ? '#c62828' : '#128c4b'};">${esc(pdf ? __('PDF') : __('Text'))}</span>`;
+}
+
+function _waQsStatusChip(s) {
+  if (s.status === 'rejected') return `<span class="wa-appt-chip" style="background:#6b7c71;">${esc(__('Rejected'))}</span>`;
+  if (s.sent === false) return `<span class="wa-appt-chip" style="background:#c62828;">${esc(__('Not sent'))}</span>`;
+  return `<span class="wa-appt-chip" style="background:#2e7d32;">${esc(__('Sent'))}</span>`;
+}
+
+function _waQsPendingRow(s) {
+  const id = String(s.id);
+  const editing = _waQs.editing === id;
+  const rejecting = _waQs.rejecting === id;
+  const showing = _waQs.showing === id;
+  return `<div class="wa-appt-row">
+    ${_waQsTypeChip(s.sendType)}
+    <strong style="font-size:13px;color:var(--text-main,#1a241d);">${esc(s.customerName || s.phone || '')}</strong>
+    <span style="font-size:12.5px;color:var(--text-muted,#6b7c71);">#${esc(String(s.quotationId || ''))} · ${esc(String(s.phone || ''))}</span>
+    <span style="flex:1;"></span>
+    <button class="btn-primary" onclick="waQsApprove('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;">${__('Approve')}</button>
+    <button onclick="waQsEditToggle('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Edit')}</button>
+    <button onclick="waQsRejectToggle('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Reject')}</button>
+    <button onclick="waQsPreviewToggle('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${esc(showing ? __('Hide message') : __('Message preview'))}</button>
+    ${showing ? `<div style="flex-basis:100%;font-size:12px;color:var(--text-main,#1a241d);white-space:pre-wrap;background:var(--bg-gray,#f8faf9);border:1px solid var(--border-color,#e2e8e4);border-radius:8px;padding:9px 11px;margin-top:6px;">${esc(String(s.messageText || ''))}</div>` : ''}
+    ${editing ? `
+      <div style="flex-basis:100%;display:flex;gap:8px;margin-top:8px;align-items:flex-start;flex-wrap:wrap;">
+        <select id="wa-qs-type-${id}" style="padding:7px 9px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;">
+          <option value="text"${s.sendType !== 'pdf' ? ' selected' : ''}>${esc(__('Text'))}</option>
+          <option value="pdf"${s.sendType === 'pdf' ? ' selected' : ''}>${esc(__('PDF'))}</option>
+        </select>
+        <input id="wa-qs-phone-${id}" type="tel" dir="ltr" value="${esc(String(s.phone || ''))}" placeholder="${esc(__('Client phone number'))}"
+          style="padding:7px 9px;border:1px solid var(--border-color,#e2e8e4);border-radius:7px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;">
+        <textarea id="wa-qs-msg-${id}" rows="4" dir="auto"
+          style="flex:1;min-width:200px;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;resize:vertical;font-family:inherit;">${esc(String(s.messageText || ''))}</textarea>
+        <div style="display:flex;gap:6px;">
+          <button class="btn-primary" onclick="waQsEditSave('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;">${__('Save')}</button>
+          <button onclick="waQsEditCancel()" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Cancel')}</button>
+        </div>
+      </div>` : ''}
+    ${rejecting ? `
+      <div style="flex-basis:100%;display:flex;gap:8px;margin-top:8px;align-items:flex-start;">
+        <textarea id="wa-qs-note-${id}" rows="2" dir="auto" placeholder="${esc(__('Reject reason (optional)'))}"
+          style="flex:1;min-width:180px;padding:8px 10px;border:1px solid var(--border-color,#e2e8e4);border-radius:8px;background:var(--card-bg,#fff);color:var(--text-main,#1a241d);font-size:12.5px;resize:vertical;font-family:inherit;"></textarea>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button class="btn-primary" onclick="waQsReject('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;">${__('Confirm reject')}</button>
+          <button onclick="waQsRejectCancel()" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Cancel')}</button>
+        </div>
+      </div>` : ''}
+  </div>`;
+}
+
+function _waQsDecidedRow(s) {
+  const id = String(s.id);
+  const retry = s.status === 'approved' && s.sent === false;
+  return `<div class="wa-appt-row">
+    ${_waQsTypeChip(s.sendType)}
+    ${_waQsStatusChip(s)}
+    <strong style="font-size:13px;color:var(--text-main,#1a241d);">${esc(s.customerName || s.phone || '')}</strong>
+    <span style="font-size:12.5px;color:var(--text-muted,#6b7c71);">#${esc(String(s.quotationId || ''))}</span>
+    <span style="flex:1;"></span>
+    ${retry ? `<button class="btn-primary" onclick="waQsRetry('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;">${__('Retry sending')}</button>` : ''}
+    <button onclick="waEscOpenChat('${esc(String(s.jid || ''))}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Open chat')}</button>
+  </div>`;
+}
+
+function waQsRender() {
+  const badge = document.getElementById('wa-qs-badge');
+  const n = _waQs.pending.length;
+  if (badge) {
+    badge.textContent = n ? String(n) : '';
+    badge.style.display = n ? 'inline-flex' : 'none';
+  }
+  const pend = document.getElementById('wa-qs-pending');
+  if (pend) {
+    const head = `<div style="font-size:12px;font-weight:700;color:var(--text-muted,#6b7c71);">${__('Pending')}</div>`;
+    pend.innerHTML = head + (_waQs.pending.length
+      ? _waQs.pending.map(_waQsPendingRow).join('')
+      : `<div style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:4px 0;">${__('No pending quotation sends')}</div>`);
+  }
+  const rec = document.getElementById('wa-qs-recent');
+  if (rec) {
+    const head = `<div style="font-size:12px;font-weight:700;color:var(--text-muted,#6b7c71);">${__('Recent')}</div>`;
+    rec.innerHTML = head + (_waQs.decided.length
+      ? _waQs.decided.map(_waQsDecidedRow).join('')
+      : `<div style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:4px 0;">${__('No recent quotation sends')}</div>`);
+  }
+}
+
+function waQsPreviewToggle(id) { _waQs.showing = _waQs.showing === String(id) ? '' : String(id); waQsRender(); }
+function waQsEditToggle(id) { _waQs.editing = String(id); _waQs.rejecting = ''; waQsRender(); }
+function waQsEditCancel() { _waQs.editing = ''; waQsRender(); }
+function waQsRejectToggle(id) { _waQs.rejecting = String(id); _waQs.editing = ''; waQsRender(); }
+function waQsRejectCancel() { _waQs.rejecting = ''; waQsRender(); }
+
+async function waQsApprove(id) {
+  const r = await DbClient.fetch('/api/wa-quotation-sends/' + encodeURIComponent(id) + '/approve', { method: 'POST' });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the quotation send'), 'error'); return; }
+  toast(r.sent === false ? __('Failed to send to the customer') : __('Quotation send approved'), r.sent === false ? 'warn' : 'success');
+  waQsLoad();
+}
+
+async function waQsReject(id) {
+  const ta = document.getElementById('wa-qs-note-' + id);
+  const note = ta ? String(ta.value || '').trim() : '';
+  const r = await DbClient.fetch('/api/wa-quotation-sends/' + encodeURIComponent(id) + '/reject', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note })
+  });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the quotation send'), 'error'); return; }
+  toast(__('Quotation send rejected'), 'success');
+  _waQs.rejecting = '';
+  waQsLoad();
+}
+
+async function waQsEditSave(id) {
+  const t = document.getElementById('wa-qs-type-' + id);
+  const p = document.getElementById('wa-qs-phone-' + id);
+  const m = document.getElementById('wa-qs-msg-' + id);
+  const r = await DbClient.fetch('/api/wa-quotation-sends/' + encodeURIComponent(id), {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sendType: t ? t.value : 'text', phone: p ? p.value : '', messageText: m ? m.value : '' })
+  });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the quotation send'), 'error'); return; }
+  _waQs.editing = '';
+  toast(__('Quotation send updated'), 'success');
+  waQsLoad();
+}
+
+async function waQsRetry(id) {
+  const r = await DbClient.fetch('/api/wa-quotation-sends/' + encodeURIComponent(id) + '/retry', { method: 'POST' });
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the quotation send'), 'error'); return; }
+  toast(r.sent === false ? __('Failed to send to the customer') : __('Sent'), r.sent === false ? 'warn' : 'success');
+  waQsLoad();
+}
+
+// SSE: a quotation-send change rides the chat stream as { quotationSend }.
+function _waQsEvent(d) { waQsLoad(); }
+
 function renderWhatsApp(container) {
   container.innerHTML = `
     <div id="wa-inbox-wrap">
@@ -2727,6 +2884,18 @@ function renderWhatsApp(container) {
         <div id="wa-appt-pending" style="margin-top:6px;"></div>
         <div id="wa-appt-upcoming" style="margin-top:12px;border-top:1px solid var(--border-color,#e2e8e4);padding-top:10px;"></div>
       </div>
+      <div id="wa-qs-card" class="wa-camp-card">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="width:44px;height:44px;border-radius:50%;background:#128c4b;display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 44px;">${icon('document')}</div>
+          <div style="flex:1;min-width:200px;text-align:start;">
+            <div style="font-size:15px;font-weight:700;color:var(--text-main,#1a241d);">${__('Quotation sends')}</div>
+            <div style="font-size:12px;color:var(--text-muted,#6b7c71);margin-top:2px;">${__('Quotations waiting for your approval before they reach the customer')}</div>
+          </div>
+          <span id="wa-qs-badge" style="display:none;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#128c4b;color:#fff;font-size:12px;font-weight:700;align-items:center;justify-content:center;"></span>
+        </div>
+        <div id="wa-qs-pending" style="margin-top:6px;"></div>
+        <div id="wa-qs-recent" style="margin-top:12px;border-top:1px solid var(--border-color,#e2e8e4);padding-top:10px;"></div>
+      </div>
       <div id="wa-biz-card" style="background:var(--card-bg,#fff);border:1px solid var(--border-color,#e2e8e4);border-radius:14px;padding:18px 22px;box-shadow:0 6px 24px rgba(0,0,0,.08);margin-bottom:20px;">
         <div id="wa-biz-body">${_waBizBody()}</div>
       </div>
@@ -2752,6 +2921,7 @@ function renderWhatsApp(container) {
   _waQrWire();
   waQrLoad();
   waApptLoad();
+  waQsLoad();
   waLocalLoad().then(_waLocalPaint).then(() => {
     _waInboxResyncOpen();
     // A chat requested from a bell click or the CRM while we were

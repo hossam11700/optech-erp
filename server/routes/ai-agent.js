@@ -4,6 +4,7 @@ const rateLimit = require('express-rate-limit');
 const config = require('../config');
 const logger = require('../lib/logger');
 const db = require('../lib/db');
+const quotationSends = require('./wa-quotation-sends');
 const { moduleFor, canWriteCollection } = require('../lib/collection-perms');
 const { requireAuth, requireAdmin } = require('../middleware/requireAuth');
 const { csvCell } = require('../lib/csv');
@@ -132,6 +133,17 @@ const TOOL_DEFS = [
       product: 'string — demo product',
       qty: 'string — demo quantity',
       notes: 'string'
+    }
+  },
+  {
+    name: 'propose_quotation_send',
+    desc: 'Queue a quotation to be sent to the customer on WhatsApp — waits for owner approval, never sends directly',
+    params: {
+      quotationId: 'string, required — the quotation id (e.g. QUO-260001)',
+      sendType: 'string — text (default) | pdf',
+      jid: 'string — the WhatsApp chat id from the CHAT line',
+      phone: 'string — customer phone override',
+      messageText: 'string — custom message text (defaults to the Arabic summary)'
     }
   },
   {
@@ -307,7 +319,7 @@ Respond ONLY with a JSON object in this exact format (no markdown). REMEMBER: su
 `;
 }
 
-function executeTool(tool, params, user) {
+function executeTool(tool, params, user, ctx) {
   switch (tool) {
     case 'add_invoice': {
       if (!canWriteCollection(user, 'invoices')) {
@@ -404,10 +416,20 @@ function executeTool(tool, params, user) {
           invAdded++;
         }
       }
-      return db.write().then(() => {
+      return db.write().then(async () => {
         let summary = `Quotation created for ${record.client}, total EGP ${total.toFixed(2)}`;
         if (invAdded) summary += ` | ${invAdded} item(s) auto-added to inventory`;
-        return { ok: true, record, summary };
+        // Phase 6 send gate: a chat-driven quotation parks a pending
+        // send for the owner to approve. A duplicate or a phone-less
+        // quotation never blocks the save.
+        let quotationSend = null;
+        if (ctx && ctx.jid) {
+          try {
+            const r = await quotationSends.createPending({ quotationId: record.id, jid: ctx.jid });
+            quotationSend = r && r.send ? r.send : null;
+          } catch (_) { /* queue failure never blocks the quotation */ }
+        }
+        return { ok: true, record, summary, quotationSend };
       });
     }
 
@@ -539,6 +561,29 @@ function executeTool(tool, params, user) {
         record,
         summary: 'Appointment proposed (pending): ' + kind + ' ' + date + ' ' + time + ' — awaiting owner approval'
       }));
+    }
+
+    case 'propose_quotation_send': {
+      if (!canWriteCollection(user, 'wa_quotation_sends')) {
+        return Promise.resolve({ ok: false, summary: 'Access denied: missing whatsapp permission.' });
+      }
+      const p = params || {};
+      const quotationId = String(p.quotationId || '').trim();
+      if (!quotationId) {
+        return Promise.resolve({ ok: false, summary: 'propose_quotation_send needs quotationId.' });
+      }
+      const jid = String(p.jid || (ctx && ctx.jid) || '').trim();
+      return quotationSends.createPending({
+        quotationId,
+        sendType: p.sendType === 'pdf' ? 'pdf' : 'text',
+        jid,
+        phone: p.phone || '',
+        messageText: p.messageText || ''
+      }).then((r) => ({
+        ok: true,
+        quotationSend: r.send,
+        summary: 'Quotation send queued for owner approval (pending): #' + r.send.quotationId + ' — ' + r.send.sendType
+      })).catch((e) => ({ ok: false, summary: e.message }));
     }
 
     case 'add_customer': {

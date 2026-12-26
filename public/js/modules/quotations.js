@@ -190,9 +190,8 @@ function qCloseDoneSheet(){
     document.body.style.overflow=''; // the modal shell is already closed here
 }
 function qDoneWhatsApp(){
-    const rec=db.quotations.find(x=>x.id===qDoneId)||{phone:''};
     qCloseDoneSheet();
-    sendWhatsApp(rec.phone,'Quotation',qDoneId);
+    qProposeSend(qDoneId,'text');
 }
 function qDonePDF(){
     qCloseDoneSheet();
@@ -231,40 +230,41 @@ function duplicateQuotation(id){const orig=db.quotations.find(x=>x.id===id);if(!
 
 async function downloadQuotationPDF(id){await _downloadDocPDF('quotation', id, 'quotation.pdf');}
 
+// ═══ Send gate (Phase 6): no quotation reaches a customer until the owner approves ═══
+// Every send entry point (modal, done sheet, table row text, table row PDF)
+// queues a pending row; the owner Approves it in the WhatsApp section card.
+async function qProposeSend(id, sendType){
+    const qid=String(id||'');
+    const rec=(typeof db!=='undefined'&&db.quotations)?db.quotations.find(x=>String(x.id)===qid):null;
+    const phone=(rec&&rec.phone||'').replace(/[^0-9]/g,'');
+    if(!phone){toast(__('No phone number for this client — add it first'),'warn');return;}
+    const r=await DbClient.fetch('/api/wa-quotation-sends',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({quotationId:qid,sendType:sendType==='pdf'?'pdf':'text',phone:rec.phone})
+    });
+    if(r&&r.ok){
+        toast(__('Quotation send queued for owner approval'),'success');
+        if(typeof waQsLoad==='function')waQsLoad();
+        return;
+    }
+    if(r&&r.code==='DUPLICATE'){toast(__('This quotation send is already waiting for approval'),'info');return;}
+    toast((r&&r.error)||__('Could not queue the quotation send'),'error');
+}
+
 // ═══ Send the quotation to the client on WhatsApp ═══
-// Saves the quotation first (so nothing on screen is lost), then opens
-// WhatsApp Web with the quotation details pre-filled. The message itself
-// is sent from WhatsApp Web — the ERP no longer delivers messages itself.
+// Saves the quotation first (so nothing on screen is lost), then queues
+// a pending send for owner approval — the message itself only leaves
+// after the owner approves it in the WhatsApp section card.
 async function qSendWhatsApp(btn){
     if(qSendWhatsApp._busy)return; qSendWhatsApp._busy=true;
     const old=btn?btn.innerHTML:null;
-    if(btn){showBtnSpinner(btn,__('Opening...'));}
+    if(btn){showBtnSpinner(btn,__('Saving...'));}
     try{
         const rec=qCollect();
         await _pushQuotation(rec);
         const phone=(rec.phone||'').replace(/[^0-9]/g,'');
         if(!phone){toast(__('No phone number for this client — add it first'),'warn');return;}
-        const num=phone.startsWith('01')?'2'+phone:phone;
-        const lines=[__('Quotation')+' #'+rec.id];
-        if(rec.client)lines.push(String(rec.client));
-        if(rec.total!=null&&rec.total!=='')lines.push(__('Total')+': '+parseFloat(rec.total).toLocaleString()+' EGP');
-        const url='https://web.whatsapp.com/send?phone='+encodeURIComponent(num)+'&text='+encodeURIComponent(lines.join('\n'));
-        // Order: embedded local engine → official Cloud API → WhatsApp Web fallback.
-        let sent=false;
-        try{
-            const loc=await DbClient.fetch('/api/wa-local/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text:lines.join('\n')})});
-            if(loc&&loc.ok){sent=true;toast(__('Message sent via WhatsApp local engine.'),'success');}
-        }catch(e){}
-        if(!sent){
-            try{
-                const st=await DbClient.fetch('/api/wa-business/status');
-                if(st&&st.configured){
-                    const r=await DbClient.fetch('/api/wa-business/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:num,text:lines.join('\n')})});
-                    if(r&&r.ok){sent=true;toast(__('Message sent via WhatsApp Business API.'),'success');}
-                }
-            }catch(e){}
-        }
-        if(!sent){window.open(url,'_blank');toast(__('WhatsApp Web opened with the quotation details pre-filled.'),'info');}
+        await qProposeSend(rec.id,'text');
     }catch(e){toast(__('Error: ')+e.message,'error');}
     finally{qSendWhatsApp._busy=false;if(btn&&old){btn.innerHTML=old;}}
 }

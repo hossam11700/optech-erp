@@ -39,8 +39,8 @@ test('the sheet is its own overlay, not the modal shell (cost-overlay pattern)',
 
 test('WhatsApp / PDF buttons dispatch with the saved quotation id and close first', () => {
   const wa = src.slice(src.indexOf('function qDoneWhatsApp()'), src.indexOf('function qDonePDF()'));
-  assert.ok(wa.includes("sendWhatsApp(") && wa.includes("'Quotation'"), 'WhatsApp reuses the shared sender as a Quotation');
-  assert.ok(wa.indexOf('qCloseDoneSheet()') < wa.indexOf('sendWhatsApp('), 'sheet closes before dispatch');
+  assert.ok(wa.includes('qProposeSend(') && wa.includes("'text'"), 'WhatsApp queues a gated text send');
+  assert.ok(wa.indexOf('qCloseDoneSheet()') < wa.indexOf('qProposeSend('), 'sheet closes before queueing');
 
   const pdf = src.slice(src.indexOf('function qDonePDF()'), src.indexOf('async function qSaveAndPrint()'));
   assert.ok(pdf.includes('downloadQuotationPDF('), 'PDF reuses the existing quotation downloader');
@@ -139,11 +139,11 @@ test('real sheet functions drive a fake DOM: build, act, close', () => {
   assert.strictEqual(appended.listeners.length, 1, 'backdrop click listener attached');
 
   let dispatched = [];
-  sandbox.sendWhatsApp = (phone, type, id) => dispatched.push(['wa', phone, type, id]);
+  sandbox.qProposeSend = (id, type) => dispatched.push(['wa', id, type]);
   sandbox.downloadQuotationPDF = id => dispatched.push(['pdf', id]);
   sandbox.qDoneWhatsApp();
-  assert.deepStrictEqual(dispatched, [['wa', '01012345678', 'Quotation', 'QUO-260001']], 'WhatsApp dispatched with the saved client phone');
-  assert.strictEqual(removed, 1, 'sheet closed before dispatch');
+  assert.deepStrictEqual(dispatched, [['wa', 'QUO-260001', 'text']], 'gated send queued with the saved quotation id');
+  assert.strictEqual(removed, 1, 'sheet closed before queueing');
 
   sandbox.qOpenDoneSheet({ id: 'QUO-260001', client: 'شركة النيل', phone: '' });
   sandbox.qDonePDF();

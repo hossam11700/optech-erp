@@ -22,7 +22,8 @@ const COLLECTION_MODULE = {
   image_library: 'images',
   todos: 'dashboard',
   dispatch_notes: 'dispatch_notes',
-  wa_appointments: 'whatsapp'
+  wa_appointments: 'whatsapp',
+  wa_quotation_sends: 'whatsapp'
 };
 
 // Roles with write rights regardless of module permissions (managers are

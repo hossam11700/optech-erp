@@ -149,9 +149,12 @@ test('frontend: section buttons — invoices, quotations, POs, customers; none i
   // Invoices: text button survives, WA PDF button joins it.
   assert.match(mainSrc, /sendWhatsApp\('\$\{esc\(inv\.phone\|\|''\)\}','Invoice'/, 'invoice text button');
   assert.match(mainSrc, /sendWhatsAppPDF\('\$\{esc\(inv\.phone\|\|''\)\}','Invoice'/, 'invoice PDF button');
-  // Quotations: same pair.
-  assert.match(mainSrc, /sendWhatsApp\('\$\{esc\(q\.phone\|\|''\)\}','Quotation'/, 'quotation text button');
-  assert.match(mainSrc, /sendWhatsAppPDF\('\$\{esc\(q\.phone\|\|''\)\}','Quotation'/, 'quotation PDF button');
+  // Quotations (Phase 6 send gate): both row buttons queue a pending send
+  // for owner approval instead of sending to the customer directly.
+  assert.match(mainSrc, /onclick="qProposeSend\('\$\{q\.id\}','text'\)" title="\$\{__\('Send to Customer'\)\}"/, 'quotation text button queues a send');
+  assert.match(mainSrc, /title="\$\{__\('Send PDF via WhatsApp'\)\}" onclick="qProposeSend\('\$\{q\.id\}','pdf'\)"/, 'quotation PDF button queues a send');
+  assert.ok(!/sendWhatsApp\('\$\{esc\(q\.phone/.test(mainSrc), 'quotation rows never send directly');
+  assert.ok(!/sendWhatsAppPDF\('\$\{esc\(q\.phone/.test(mainSrc), 'quotation PDF rows never send directly');
   // Purchase orders: phone lives on the PO (supplierPhone).
   assert.match(poSrc, /sendWhatsApp\('\$\{esc\(p\.supplierPhone\|\|''\)\}','PO'/, 'PO text button');
   assert.match(poSrc, /sendWhatsAppPDF\('\$\{esc\(p\.supplierPhone\|\|''\)\}','PO'/, 'PO PDF button');
@@ -209,7 +212,7 @@ test('i18n: every new send string has Arabic', () => {
     assert.ok(i18n.includes('"' + k + '"'), 'i18n carries reused "' + k + '"');
   }
   const html = read('public', 'index.html');
-  assert.match(html, /js\/main\.js\?v=20261219a/, 'main.js cache-busted');
+  assert.match(html, /js\/main\.js\?v=20261226b/, 'main.js cache-busted');
   assert.match(html, /modules\/purchase_orders\.js\?v=20261226/, 'purchase_orders.js cache-busted');
   assert.match(html, /modules\/customers\.js\?v=20261213/, 'customers.js cache-busted');
 });

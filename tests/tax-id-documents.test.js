@@ -69,9 +69,9 @@ test('i18n: Arabic translations carry the tax number for every new key', () => {
 
 test('cache pins: touched modules are cache-busted', () => {
   const html = read('public', 'index.html');
-  assert.match(html, /js\/i18n\.js\?v=20261226a/, 'i18n.js pin bumped');
+  assert.match(html, /js\/i18n\.js\?v=20261226b/, 'i18n.js pin bumped');
   assert.match(html, /modules\/invoices\.js\?v=20261226a/, 'invoices.js pin added');
   assert.match(html, /modules\/receipts\.js\?v=20261226a/, 'receipts.js pin bumped');
-  assert.match(html, /modules\/quotations\.js\?v=20261226a/, 'quotations.js pin bumped');
+  assert.match(html, /modules\/quotations\.js\?v=20261226b/, 'quotations.js pin bumped');
   assert.match(html, /modules\/purchase_orders\.js\?v=20261226a/, 'purchase_orders.js pin bumped');
 });

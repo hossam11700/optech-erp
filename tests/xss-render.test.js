@@ -18,7 +18,9 @@ test('invoices/quotations/receipts rows escape user-entered client/phone/amount 
   const main = read('main.js');
   for (const needle of [
     "esc(inv.client)", "esc(inv.date)", "esc(inv.phone||'')",
-    "esc(q.client)", "esc(q.date)", "esc(q.validUntil||'\u2014')", "esc(q.phone||'')",
+    // quotation rows no longer render q.phone in HTML (Phase 6 send gate
+    // queues via the API) — the remaining user-entered fields stay escaped.
+    "esc(q.client)", "esc(q.date)", "esc(q.validUntil||'\u2014')",
     "esc(rec.from)", "esc(rec.amount)", "esc(rec.date)"
   ]) {
     assert.ok(main.includes(needle), 'main.js must contain ' + needle);
