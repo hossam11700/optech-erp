@@ -14,7 +14,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { buildInvoicePDF, buildQuotationPDF, buildPurchaseOrderPDF, buildDispatchNotePDF } = require('../server/lib/pdfgen');
+const { buildInvoicePDF, buildQuotationPDF, buildPurchaseOrderPDF, buildDispatchNotePDF, buildReceiptPDF } = require('../server/lib/pdfgen');
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
@@ -27,13 +27,14 @@ function contentStream(pdf) {
   return m ? m[1] : '';
 }
 
-test('pdfgen: all four PDF documents carry the TAX ID line', () => {
-  const rec = { id: 'T1', client: 'Test', supplier: 'Test', date: '2026-12-26', _items: [{ desc: 'X', qty: 1, price: 100 }] };
+test('pdfgen: all five PDF documents carry the TAX ID line', () => {
+  const rec = { id: 'T1', client: 'Test', supplier: 'Test', from: 'Test', date: '2026-12-26', amount: '100', _items: [{ desc: 'X', qty: 1, price: 100 }] };
   for (const [name, fn] of [
     ['invoice', buildInvoicePDF],
     ['quotation', buildQuotationPDF],
     ['purchase order', buildPurchaseOrderPDF],
     ['dispatch note', buildDispatchNotePDF],
+    ['receipt', buildReceiptPDF],
   ]) {
     const cs = contentStream(Buffer.from(fn(rec), 'latin1'));
     assert.ok(cs.includes('(' + TAX + ') Tj'), name + ' PDF draws the TAX ID line');
@@ -69,9 +70,9 @@ test('i18n: Arabic translations carry the tax number for every new key', () => {
 
 test('cache pins: touched modules are cache-busted', () => {
   const html = read('public', 'index.html');
-  assert.match(html, /js\/i18n\.js\?v=20261226b/, 'i18n.js pin bumped');
+  assert.match(html, /js\/i18n\.js\?v=20261227a/, 'i18n.js pin bumped');
   assert.match(html, /modules\/invoices\.js\?v=20261226a/, 'invoices.js pin added');
-  assert.match(html, /modules\/receipts\.js\?v=20261226a/, 'receipts.js pin bumped');
-  assert.match(html, /modules\/quotations\.js\?v=20261226b/, 'quotations.js pin bumped');
-  assert.match(html, /modules\/purchase_orders\.js\?v=20261226a/, 'purchase_orders.js pin bumped');
+  assert.match(html, /modules\/receipts\.js\?v=20261227a/, 'receipts.js pin bumped');
+  assert.match(html, /modules\/quotations\.js\?v=20261227a/, 'quotations.js pin bumped');
+  assert.match(html, /modules\/purchase_orders\.js\?v=20261227a/, 'purchase_orders.js pin bumped');
 });

@@ -17,7 +17,10 @@ test('esc() helper is defined in main.js', () => {
 test('invoices/quotations/receipts rows escape user-entered client/phone/amount text', () => {
   const main = read('main.js');
   for (const needle of [
-    "esc(inv.client)", "esc(inv.date)", "esc(inv.phone||'')",
+    "esc(inv.client)", "esc(inv.date)",
+    // invoice/PO phone is no longer interpolated into HTML onclick handlers
+    // (Phase 7: docProposeSend looks it up from the in-memory db server-side),
+    // so esc(inv.phone||'') is no longer required in main.js.
     // quotation rows no longer render q.phone in HTML (Phase 6 send gate
     // queues via the API) — the remaining user-entered fields stay escaped.
     "esc(q.client)", "esc(q.date)", "esc(q.validUntil||'\u2014')",

@@ -2,66 +2,42 @@ const { Router } = require('express');
 const db = require('../lib/db');
 const logger = require('../lib/logger');
 const { requireAuth } = require('../middleware/requireAuth');
-const { buildInvoicePDF, buildQuotationPDF, buildPurchaseOrderPDF, buildDispatchNotePDF } = require('../lib/pdfgen');
+const { buildDispatchNotePDF } = require('../lib/pdfgen');
+const { DOCS, docTypeOf, buildDocPDF, docPdfFilename } = require('../lib/doc-pdf');
 
 const router = Router();
 
-router.get('/invoice/:id', requireAuth, (req, res) => {
+// Shared handler for the four customer/supplier documents. Keeps the explicit
+// routes below (stable 404 messages + log types) while the builder + filename
+// come from the shared registry, so preview and WhatsApp send can never drift.
+function _sendDocPDF(req, res, docType, notFoundMsg, logType) {
   try {
-    const invoice = db.get('invoices', req.params.id);
-    if (!invoice) return res.status(404).json({ error: 'Invoice not found' });
-    const pdfBuffer = buildInvoicePDF(invoice);
-    const client = (invoice.client || 'Client').trim().replace(/[^a-zA-Z0-9_\-]/g, '_');
-    const num = (invoice.id || '000').replace(/[^a-zA-Z0-9_\-]/g, '_');
-    const date = (invoice.date || '').replace(/-/g, '').replace(/\//g, '');
-    const filename = `${client}_INV-${num}_${date}.pdf`;
+    const meta = DOCS[docTypeOf(docType)];
+    const rec = db.get(meta.collection, req.params.id);
+    if (!rec) return res.status(404).json({ error: notFoundMsg });
+    const pdfBuffer = buildDocPDF(docType, rec);
+    const filename = docPdfFilename(docType, rec);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.send(Buffer.from(pdfBuffer, 'utf8'));
-    logger.info('pdf.download', { type: 'invoice', id: req.params.id, filename });
+    logger.info('pdf.download', { type: logType, id: req.params.id, filename });
   } catch (e) {
     logger.error('pdf.download.error', e.message);
     res.status(500).json({ error: e.message });
   }
-});
+}
 
-router.get('/quotation/:id', requireAuth, (req, res) => {
-  try {
-    const quotation = db.get('quotations', req.params.id);
-    if (!quotation) return res.status(404).json({ error: 'Quotation not found' });
-    const pdfBuffer = buildQuotationPDF(quotation);
-    const client = (quotation.client || 'Client').trim().replace(/[^a-zA-Z0-9_\-]/g, '_');
-    const num = (quotation.id || '000').replace(/[^a-zA-Z0-9_\-]/g, '_');
-    const date = (quotation.date || '').replace(/-/g, '').replace(/\//g, '');
-    const filename = `${client}_QUO-${num}_${date}.pdf`;
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.send(Buffer.from(pdfBuffer, 'utf8'));
-    logger.info('pdf.download', { type: 'quotation', id: req.params.id, filename });
-  } catch (e) {
-    logger.error('pdf.download.error', e.message);
-    res.status(500).json({ error: e.message });
-  }
-});
+router.get('/invoice/:id', requireAuth, (req, res) =>
+  _sendDocPDF(req, res, 'invoice', 'Invoice not found', 'invoice'));
 
-router.get('/purchase-order/:id', requireAuth, (req, res) => {
-  try {
-    const po = db.get('purchase_orders', req.params.id);
-    if (!po) return res.status(404).json({ error: 'Purchase order not found' });
-    const pdfBuffer = buildPurchaseOrderPDF(po);
-    const supplier = (po.supplier || 'Supplier').trim().replace(/[^a-zA-Z0-9_\-]/g, '_');
-    const num = (po.id || '000').replace(/[^a-zA-Z0-9_\-]/g, '_');
-    const date = (po.date || '').replace(/-/g, '').replace(/\//g, '');
-    const filename = `${supplier}_PO-${num}_${date}.pdf`;
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.send(Buffer.from(pdfBuffer, 'utf8'));
-    logger.info('pdf.download', { type: 'purchase_order', id: req.params.id, filename });
-  } catch (e) {
-    logger.error('pdf.download.error', e.message);
-    res.status(500).json({ error: e.message });
-  }
-});
+router.get('/quotation/:id', requireAuth, (req, res) =>
+  _sendDocPDF(req, res, 'quotation', 'Quotation not found', 'quotation'));
+
+router.get('/receipt/:id', requireAuth, (req, res) =>
+  _sendDocPDF(req, res, 'receipt', 'Receipt not found', 'receipt'));
+
+router.get('/purchase-order/:id', requireAuth, (req, res) =>
+  _sendDocPDF(req, res, 'purchase-order', 'Purchase order not found', 'purchase_order'));
 
 router.get('/dispatch-note/:id', requireAuth, (req, res) => {
   try {

@@ -72,6 +72,26 @@ test('dispatch note PDF: 404 for missing record, valid PDF (with Arabic) for exi
   assert.ok(buf.subarray(0, 5).toString('ascii').startsWith('%PDF'), 'PDF magic header');
 });
 
+test('receipt PDF: 404 for missing record, valid PDF with receipt fields for existing one', async () => {
+  const missing = await fetchPDF('/api/pdf/receipt/REC-DOES-NOT-EXIST');
+  assert.equal(missing.status, 404);
+
+  await seed('receipts', [{
+    id: '26041', date: '27/12/2026', from: 'شركة النيل', phone: '01012345678',
+    email: 'a@b.com', amount: '5000', method: 'Cash', desc: 'دفعة مقدمة'
+  }]);
+
+  const res = await fetchPDF('/api/pdf/receipt/26041');
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type') || '', /application\/pdf/);
+  assert.match(res.headers.get('content-disposition') || '', /attachment; filename=".*REC-26041_27122026\.pdf"/);
+  const buf = Buffer.from(await res.arrayBuffer());
+  assert.ok(buf.length > 1000, 'non-trivial PDF body');
+  assert.ok(buf.subarray(0, 5).toString('ascii').startsWith('%PDF'), 'PDF magic header');
+  assert.ok(buf.includes('CASH RECEIPT'), 'document title drawn into the PDF');
+  assert.ok(buf.includes('TAX ID: 623-715-449'), 'TAX ID on receipt');
+});
+
 test('unauthenticated PDF requests are rejected', async () => {
   const res = await fetch(srv.baseUrl + '/api/pdf/purchase-order/PO-1002');
   assert.equal(res.status, 401);

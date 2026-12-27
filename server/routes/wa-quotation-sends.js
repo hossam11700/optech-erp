@@ -1,10 +1,11 @@
 'use strict';
-// WhatsApp quotation sends (Phase 6) — no quotation reaches a customer
-// until the owner approves the send. Every send entry point (modal,
-// done sheet, table row text, table row PDF) and the AI agent queue a
-// pending row here; Approve sends immediately (Arabic text summary or
-// the quotation PDF), Edit works before the decision, Reject sends
-// nothing, and a failed send stays approved + retryable.
+// WhatsApp document sends (Phase 6 gate, generalized in Phase 7) — no
+// quotation, invoice, receipt or purchase order reaches a customer until
+// the owner approves the send. Every send entry point (modals, done
+// sheet, table rows, AI agent) queues a pending row here; Approve sends
+// immediately (Arabic text summary or the document PDF), Edit works
+// before the decision, Reject sends nothing, and a failed send stays
+// approved + retryable.
 // Own collection (wa_quotation_sends) — never in the generic /api/db
 // allow-list, so an approved row can never be inserted directly.
 const express = require('express');
@@ -12,7 +13,7 @@ const router = express.Router();
 const { requireAuth, requireModule } = require('../middleware/requireAuth');
 const db = require('../lib/db');
 const waLocal = require('../lib/wa-local');
-const { buildQuotationPDF } = require('../lib/pdfgen');
+const { DOCS, docTypeOf, buildDocPDF, docPdfFilename } = require('../lib/doc-pdf');
 
 router.use(requireAuth);
 const requireWa = requireModule('whatsapp');
@@ -37,6 +38,13 @@ function _decided(list) {
     .filter((s) => s && (s.status === 'approved' || s.status === 'rejected'))
     .sort((a, b) => String(b.decidedAt || b.updated || '').localeCompare(String(a.decidedAt || a.updated || '')))
     .slice(0, DECIDED_CAP);
+}
+
+// Read-time docType default: legacy rows (and rows stored before Phase 7)
+// have no docType and are treated as quotation sends. Stored rows are never
+// rewritten — the live production pending row stays untouched.
+function _present(s) {
+  return Object.assign({}, s, { docType: docTypeOf(s && s.docType) });
 }
 
 function _fail(message, code, status) {
@@ -80,22 +88,82 @@ function buildSummary(q) {
   return lines.join('\n');
 }
 
-function _normalize(v) { return String(v || '').replace(/[^0-9]/g, ''); }
-
-function _pdfFilename(q) {
-  const client = String((q && q.client) || 'Client').trim().replace(/[^a-zA-Z0-9_\-]/g, '_');
-  const num = String((q && q.id) || '000').replace(/[^a-zA-Z0-9_\-]/g, '_');
-  const date = String((q && q.date) || '').replace(/-/g, '').replace(/\//g, '');
-  return `${client}_QUO-${num}_${date}.pdf`;
+function buildInvoiceSummary(inv) {
+  const r = inv || {};
+  const num = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const maxItems = 10;
+  const lines = ['أهلاً ' + (r.client || '') + ' 👋', 'فاتورة #' + (r.id || '')];
+  const items = (r._items || []).filter((it) => it && String(it.desc || '').trim());
+  for (const it of items.slice(0, maxItems)) {
+    lines.push('• ' + it.desc + ' × ' + num(it.qty || 1) + ' — ' + num(it.price) + ' EGP');
+  }
+  if (items.length > maxItems) lines.push('• و' + (items.length - maxItems) + ' أصناف أخرى');
+  const sum = items.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.price) || 0), 0);
+  const total = (r.total !== undefined && r.total !== null && r.total !== '') ? Number(r.total) : sum;
+  lines.push('الإجمالي: ' + num(total) + ' EGP');
+  const paid = Number(r._paid) || 0;
+  if (paid > 0) {
+    lines.push('المدفوع: ' + num(paid) + ' EGP');
+    lines.push('المتبقي: ' + num(total - paid) + ' EGP');
+  }
+  lines.push('— OPTECH IT Solutions');
+  lines.push('الرقم الضريبي: 623-715-449');
+  return lines.join('\n');
 }
+
+function buildReceiptSummary(rec) {
+  const r = rec || {};
+  const num = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const rawAmount = r.amount;
+  const amountNum = Number(rawAmount);
+  const amount = (rawAmount !== '' && rawAmount !== null && rawAmount !== undefined && Number.isFinite(amountNum))
+    ? num(amountNum)
+    : String(rawAmount || '');
+  const lines = ['أهلاً ' + (r.from || '') + ' 👋', 'إيصال استلام #' + (r.id || '')];
+  lines.push('المبلغ: ' + amount + ' EGP');
+  if (r.method) lines.push('طريقة الدفع: ' + r.method);
+  if (r.desc) lines.push('عن: ' + r.desc);
+  if (r.date) lines.push('التاريخ: ' + r.date);
+  lines.push('— OPTECH IT Solutions');
+  lines.push('الرقم الضريبي: 623-715-449');
+  return lines.join('\n');
+}
+
+function buildPurchaseOrderSummary(po) {
+  const r = po || {};
+  const num = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+  const maxItems = 10;
+  const lines = ['أهلاً ' + (r.supplier || '') + ' 👋', 'أمر توريد #' + (r.id || '')];
+  const items = (r._items || []).filter((it) => it && String(it.desc || '').trim());
+  for (const it of items.slice(0, maxItems)) {
+    lines.push('• ' + it.desc + ' × ' + num(it.qty || 1) + ' — ' + num(it.priceEGP) + ' EGP');
+  }
+  if (items.length > maxItems) lines.push('• و' + (items.length - maxItems) + ' أصناف أخرى');
+  const sum = items.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.priceEGP) || 0), 0);
+  const total = (r.totalCostEGP !== undefined && r.totalCostEGP !== null && r.totalCostEGP !== '') ? Number(r.totalCostEGP) : sum;
+  lines.push('الإجمالي: ' + num(total) + ' EGP');
+  if (r.deliveryDate) lines.push('تاريخ التسليم: ' + r.deliveryDate);
+  lines.push('— OPTECH IT Solutions');
+  lines.push('الرقم الضريبي: 623-715-449');
+  return lines.join('\n');
+}
+
+function buildSummaryFor(docType, rec) {
+  if (docType === 'invoice') return buildInvoiceSummary(rec);
+  if (docType === 'receipt') return buildReceiptSummary(rec);
+  if (docType === 'purchase-order') return buildPurchaseOrderSummary(rec);
+  return buildSummary(rec);
+}
+
+function _normalize(v) { return String(v || '').replace(/[^0-9]/g, ''); }
 
 function _emit(s) {
   try {
     if (typeof waLocal.emitChat !== 'function') return;
     waLocal.emitChat({
       quotationSend: {
-        id: s.id, status: s.status, sendType: s.sendType, quotationId: s.quotationId,
-        sent: s.sent, customerName: s.customerName || ''
+        id: s.id, status: s.status, docType: docTypeOf(s.docType), sendType: s.sendType,
+        quotationId: s.quotationId, sent: s.sent, customerName: s.customerName || ''
       }
     });
   } catch (_) { /* best effort — the card reloads on the next event */ }
@@ -105,11 +173,12 @@ function _emit(s) {
 // roll the owner's decision back. Sets s.sent (true | false).
 async function _send(s) {
   try {
-    const q = db.collection('quotations').find((x) => x && String(x.id) === String(s.quotationId));
+    const type = docTypeOf(s.docType);
+    const rec = db.get(DOCS[type].collection, s.quotationId);
     if (s.sendType === 'pdf') {
-      if (!q) throw new Error('quotation not found');
-      const pdf = buildQuotationPDF(q);
-      await waLocal.sendDocument(s.jid, { data: Buffer.from(pdf, 'utf8').toString('base64'), name: _pdfFilename(q), mime: 'application/pdf' }, s.messageText || '');
+      if (!rec) throw new Error(type + ' not found');
+      const pdf = buildDocPDF(type, rec);
+      await waLocal.sendDocument(s.jid, { data: Buffer.from(pdf, 'utf8').toString('base64'), name: docPdfFilename(type, rec), mime: 'application/pdf' }, s.messageText || '');
     } else {
       await waLocal.sendText(s.jid, s.messageText || '');
     }
@@ -119,33 +188,37 @@ async function _send(s) {
   }
 }
 
-// Single queue gate: the HTTP POST / and the AI agent (add_quotation
-// chain + propose_quotation_send) all call this. Never sends.
-// input: { quotationId, sendType?, jid?, phone?, messageText? }
+// Single queue gate: the HTTP POST / and the AI agent (add_quotation /
+// add_invoice / add_receipt chains + propose_quotation_send) all call
+// this. Never sends.
+// input: { docType?, quotationId | docId, sendType?, jid?, phone?, messageText? }
 async function createPending(input) {
   const body = input || {};
-  const quotationId = String(body.quotationId || '').trim();
-  const q = quotationId ? db.get('quotations', quotationId) : null;
-  if (!q) _fail('quotation not found', 'NOT_FOUND');
+  const docType = docTypeOf(body.docType);
+  const docId = String(body.quotationId || body.docId || '').trim();
+  const rec = docId ? db.get(DOCS[docType].collection, docId) : null;
+  if (!rec) _fail(docType + ' not found', 'NOT_FOUND');
   const sendType = body.sendType === 'pdf' ? 'pdf' : 'text';
-  const phone = _normalize(body.phone || q.phone || '');
+  const rawPhone = body.phone || rec.phone || rec.supplierPhone || '';
+  const phone = _normalize(rawPhone);
   let jid = String(body.jid || '').trim();
   if (!phone && !jid) _fail('No phone number for this client — add it first', 'NO_PHONE', 400);
   if (!jid && phone) jid = waLocal.normalizePhone(phone) + '@s.whatsapp.net';
   const list = _list();
-  const dup = list.find((r) => r && String(r.quotationId) === String(quotationId) && r.sendType === sendType &&
+  const dup = list.find((r) => r && docTypeOf(r.docType) === docType && String(r.quotationId) === String(docId) && r.sendType === sendType &&
     (r.status === 'pending' || (r.status === 'approved' && r.sent === false)));
-  if (dup) _fail('This quotation send is already waiting for approval', 'DUPLICATE');
+  if (dup) _fail('This document send is already waiting for approval', 'DUPLICATE');
   const nowIso = new Date().toISOString();
   const record = {
     id: Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
     status: 'pending',
+    docType,
     sendType,
-    quotationId: String(q.id),
+    quotationId: String(rec.id),
     jid,
-    phone: phone || String(body.phone || q.phone || ''),
-    customerName: String(q.client || ''),
-    messageText: String(body.messageText || '').trim() || buildSummary(q),
+    phone: phone || String(rawPhone || ''),
+    customerName: String(rec.client || rec.from || rec.supplier || ''),
+    messageText: String(body.messageText || '').trim() || buildSummaryFor(docType, rec),
     created: nowIso,
     updated: nowIso,
     decidedAt: '',
@@ -156,12 +229,12 @@ async function createPending(input) {
   list.push(record);
   await db.setCollection(COLLECTION, list);
   _emit(record);
-  return { ok: true, send: record };
+  return { ok: true, send: _present(record) };
 }
 
 router.get('/', requireWa, (req, res) => {
   const list = _list();
-  res.json({ ok: true, pending: _pending(list), decided: _decided(list) });
+  res.json({ ok: true, pending: _pending(list).map(_present), decided: _decided(list).map(_present) });
 });
 
 router.post('/', requireWa, async (req, res) => {
@@ -184,7 +257,7 @@ router.post('/:id/approve', requireWa, async (req, res) => {
     await _send(s);                              // best effort — sets s.sent
     await db.setCollection(COLLECTION, list);   // persist the sent flag
     _emit(s);
-    res.json({ ok: true, send: s, sent: s.sent !== false });
+    res.json({ ok: true, send: _present(s), sent: s.sent !== false });
   } catch (e) { _escError(res, e); }
 });
 
@@ -202,7 +275,7 @@ router.post('/:id/reject', requireWa, async (req, res) => {
     // Reject sends NOTHING to the customer.
     await db.setCollection(COLLECTION, list);
     _emit(s);
-    res.json({ ok: true, send: s });
+    res.json({ ok: true, send: _present(s) });
   } catch (e) { _escError(res, e); }
 });
 
@@ -230,7 +303,7 @@ router.put('/:id', requireWa, async (req, res) => {
     s.updated = new Date().toISOString();
     await db.setCollection(COLLECTION, list);
     _emit(s);
-    res.json({ ok: true, send: s });
+    res.json({ ok: true, send: _present(s) });
   } catch (e) { _escError(res, e); }
 });
 
@@ -243,7 +316,7 @@ router.post('/:id/retry', requireWa, async (req, res) => {
     s.updated = new Date().toISOString();
     await db.setCollection(COLLECTION, list);
     _emit(s);
-    res.json({ ok: true, send: s, sent: s.sent !== false });
+    res.json({ ok: true, send: _present(s), sent: s.sent !== false });
   } catch (e) { _escError(res, e); }
 });
 
@@ -263,5 +336,9 @@ router.delete('/:id', requireWa, async (req, res) => {
 
 // Shared with the AI agent so both paths use one queue gate.
 router.buildSummary = buildSummary;
+router.buildSummaryFor = buildSummaryFor;
+router.buildInvoiceSummary = buildInvoiceSummary;
+router.buildReceiptSummary = buildReceiptSummary;
+router.buildPurchaseOrderSummary = buildPurchaseOrderSummary;
 router.createPending = createPending;
 module.exports = router;

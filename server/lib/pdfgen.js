@@ -235,7 +235,7 @@ function genPDF(data) {
   }
   // -- terms
   yy += 6;
-  text(0, yy, 9, 'Terms & Conditions:', true);
+  text(0, yy, 9, data.termsTitle || 'Terms & Conditions:', true);
   yy += 5;
   for (const t of (data.terms || [])) {
     for (const ln of wrap('  -  ' + t, 7, CONTENT_W - 8)) {
@@ -526,4 +526,28 @@ function buildDispatchNotePDF(note) {
   });
 }
 
-module.exports = { buildInvoicePDF, buildQuotationPDF, buildPurchaseOrderPDF, buildDispatchNotePDF };
+function buildReceiptPDF(rec) {
+  const raw = rec.amount;
+  const num = Number(raw);
+  const amountFormatted = (raw !== '' && raw !== null && raw !== undefined && Number.isFinite(num))
+    ? num.toLocaleString('en-US', { maximumFractionDigits: 2 })
+    : String(raw || '');
+
+  return genPDF({
+    title: 'CASH RECEIPT',
+    meta: {
+      'Receipt No': rec.id || '',
+      'Date': rec.date || '',
+      'Received From': rec.from || '',
+      'Phone': rec.phone || '',
+      'Email': rec.email || '',
+      'Payment Method': rec.method || ''
+    },
+    cols: [], colWidths: [], items: [],
+    totals: [['Total Amount', amountFormatted]],
+    termsTitle: 'Description',
+    terms: [rec.desc || '—']
+  });
+}
+
+module.exports = { buildInvoicePDF, buildQuotationPDF, buildPurchaseOrderPDF, buildDispatchNotePDF, buildReceiptPDF };

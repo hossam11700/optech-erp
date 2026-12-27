@@ -2379,7 +2379,7 @@ async function waAiApply() {
     body: JSON.stringify({ tool: action.tool, params: action.params || {}, jid: _waInbox.jid || '' })
   });
   if (!r || !r.ok) { toast((r && r.error) || __('Action failed'), 'error'); return; }
-  toast(r.quotationSend ? __('Quotation send queued for owner approval') : (r.message || __('Action applied')), 'success');
+  toast(r.quotationSend ? __('Document send queued for owner approval') : (r.message || __('Action applied')), 'success');
   _waAiDismissAction();
   if (typeof loadCollection === 'function') loadCollection('leads');
   if (typeof loadCollection === 'function') loadCollection('quotations');
@@ -2623,6 +2623,14 @@ async function waQsLoad() {
   waQsRender();
 }
 
+function _waQsDocChip(docType) {
+  const label = docType === 'invoice' ? __('Invoice')
+    : docType === 'receipt' ? __('Receipt')
+    : docType === 'purchase-order' ? __('Purchase order')
+    : __('Quotation');
+  return `<span class="wa-appt-chip" style="background:#1565c0;">${esc(label)}</span>`;
+}
+
 function _waQsTypeChip(type) {
   const pdf = type === 'pdf';
   return `<span class="wa-appt-chip" style="background:${pdf ? '#c62828' : '#128c4b'};">${esc(pdf ? __('PDF') : __('Text'))}</span>`;
@@ -2640,10 +2648,11 @@ function _waQsPendingRow(s) {
   const rejecting = _waQs.rejecting === id;
   const showing = _waQs.showing === id;
   return `<div class="wa-appt-row">
-    ${_waQsTypeChip(s.sendType)}
+    ${_waQsDocChip(s.docType)}${_waQsTypeChip(s.sendType)}
     <strong style="font-size:13px;color:var(--text-main,#1a241d);">${esc(s.customerName || s.phone || '')}</strong>
     <span style="font-size:12.5px;color:var(--text-muted,#6b7c71);">#${esc(String(s.quotationId || ''))} · ${esc(String(s.phone || ''))}</span>
     <span style="flex:1;"></span>
+    ${s.sendType === 'pdf' ? `<button onclick="waQsReviewPDF('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Review PDF')}</button>` : ''}
     <button class="btn-primary" onclick="waQsApprove('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;">${__('Approve')}</button>
     <button onclick="waQsEditToggle('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Edit')}</button>
     <button onclick="waQsRejectToggle('${id}')" style="padding:7px 14px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${__('Reject')}</button>
@@ -2680,7 +2689,7 @@ function _waQsDecidedRow(s) {
   const id = String(s.id);
   const retry = s.status === 'approved' && s.sent === false;
   return `<div class="wa-appt-row">
-    ${_waQsTypeChip(s.sendType)}
+    ${_waQsDocChip(s.docType)}${_waQsTypeChip(s.sendType)}
     ${_waQsStatusChip(s)}
     <strong style="font-size:13px;color:var(--text-main,#1a241d);">${esc(s.customerName || s.phone || '')}</strong>
     <span style="font-size:12.5px;color:var(--text-muted,#6b7c71);">#${esc(String(s.quotationId || ''))}</span>
@@ -2702,14 +2711,14 @@ function waQsRender() {
     const head = `<div style="font-size:12px;font-weight:700;color:var(--text-muted,#6b7c71);">${__('Pending')}</div>`;
     pend.innerHTML = head + (_waQs.pending.length
       ? _waQs.pending.map(_waQsPendingRow).join('')
-      : `<div style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:4px 0;">${__('No pending quotation sends')}</div>`);
+      : `<div style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:4px 0;">${__('No pending document sends')}</div>`);
   }
   const rec = document.getElementById('wa-qs-recent');
   if (rec) {
     const head = `<div style="font-size:12px;font-weight:700;color:var(--text-muted,#6b7c71);">${__('Recent')}</div>`;
     rec.innerHTML = head + (_waQs.decided.length
       ? _waQs.decided.map(_waQsDecidedRow).join('')
-      : `<div style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:4px 0;">${__('No recent quotation sends')}</div>`);
+      : `<div style="font-size:12.5px;color:var(--text-muted,#6b7c71);padding:4px 0;">${__('No recent document sends')}</div>`);
   }
 }
 
@@ -2721,8 +2730,8 @@ function waQsRejectCancel() { _waQs.rejecting = ''; waQsRender(); }
 
 async function waQsApprove(id) {
   const r = await DbClient.fetch('/api/wa-quotation-sends/' + encodeURIComponent(id) + '/approve', { method: 'POST' });
-  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the quotation send'), 'error'); return; }
-  toast(r.sent === false ? __('Failed to send to the customer') : __('Quotation send approved'), r.sent === false ? 'warn' : 'success');
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the document send'), 'error'); return; }
+  toast(r.sent === false ? __('Failed to send to the customer') : __('Document send approved'), r.sent === false ? 'warn' : 'success');
   waQsLoad();
 }
 
@@ -2732,8 +2741,8 @@ async function waQsReject(id) {
   const r = await DbClient.fetch('/api/wa-quotation-sends/' + encodeURIComponent(id) + '/reject', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ note })
   });
-  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the quotation send'), 'error'); return; }
-  toast(__('Quotation send rejected'), 'success');
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the document send'), 'error'); return; }
+  toast(__('Document send rejected'), 'success');
   _waQs.rejecting = '';
   waQsLoad();
 }
@@ -2746,20 +2755,72 @@ async function waQsEditSave(id) {
     method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ sendType: t ? t.value : 'text', phone: p ? p.value : '', messageText: m ? m.value : '' })
   });
-  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the quotation send'), 'error'); return; }
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the document send'), 'error'); return; }
   _waQs.editing = '';
-  toast(__('Quotation send updated'), 'success');
+  toast(__('Document send updated'), 'success');
   waQsLoad();
 }
 
 async function waQsRetry(id) {
   const r = await DbClient.fetch('/api/wa-quotation-sends/' + encodeURIComponent(id) + '/retry', { method: 'POST' });
-  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the quotation send'), 'error'); return; }
+  if (!r || !r.ok) { toast((r && r.error) || __('Could not update the document send'), 'error'); return; }
   toast(r.sent === false ? __('Failed to send to the customer') : __('Sent'), r.sent === false ? 'warn' : 'success');
   waQsLoad();
 }
 
-// SSE: a quotation-send change rides the chat stream as { quotationSend }.
+// Review the exact PDF bytes that Approve will send: the shared
+// /api/pdf/<kind>/:id route uses the same builder + filename as the send
+// gate, so what the owner sees here is byte-for-byte what the customer
+// receives. The token travels in the header (never in the URL).
+async function waQsReviewPDF(id) {
+  const s = (_waQs.pending || []).find(x => String(x.id) === String(id));
+  if (!s) return;
+  const kind = s.docType || 'quotation';
+  const docId = s.quotationId;
+  let r;
+  try {
+    r = await fetch('/api/pdf/' + kind + '/' + encodeURIComponent(docId), {
+      headers: { 'x-auth-token': (typeof DbClient !== 'undefined' && DbClient.getToken) ? DbClient.getToken() : '' }
+    });
+  } catch (_) { toast(__('Failed to load the PDF'), 'error'); return; }
+  if (!r || !r.ok) {
+    toast(r && r.status === 404 ? __('Document not found — it may have been deleted') : __('Failed to load the PDF'), 'error');
+    return;
+  }
+  const blob = await r.blob();
+  const cd = r.headers.get('Content-Disposition') || '';
+  const m = cd.match(/filename="?(.+?)"?$/);
+  const fname = m ? m[1] : (kind + '_' + docId + '.pdf');
+  const url = URL.createObjectURL(blob);
+  waQsPdfClose(); // never stack two overlays
+  const ov = document.createElement('div');
+  ov.id = 'wa-qs-pdf-overlay';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:var(--z-float,13500);background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:18px;';
+  ov.innerHTML = `<div style="background:var(--card-bg,#fff);border-radius:14px;width:min(1000px,100%);height:min(88vh,900px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.35);">
+      <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border-color,#e2e8e4);flex-wrap:wrap;">
+        <strong style="font-size:13px;color:var(--text-main,#1a241d);">${esc(__('PDF preview'))}</strong>
+        <span style="font-size:12px;color:var(--text-muted,#6b7c71);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40vw;">${esc(fname)}</span>
+        <span style="flex:1;"></span>
+        <a href="${url}" download="${esc(fname)}" target="_blank" rel="noopener" style="padding:7px 12px;border-radius:7px;font-size:12.5px;border:1px solid var(--border-color,#e2e8e4);color:var(--text-main,#1a241d);text-decoration:none;">${esc(__('Open in new tab'))}</a>
+        <button onclick="waQsPdfClose()" style="padding:7px 12px;border-radius:7px;font-size:12.5px;cursor:pointer;border:1px solid var(--border-color,#e2e8e4);background:transparent;color:var(--text-main,#1a241d);">${esc(__('Close'))}</button>
+      </div>
+      <iframe src="${url}" style="flex:1;border:none;width:100%;background:#fff;" title="${esc(__('PDF preview'))}"></iframe>
+    </div>`;
+  ov.addEventListener('mousedown', e => { if (e.target === ov) waQsPdfClose(); });
+  window._waQsPdfUrl = url;
+  document.body.appendChild(ov);
+}
+
+function waQsPdfClose() {
+  const ov = document.getElementById('wa-qs-pdf-overlay');
+  if (ov) ov.remove();
+  if (window._waQsPdfUrl) {
+    try { URL.revokeObjectURL(window._waQsPdfUrl); } catch (_) {}
+    window._waQsPdfUrl = '';
+  }
+}
+
+// SSE: a document-send change rides the chat stream as { quotationSend }.
 function _waQsEvent(d) { waQsLoad(); }
 
 function renderWhatsApp(container) {
@@ -2888,8 +2949,8 @@ function renderWhatsApp(container) {
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
           <div style="width:44px;height:44px;border-radius:50%;background:#128c4b;display:flex;align-items:center;justify-content:center;color:#fff;flex:0 0 44px;">${icon('document')}</div>
           <div style="flex:1;min-width:200px;text-align:start;">
-            <div style="font-size:15px;font-weight:700;color:var(--text-main,#1a241d);">${__('Quotation sends')}</div>
-            <div style="font-size:12px;color:var(--text-muted,#6b7c71);margin-top:2px;">${__('Quotations waiting for your approval before they reach the customer')}</div>
+            <div style="font-size:15px;font-weight:700;color:var(--text-main,#1a241d);">${__('Document sends')}</div>
+            <div style="font-size:12px;color:var(--text-muted,#6b7c71);margin-top:2px;">${__('Quotations, invoices, receipts and purchase orders waiting for your approval before they reach the customer')}</div>
           </div>
           <span id="wa-qs-badge" style="display:none;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#128c4b;color:#fff;font-size:12px;font-weight:700;align-items:center;justify-content:center;"></span>
         </div>

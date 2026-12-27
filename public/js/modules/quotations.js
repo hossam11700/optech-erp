@@ -11,7 +11,7 @@ function openQuotationModal(existing){
     const items=rec._items||[{desc:'',spec:'',imgBase64:'',qty:1,price:0}];
     openModalShell(`<div style="position:relative;width:100%;max-width:960px;margin:auto;">
       <button onclick="closeModalShell()" class="no-print-in-modal" style="position:fixed;top:15px;right:15px;z-index:10001;background:var(--card-bg,white);border:none;border-radius:50%;width:38px;height:38px;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);line-height:1;">×</button>
-      <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;"><button onclick="openInventoryPicker('quotation')" style="${B('#6a1b9a')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> ${__('From Inventory')}</button><button onclick="qAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button><button onclick="qRemoveRow()" style="${B('#f44336')}">${__('− Remove Item')}</button><button onclick="qSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button><button onclick="qPrintPreview()" style="${B('#1565C0')}">${__('Print Preview')}</button><button onclick="qSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button><button onclick="qSendWhatsApp(this)" style="${B('#25D366')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-2px;margin-right:4px;"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg> ${__('Send WhatsApp')}</button><button onclick="showAIAssistant('quotation')" style="${B('#9c27b0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg> ${__('AI')}</button></div>
+      <div class="no-print-in-modal" style="display:flex;justify-content:center;gap:10px;margin-bottom:16px;flex-wrap:wrap;"><button onclick="openInventoryPicker('quotation')" style="${B('#6a1b9a')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg> ${__('From Inventory')}</button><button onclick="qAddRow()" style="${B('#4CAF50')}">${__('+ Add Item')}</button><button onclick="qRemoveRow()" style="${B('#f44336')}">${__('− Remove Item')}</button><button onclick="qSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button><button onclick="qPrintPreview()" style="${B('#1565C0')}">${__('Print Preview')}</button><button onclick="qSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button><button onclick="qSendWhatsApp(this)" style="${B('#25D366')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:-2px;margin-right:4px;"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg> ${__('Send WhatsApp')}</button><button onclick="qSendWhatsAppPDF(this)" style="${B('#25D366')}">${__('Send PDF via WhatsApp')}</button><button onclick="showAIAssistant('quotation')" style="${B('#9c27b0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg> ${__('AI')}</button></div>
       <div class="inv-wiz-progress no-print-in-modal" style="display:none;">
         <div class="inv-wiz-steps">
           <div class="inv-wiz-dot active" data-s="1" onclick="qShowStep(1)"><span>1</span><label>${__('Client')}</label></div>
@@ -179,6 +179,7 @@ function qOpenDoneSheet(rec){
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12.032 0C5.416 0 .032 5.384.032 12c0 2.112.552 4.168 1.584 5.976L0 24l6.288-1.584A11.936 11.936 0 0012.032 24c6.616 0 12-5.384 12-12s-5.384-12-12-12zm5.192 14.952c-.104.288-.6.552-1.016.648-.344.08-.744.08-1.216-.072-.376-.12-.856-.28-1.472-.536-2.016-.832-3.376-2.784-3.48-2.912-.112-.128-1-1.328-1-2.536s.624-1.8.872-2.048c.2-.2.448-.264.6-.264.152 0 .304 0 .432.016.192.024.36.152.432.344.232.664.776 1.976.848 2.12.04.088.072.2.04.424-.072.264-.312.48-.432.648-.08.088-.128.16-.032.312.472.768 1.024 1.456 1.656 1.992.208.176.416.352.64.504.128.08.264.12.392.184.096.04.2.024.272-.064.24-.32.624-.832.808-1.072.136-.176.296-.144.496-.08.48.176 1.888.888 2.208 1.056.168.08.28.128.32.208.048.136.048.424-.056.712z"/></svg>
         <span>${__('Send via WhatsApp')}</span>
       </button>
+      <button id="q-done-wa-pdf" onclick="qDoneWhatsAppPDF()">${__('Send PDF via WhatsApp')}</button>
       <button id="q-done-pdf" onclick="qDonePDF()">⬇ <span>${__('Download PDF')}</span></button>
       <button id="q-done-later" onclick="qCloseDoneSheet()">${__('Close')}</button>
     </div>`;
@@ -192,6 +193,10 @@ function qCloseDoneSheet(){
 function qDoneWhatsApp(){
     qCloseDoneSheet();
     qProposeSend(qDoneId,'text');
+}
+function qDoneWhatsAppPDF(){
+    qCloseDoneSheet();
+    qProposeSend(qDoneId,'pdf');
 }
 function qDonePDF(){
     qCloseDoneSheet();
@@ -234,21 +239,7 @@ async function downloadQuotationPDF(id){await _downloadDocPDF('quotation', id, '
 // Every send entry point (modal, done sheet, table row text, table row PDF)
 // queues a pending row; the owner Approves it in the WhatsApp section card.
 async function qProposeSend(id, sendType){
-    const qid=String(id||'');
-    const rec=(typeof db!=='undefined'&&db.quotations)?db.quotations.find(x=>String(x.id)===qid):null;
-    const phone=(rec&&rec.phone||'').replace(/[^0-9]/g,'');
-    if(!phone){toast(__('No phone number for this client — add it first'),'warn');return;}
-    const r=await DbClient.fetch('/api/wa-quotation-sends',{
-        method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({quotationId:qid,sendType:sendType==='pdf'?'pdf':'text',phone:rec.phone})
-    });
-    if(r&&r.ok){
-        toast(__('Quotation send queued for owner approval'),'success');
-        if(typeof waQsLoad==='function')waQsLoad();
-        return;
-    }
-    if(r&&r.code==='DUPLICATE'){toast(__('This quotation send is already waiting for approval'),'info');return;}
-    toast((r&&r.error)||__('Could not queue the quotation send'),'error');
+    return docProposeSend('quotation', id, sendType);
 }
 
 // ═══ Send the quotation to the client on WhatsApp ═══
@@ -267,6 +258,21 @@ async function qSendWhatsApp(btn){
         await qProposeSend(rec.id,'text');
     }catch(e){toast(__('Error: ')+e.message,'error');}
     finally{qSendWhatsApp._busy=false;if(btn&&old){btn.innerHTML=old;}}
+}
+
+// Same save-then-queue flow as qSendWhatsApp, but queues the PDF variant.
+async function qSendWhatsAppPDF(btn){
+    if(qSendWhatsAppPDF._busy)return; qSendWhatsAppPDF._busy=true;
+    const old=btn?btn.innerHTML:null;
+    if(btn){showBtnSpinner(btn,__('Saving...'));}
+    try{
+        const rec=qCollect();
+        await _pushQuotation(rec);
+        const phone=(rec.phone||'').replace(/[^0-9]/g,'');
+        if(!phone){toast(__('No phone number for this client — add it first'),'warn');return;}
+        await qProposeSend(rec.id,'pdf');
+    }catch(e){toast(__('Error: ')+e.message,'error');}
+    finally{qSendWhatsAppPDF._busy=false;if(btn&&old){btn.innerHTML=old;}}
 }
 
 // ═══ MOBILE STEPPER WIZARD (≤768px only — same pattern as the invoice one; desktop keeps the full sheet) ═══

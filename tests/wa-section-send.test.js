@@ -146,18 +146,24 @@ test('frontend: sendWhatsAppPDF fetches the PDF, sends bytes locally, degrades t
 });
 
 test('frontend: section buttons — invoices, quotations, POs, customers; none in inventory', () => {
-  // Invoices: text button survives, WA PDF button joins it.
-  assert.match(mainSrc, /sendWhatsApp\('\$\{esc\(inv\.phone\|\|''\)\}','Invoice'/, 'invoice text button');
-  assert.match(mainSrc, /sendWhatsAppPDF\('\$\{esc\(inv\.phone\|\|''\)\}','Invoice'/, 'invoice PDF button');
+  // Invoices (Phase 7 send gate): both row buttons queue a pending send
+  // for owner approval instead of sending directly.
+  assert.match(mainSrc, /onclick="docProposeSend\('invoice','\$\{inv\.id\}','text'\)"/, 'invoice text button queues a send');
+  assert.match(mainSrc, /onclick="docProposeSend\('invoice','\$\{inv\.id\}','pdf'\)"/, 'invoice PDF button queues a send');
+  assert.ok(!/sendWhatsApp\('\$\{esc\(inv\.phone/.test(mainSrc), 'invoice rows never send directly');
+  assert.ok(!/sendWhatsAppPDF\('\$\{esc\(inv\.phone/.test(mainSrc), 'invoice PDF rows never send directly');
   // Quotations (Phase 6 send gate): both row buttons queue a pending send
   // for owner approval instead of sending to the customer directly.
   assert.match(mainSrc, /onclick="qProposeSend\('\$\{q\.id\}','text'\)" title="\$\{__\('Send to Customer'\)\}"/, 'quotation text button queues a send');
   assert.match(mainSrc, /title="\$\{__\('Send PDF via WhatsApp'\)\}" onclick="qProposeSend\('\$\{q\.id\}','pdf'\)"/, 'quotation PDF button queues a send');
   assert.ok(!/sendWhatsApp\('\$\{esc\(q\.phone/.test(mainSrc), 'quotation rows never send directly');
   assert.ok(!/sendWhatsAppPDF\('\$\{esc\(q\.phone/.test(mainSrc), 'quotation PDF rows never send directly');
-  // Purchase orders: phone lives on the PO (supplierPhone).
-  assert.match(poSrc, /sendWhatsApp\('\$\{esc\(p\.supplierPhone\|\|''\)\}','PO'/, 'PO text button');
-  assert.match(poSrc, /sendWhatsAppPDF\('\$\{esc\(p\.supplierPhone\|\|''\)\}','PO'/, 'PO PDF button');
+  // Purchase orders: phone lives on the PO (supplierPhone); Phase 7 queues
+  // both buttons through the document send gate.
+  assert.match(poSrc, /onclick="docProposeSend\('purchase-order','\$\{p\.id\}','text'\)"/, 'PO text button queues a send');
+  assert.match(poSrc, /onclick="docProposeSend\('purchase-order','\$\{p\.id\}','pdf'\)"/, 'PO PDF button queues a send');
+  assert.ok(!/sendWhatsApp\('\$\{esc\(p\.supplierPhone/.test(poSrc), 'PO rows never send directly');
+  assert.ok(!/sendWhatsAppPDF\('\$\{esc\(p\.supplierPhone/.test(poSrc), 'PO PDF rows never send directly');
   // Customers: phone on the record, id = row index (customers have no
   // id field) — the button routes through customersWhatsApp, which
   // opens the chat in the inbox and skips the Web leg (next test).
@@ -212,7 +218,7 @@ test('i18n: every new send string has Arabic', () => {
     assert.ok(i18n.includes('"' + k + '"'), 'i18n carries reused "' + k + '"');
   }
   const html = read('public', 'index.html');
-  assert.match(html, /js\/main\.js\?v=20261226b/, 'main.js cache-busted');
-  assert.match(html, /modules\/purchase_orders\.js\?v=20261226/, 'purchase_orders.js cache-busted');
+  assert.match(html, /js\/main\.js\?v=20261227a/, 'main.js cache-busted');
+  assert.match(html, /modules\/purchase_orders\.js\?v=20261227a/, 'purchase_orders.js cache-busted');
   assert.match(html, /modules\/customers\.js\?v=20261213/, 'customers.js cache-busted');
 });

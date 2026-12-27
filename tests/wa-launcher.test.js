@@ -70,7 +70,7 @@ test('invoice WhatsApp buttons open WhatsApp Web; quotation sends are gated', ()
   // approval through the gated route instead.
   assert.ok(!quotationsSrc.includes('/api/whatsapp/'), 'quotations must not post to /api/whatsapp');
   assert.ok(!quotationsSrc.includes('_waSelectConv'), 'quotations must not jump into the removed inbox');
-  assert.match(quotationsSrc, /\/api\/wa-quotation-sends/, 'quotation flow queues a gated send');
+  assert.match(quotationsSrc, /docProposeSend\('quotation'/, 'quotation flow queues a gated send via docProposeSend');
   assert.ok(!quotationsSrc.includes('web.whatsapp.com/send'), 'quotation flow never opens WhatsApp Web directly');
 });
 

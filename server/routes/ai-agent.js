@@ -363,10 +363,19 @@ function executeTool(tool, params, user, ctx) {
           invAdded++;
         }
       }
-      return db.write().then(() => {
+      return db.write().then(async () => {
         let summary = `Invoice created for ${record.client}, total EGP ${total.toFixed(2)}`;
         if (invAdded) summary += ` | ${invAdded} item(s) auto-added to inventory`;
-        return { ok: true, record, summary };
+        // Phase 7: an invoice created inside a chat waits for owner approval
+        // before it reaches the customer (same gate as quotations).
+        let quotationSend = null;
+        if (ctx && ctx.jid) {
+          try {
+            const r = await quotationSends.createPending({ docType: 'invoice', quotationId: record.id, jid: ctx.jid });
+            quotationSend = r && r.send ? r.send : null;
+          } catch (_) { /* queue failure never blocks the invoice */ }
+        }
+        return { ok: true, record, summary, quotationSend };
       });
     }
 
@@ -472,7 +481,18 @@ function executeTool(tool, params, user, ctx) {
         date: params.date || new Date().toISOString().slice(0, 10)
       };
       db.collection('receipts').push(record);
-      return db.write().then(() => ({ ok: true, record, summary: `Receipt created from ${record.from}, amount ${record.amount}` }));
+      return db.write().then(async () => {
+        const summary = `Receipt created from ${record.from}, amount ${record.amount}`;
+        // Phase 7: a receipt created inside a chat waits for owner approval.
+        let quotationSend = null;
+        if (ctx && ctx.jid) {
+          try {
+            const r = await quotationSends.createPending({ docType: 'receipt', quotationId: record.id, jid: ctx.jid });
+            quotationSend = r && r.send ? r.send : null;
+          } catch (_) { /* queue failure never blocks the receipt */ }
+        }
+        return { ok: true, record, summary, quotationSend };
+      });
     }
 
     case 'add_activity': {

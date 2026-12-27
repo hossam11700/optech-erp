@@ -34,6 +34,7 @@ test('the sheet is its own overlay, not the modal shell (cost-overlay pattern)',
   assert.ok(fn.includes('qCloseDoneSheet()'), 'buttons close the overlay, not the shell');
   assert.ok(fn.includes("createElement('div')"), 'builds a detached overlay element');
   assert.ok(fn.includes('qDoneWhatsApp') && fn.includes('qDonePDF'), 'WhatsApp + PDF actions wired');
+  assert.ok(fn.includes('qDoneWhatsAppPDF'), 'Phase 7: PDF-via-WhatsApp action wired');
   assert.ok(fn.includes('qDoneId'), 'operates on the just-saved quotation id');
 });
 
@@ -41,6 +42,10 @@ test('WhatsApp / PDF buttons dispatch with the saved quotation id and close firs
   const wa = src.slice(src.indexOf('function qDoneWhatsApp()'), src.indexOf('function qDonePDF()'));
   assert.ok(wa.includes('qProposeSend(') && wa.includes("'text'"), 'WhatsApp queues a gated text send');
   assert.ok(wa.indexOf('qCloseDoneSheet()') < wa.indexOf('qProposeSend('), 'sheet closes before queueing');
+
+  const pdfWa = src.slice(src.indexOf('function qDoneWhatsAppPDF()'), src.indexOf('function qDonePDF()'));
+  assert.ok(pdfWa.includes("qProposeSend(qDoneId,'pdf')"), 'Phase 7: PDF-via-WhatsApp queues a gated pdf send');
+  assert.ok(pdfWa.indexOf('qCloseDoneSheet()') < pdfWa.indexOf('qProposeSend('), 'sheet closes before queueing the PDF');
 
   const pdf = src.slice(src.indexOf('function qDonePDF()'), src.indexOf('async function qSaveAndPrint()'));
   assert.ok(pdf.includes('downloadQuotationPDF('), 'PDF reuses the existing quotation downloader');
@@ -127,7 +132,7 @@ test('real sheet functions drive a fake DOM: build, act, close', () => {
     __: s => s, // i18n identity stub
   };
 
-  const code = [grab('qOpenDoneSheet'), grab('qCloseDoneSheet'), grab('qDoneWhatsApp'), grab('qDonePDF')].join('\n');
+  const code = [grab('qOpenDoneSheet'), grab('qCloseDoneSheet'), grab('qDoneWhatsApp'), grab('qDoneWhatsAppPDF'), grab('qDonePDF')].join('\n');
   vm.runInNewContext(code, sandbox);
 
   sandbox.qOpenDoneSheet({ id: 'QUO-260001', client: 'شركة النيل', phone: '01012345678' });
@@ -135,6 +140,7 @@ test('real sheet functions drive a fake DOM: build, act, close', () => {
   assert.strictEqual(appended.id, 'q-done-overlay', 'overlay id set');
   assert.ok(appended.innerHTML.includes('QUO-260001') && appended.innerHTML.includes('شركة النيل'), 'sheet shows the saved quotation + client');
   assert.ok(appended.innerHTML.includes('qDoneWhatsApp()') && appended.innerHTML.includes('qDonePDF()'), 'action buttons wired in markup');
+  assert.ok(appended.innerHTML.includes('qDoneWhatsAppPDF()'), 'PDF-via-WhatsApp button wired in markup');
   assert.ok(appended.innerHTML.includes('qCloseDoneSheet()'), 'Close button wired in markup');
   assert.strictEqual(appended.listeners.length, 1, 'backdrop click listener attached');
 
@@ -145,12 +151,16 @@ test('real sheet functions drive a fake DOM: build, act, close', () => {
   assert.deepStrictEqual(dispatched, [['wa', 'QUO-260001', 'text']], 'gated send queued with the saved quotation id');
   assert.strictEqual(removed, 1, 'sheet closed before queueing');
 
+  sandbox.qOpenDoneSheet({ id: 'QUO-260001', client: 'شركة النيل', phone: '01012345678' });
+  sandbox.qDoneWhatsAppPDF();
+  assert.deepStrictEqual(dispatched[1], ['wa', 'QUO-260001', 'pdf'], 'Phase 7: PDF gated send queued with the saved id');
+
   sandbox.qOpenDoneSheet({ id: 'QUO-260001', client: 'شركة النيل', phone: '' });
   sandbox.qDonePDF();
-  assert.deepStrictEqual(dispatched[1], ['pdf', 'QUO-260001'], 'PDF dispatched with the saved id');
-  assert.strictEqual(removed, 3, 'sheet closed again (rebuild + close-before-dispatch)');
+  assert.deepStrictEqual(dispatched[2], ['pdf', 'QUO-260001'], 'PDF dispatched with the saved id');
+  assert.strictEqual(removed, 5, 'sheet closed again (rebuild + close-before-dispatch)');
 
   sandbox.qCloseDoneSheet();
-  assert.strictEqual(removed, 4, 'closer removes only the overlay');
+  assert.strictEqual(removed, 6, 'closer removes only the overlay');
   assert.strictEqual(bodyOverflow, '', 'body scroll lock released (shell already closed)');
 });

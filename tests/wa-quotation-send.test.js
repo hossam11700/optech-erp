@@ -156,7 +156,7 @@ test('frontend: quotation-sends card, actions, SSE handler, waAiApply jid, no se
 
   const apply = waSrc.slice(waSrc.indexOf('async function waAiApply()'), waSrc.indexOf('// ── Agent escalations'));
   assert.match(apply, /jid: _waInbox\.jid \|\| ''/, 'apply forwards the open chat jid');
-  assert.match(apply, /Quotation send queued for owner approval/, 'queue toast');
+  assert.match(apply, /Document send queued for owner approval/, 'queue toast');
   assert.match(apply, /waQsLoad\(\)/, 'card reloads after apply');
   assert.ok(!/\bsetInterval\s*\(/.test(waSrc), 'SSE only — no polling');
 });
@@ -326,10 +326,7 @@ test('integration: reject stores the note and sends nothing; 404s; delete rules'
 test('frontend: all four quotation entry points route through qProposeSend', () => {
   assert.match(qSrc, /async function qProposeSend\(id, sendType\)/, 'the queue helper exists');
   const helper = qSrc.slice(qSrc.indexOf('async function qProposeSend('), qSrc.indexOf('// ═══ Send the quotation to the client on WhatsApp ═══'));
-  assert.match(helper, /\/api\/wa-quotation-sends/, 'posts to the gated route');
-  assert.match(helper, /DUPLICATE/, 'duplicate reply is handled explicitly');
-  assert.match(helper, /This quotation send is already waiting for approval/, 'duplicate toast wording');
-  assert.match(helper, /No phone number for this client — add it first/, 'phone checked before queueing');
+  assert.match(helper, /docProposeSend\('quotation'/, 'Phase 7: delegates to the shared document queue helper');
 
   const send = qSrc.slice(qSrc.indexOf('async function qSendWhatsApp(btn)'), qSrc.indexOf('// ═══ MOBILE STEPPER WIZARD'));
   assert.ok(!send.includes('web.whatsapp.com'), 'modal no longer opens WhatsApp Web directly');
@@ -345,8 +342,10 @@ test('frontend: all four quotation entry points route through qProposeSend', () 
   assert.match(mainSrc, /title="\$\{__\('Send PDF via WhatsApp'\)\}" onclick="qProposeSend\('\$\{q\.id\}','pdf'\)"/, 'row PDF button queues a pdf send');
   assert.ok(!/sendWhatsApp\('\$\{esc\(q\.phone/.test(mainSrc), 'quotation rows never send directly');
   assert.ok(!/sendWhatsAppPDF\('\$\{esc\(q\.phone/.test(mainSrc), 'quotation PDF rows never send directly');
-  // Invoices, POs and CRM keep the direct senders untouched.
-  assert.match(mainSrc, /sendWhatsApp\('\$\{esc\(inv\.phone\|\|''\)\}','Invoice'/, 'invoices untouched');
+  // Phase 7: invoice rows queue through the same gate now; the shared CRM
+  // senders stay for customers/leads.
+  assert.match(mainSrc, /docProposeSend\('invoice','\$\{inv\.id\}','text'\)/, 'invoice rows queue a text send');
+  assert.match(mainSrc, /docProposeSend\('invoice','\$\{inv\.id\}','pdf'\)/, 'invoice rows queue a pdf send');
   assert.match(mainSrc, /function sendWhatsApp\(/, 'shared sender still exists');
   assert.match(mainSrc, /async function sendWhatsAppPDF\(/, 'shared PDF sender still exists');
 });
@@ -368,15 +367,15 @@ test('i18n: every new quotation-send string is translated to Arabic', () => {
   }
 });
 
-test('pins: i18n.js, main.js, quotations.js, whatsapp.js → 20261226b; style.css stays 20261221a', () => {
-  assert.match(indexHtml, /js\/i18n\.js\?v=20261226b/);
-  assert.match(indexHtml, /js\/main\.js\?v=20261226b/);
-  assert.match(indexHtml, /modules\/quotations\.js\?v=20261226b/);
-  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261226b/);
+test('pins: i18n.js, main.js, quotations.js, whatsapp.js → 20261227a; style.css stays 20261221a', () => {
+  assert.match(indexHtml, /js\/i18n\.js\?v=20261227a/);
+  assert.match(indexHtml, /js\/main\.js\?v=20261227a/);
+  assert.match(indexHtml, /modules\/quotations\.js\?v=20261227a/);
+  assert.match(indexHtml, /modules\/whatsapp\.js\?v=20261227a/);
   assert.match(indexHtml, /css\/style\.css\?v=20261221a/, 'no CSS added — style pin stays');
   assert.match(indexHtml, /modules\/invoices\.js\?v=20261226a/, 'invoices pin untouched');
   const qr = read('tests', 'wa-quick-replies.test.js');
-  assert.ok(qr.includes('modules\\/whatsapp\\.js\\?v=20261226b'), 'cross-suite whatsapp pins moved');
-  assert.ok(qr.includes('js\\/i18n\\.js\\?v=20261226b'), 'cross-suite i18n pins moved');
-  assert.ok(read('tests', 'wa-appointments.test.js').includes('modules\\/whatsapp\\.js\\?v=20261226b'), 'appointments pin loop moved');
+  assert.ok(qr.includes('modules\\/whatsapp\\.js\\?v=20261227a'), 'cross-suite whatsapp pins moved');
+  assert.ok(qr.includes('js\\/i18n\\.js\\?v=20261227a'), 'cross-suite i18n pins moved');
+  assert.ok(read('tests', 'wa-appointments.test.js').includes('modules\\/whatsapp\\.js\\?v=20261227a'), 'appointments pin loop moved');
 });

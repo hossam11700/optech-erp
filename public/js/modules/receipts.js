@@ -11,6 +11,8 @@ function openReceiptModal(existing){
         <button onclick="recSaveAndPrint()" style="${B('#1A4325')}">${__('Print & Save')}</button>
         <button onclick="recPrintPreview()" style="${B('#1565C0')}">${__('Print Preview')}</button>
         <button onclick="recSaveOnly(this)" style="${B('#e65100')}">${__('Save Only')}</button>
+        <button onclick="recSendWhatsApp(this)" style="${B('#25D366')}">${__('Send WhatsApp')}</button>
+        <button onclick="recSendWhatsAppPDF(this)" style="${B('#25D366')}">${__('Send PDF via WhatsApp')}</button>
         <button onclick="showAIAssistant('receipt')" style="${B('#9c27b0')}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;"><path d="M12 2Q12 9 16 12Q12 15 12 22Q12 15 8 12Q12 9 12 2Z"/></svg> ${__('AI')}</button>
       </div>
       <div class="inv-wiz-progress no-print-in-modal" style="display:none;">
@@ -160,6 +162,22 @@ function recPrintPreview(){
 }
 
 function duplicateReceipt(id){const orig=db.receipts.find(x=>x.id===id);if(!orig)return;recNum++;_lss('lastReceiptNum',recNum);const copy=JSON.parse(JSON.stringify(orig));delete copy.id;const _t=new Date();    copy.date=_isoDate(_t);openReceiptModal(copy);}
+
+// ═══ Document send gate (Phase 7): no receipt reaches a customer until the
+// owner approves the send in the WhatsApp section card. Saves the receipt
+// first (so nothing on screen is lost), then queues the pending send — the
+// modal stays open on the saved record, exactly like qSendWhatsApp.
+async function _recSaveThenSend(btn, sendType){
+    if(_recSaveThenSend._busy)return; _recSaveThenSend._busy=true;
+    try{
+        const rec=recCollect();
+        await _pushReceipt(rec);
+        await docProposeSend('receipt', rec.id, sendType);
+    }catch(e){ toast(__('Error: ')+e.message,'error'); }
+    finally{ _recSaveThenSend._busy=false; }
+}
+function recSendWhatsApp(btn){ return _recSaveThenSend(btn,'text'); }
+function recSendWhatsAppPDF(btn){ return _recSaveThenSend(btn,'pdf'); }
 
 // ═══════════════════════════════════════════
 // ██  QUOTATION MODAL
